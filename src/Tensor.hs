@@ -1,21 +1,23 @@
-module Tensor where
+module Tensor (Shape, NodeId, StorageId, Unary(..), Binary(..), Op(..), Node(..), Tensor, Graph,
+    shape, nodeId, runGraph, runStorageGraph, validateGraph, numel, validShape, input, external, slice,
+    fill, scalar, broadcastShape, unary, binary, add, sub, mul, divide, expT, logT, sqrtT, neg,
+    reshape, permute, transpose, expand, sumAlong, maxAlong, meanAlong, matmul, failGraph, check) where
 
 import Data.List (foldl')
 
 type Shape = [Int]
 type NodeId = Int
+type StorageId = Int
 
 data Unary = Neg | Exp | Log | Sqrt deriving (Eq, Show)
 data Binary = Add | Sub | Mul | Div deriving (Eq, Show)
-data Op = Input [Float] | Fill Float | Unary Unary NodeId
+data Op = External StorageId | Slice Int Int NodeId | Input [Float] | Fill Float | Unary Unary NodeId
         | Binary Binary NodeId NodeId | Reshape NodeId
         | Permute [Int] NodeId | Expand NodeId
         | Sum Int NodeId | Maximum Int NodeId | MatMul NodeId NodeId
         deriving (Show)
-
 data Node = Node NodeId Shape Op deriving (Show)
 data Tensor = Tensor NodeId Shape deriving (Eq, Show)
-
 shape :: Tensor -> Shape
 shape (Tensor _ s) = s
 nodeId :: Tensor -> NodeId
@@ -26,7 +28,7 @@ newtype Graph a = Graph (Int -> [Node] -> Either String (a, Int, [Node]))
 instance Functor Graph where
     fmap f m = m >>= return . f
 instance Applicative Graph where
-    pure x = Graph $ \i ns -> Right (x, i, ns)
+    pure x = Graph $ \i ns -> Right (x,i,ns)
     mf <*> mx = do f <- mf; x <- mx; return (f x)
 instance Monad Graph where
     Graph f >>= k = Graph $ \i ns -> case f i ns of
@@ -35,25 +37,34 @@ instance Monad Graph where
 
 failGraph :: String -> Graph a
 failGraph e = Graph $ \_ _ -> Left e
-
 check :: Bool -> String -> Graph ()
 check True _ = return ()
 check False e = failGraph e
 
-runGraph :: Graph Tensor -> Either String (Tensor, [Node])
-runGraph (Graph f) = case f 0 [] of
+runGraph :: Graph Tensor -> Either String (Tensor,[Node])
+runGraph g = do
+    result@(_,ns) <- runStorageGraph g
+    if any unsupported ns then Left "external/slice requires StorageCPU" else Right result
+  where unsupported (Node _ _ (External _)) = True
+        unsupported (Node _ _ (Slice _ _ _)) = True
+        unsupported _ = False
+
+runStorageGraph :: Graph Tensor -> Either String (Tensor,[Node])
+runStorageGraph (Graph f) = case f 0 [] of
     Left e -> Left e
-    Right (t,_,ns) -> Right (t, reverse ns)
+    Right (t,_,ns) -> do
+        validateGraph t (reverse ns)
+        Right (t,reverse ns)
 
 -- Bound FP32 byte size before conversion to machine Int.
 numel :: Shape -> Int
 numel = product
 validShape :: Shape -> Bool
-validShape s = all (> 0) s && product (map toInteger s) <= toInteger (maxBound :: Int) `div` 4
+validShape s = all (>0) s && product (map toInteger s) <= toInteger (maxBound :: Int) `div` 4
 emit :: Shape -> Op -> Graph Tensor
 emit s op = do
     check (validShape s) "invalid or overflowing shape (zero dimensions unsupported)"
-    Graph $ \i ns -> Right (Tensor i s, i + 1, Node i s op:ns)
+    Graph $ \i ns -> Right (Tensor i s,i+1,Node i s op:ns)
 
 input :: Shape -> [Float] -> Graph Tensor
 input s xs = do
@@ -61,7 +72,6 @@ input s xs = do
     emit s (Input xs)
 fill :: Shape -> Float -> Graph Tensor
 fill s x = emit s (Fill x)
-
 scalar :: Float -> Graph Tensor
 scalar = fill []
 
@@ -70,8 +80,8 @@ broadcastShape a b = fmap reverse (go (reverse a) (reverse b)) where
     go [] ys = Right ys
     go xs [] = Right xs
     go (x:xs) (y:ys)
-        | x == y || x == 1 || y == 1    = fmap (max x y :) (go xs ys)
-        | otherwise                     = Left "incompatible broadcast shapes"
+        | x == y || x == 1 || y == 1 = fmap (max x y :) (go xs ys)
+        | otherwise = Left "incompatible broadcast shapes"
 
 unary :: Unary -> Tensor -> Graph Tensor
 unary op x = emit (shape x) (Unary op (nodeId x))
@@ -79,13 +89,11 @@ binary :: Binary -> Tensor -> Tensor -> Graph Tensor
 binary op a b = case broadcastShape (shape a) (shape b) of
     Left e -> failGraph e
     Right s -> emit s (Binary op (nodeId a) (nodeId b))
-
 add, sub, mul, divide :: Tensor -> Tensor -> Graph Tensor
 add = binary Add
 sub = binary Sub
 mul = binary Mul
 divide = binary Div
-    
 expT, logT, sqrtT, neg :: Tensor -> Graph Tensor
 expT = unary Exp
 logT = unary Log
@@ -96,18 +104,15 @@ reshape :: Shape -> Tensor -> Graph Tensor
 reshape s x = do
     check (validShape s && numel s == numel (shape x)) "reshape size mismatch"
     emit s (Reshape (nodeId x))
-
 permute :: [Int] -> Tensor -> Graph Tensor
 permute axes x = do
     let s = shape x; r = length s
     check (length axes == r && all (`elem` axes) [0..r-1]) "invalid permutation"
     emit (map (s !!) axes) (Permute axes (nodeId x))
-
 transpose :: Tensor -> Graph Tensor
 transpose x = do
     check (length (shape x) == 2) "transpose requires rank 2"
-    permute [1, 0] x
-
+    permute [1,0] x
 expand :: Shape -> Tensor -> Graph Tensor
 expand s x = case broadcastShape s (shape x) of
     Right t | t == s -> emit s (Expand (nodeId x))
@@ -115,22 +120,72 @@ expand s x = case broadcastShape s (shape x) of
 
 reduce :: (Int -> NodeId -> Op) -> Int -> Tensor -> Graph Tensor
 reduce op axis x = do
-    let s = shape x; r = length s; a = if axis < 0 then r + axis else axis
+    let s = shape x; r = length s; a = if axis < 0 then r+axis else axis
     check (a >= 0 && a < r) "invalid reduction axis"
-    emit ( take a s ++ [1] ++ drop (a + 1) s) (op a (nodeId x))
-
+    emit (take a s ++ [1] ++ drop (a+1) s) (op a (nodeId x))
 sumAlong, maxAlong :: Int -> Tensor -> Graph Tensor
 sumAlong = reduce Sum
 maxAlong = reduce Maximum
-
 meanAlong :: Int -> Tensor -> Graph Tensor
 meanAlong axis x = do
     y <- sumAlong axis x
-    let s = shape x; a = if axis < 0 then length s + axis else axis
+    let s = shape x; a = if axis < 0 then length s+axis else axis
     n <- scalar (fromIntegral (s !! a))
     divide y n
-
 matmul :: Tensor -> Tensor -> Graph Tensor
-matmul a b = case (shape a, shape b) of
-    ([m, k], [l, n]) | k == l -> emit [m, n] (MatMul (nodeId a) (nodeId b))
+matmul a b = case (shape a,shape b) of
+    ([m,k],[l,n]) | k == l -> emit [m,n] (MatMul (nodeId a) (nodeId b))
     _ -> failGraph "matmul requires compatible rank-2 tensors"
+
+external :: Shape -> StorageId -> Graph Tensor
+external s i = do
+    check (i >= 0) "invalid storage id"
+    emit s (External i)
+
+slice :: Int -> Int -> Int -> Tensor -> Graph Tensor
+slice axis start count x = do
+    let s = shape x
+    check (axis >= 0 && axis < length s) "invalid slice axis"
+    check (start >= 0 && count > 0 && start <= s !! axis && count <= s !! axis - start) "invalid slice range"
+    emit (take axis s ++ [count] ++ drop (axis+1) s) (Slice axis start (nodeId x))
+
+validateGraph :: Tensor -> [Node] -> Either String ()
+validateGraph out ns = go 0 [] ns where
+    ensure True _ = Right ()
+    ensure False e = Left e
+    get env i = maybe (Left "invalid graph reference") Right (lookup i env)
+    go _ env [] = do
+        s <- get env (nodeId out)
+        ensure (s == shape out) "invalid output shape"
+    go i env (Node j s op:rest) = do
+        ensure (i == j && validShape s) "invalid node id or shape"
+        expected <- case op of
+            Input xs -> ensure (length xs == numel s) "invalid input" >> return s
+            External k -> ensure (k >= 0) "invalid storage id" >> return s
+            Fill _ -> return s
+            Unary _ a -> get env a
+            Binary _ a b -> do x <- get env a; y <- get env b; broadcastShape x y
+            Reshape a -> do x <- get env a; ensure (numel x == numel s) "invalid reshape"; return s
+            Permute axes a -> do
+                x <- get env a
+                ensure (length axes == length x && all (`elem` axes) [0..length x-1]) "invalid permutation"
+                return (map (x !!) axes)
+            Expand a -> do x <- get env a; broadcastShape s x
+            Slice axis start a -> do
+                x <- get env a
+                ensure (axis >= 0 && axis < length x && length s == length x) "invalid slice axis"
+                ensure (start >= 0 && start <= x !! axis && s !! axis <= x !! axis - start) "invalid slice range"
+                return (take axis x ++ [s !! axis] ++ drop (axis+1) x)
+            Sum axis a -> reduction env axis a
+            Maximum axis a -> reduction env axis a
+            MatMul a b -> do
+                x <- get env a; y <- get env b
+                case (x,y) of
+                    ([m,k],[l,n]) | k == l -> return [m,n]
+                    _ -> Left "invalid matmul"
+        ensure (s == expected) "inconsistent node shape"
+        go (i+1) ((i,s):env) rest
+    reduction env axis a = do
+        x <- get env a
+        ensure (axis >= 0 && axis < length x) "invalid reduction axis"
+        return (take axis x ++ [1] ++ drop (axis+1) x)

@@ -2,7 +2,7 @@
 MHS ?= mhs
 CC ?= cc
 
-MHS_VERSION ?= 0.17.8.0
+MHS_VERSION ?= 0.17.10.0
 
 MHS_RTS ?= $(HOME)/.mcabal/mhs-$(MHS_VERSION)/packages/MicroHs-$(MHS_VERSION)/data/src/runtime
 
@@ -12,9 +12,9 @@ RTS_FLAGS = -I$(MHS_RTS) \
 
 KERNEL_FLAGS = -std=c99 -O3 -ffp-contract=off
 
-.PHONY: test-m11
+.PHONY: test-m10 test-m11 test-m12 test-m13 test-m14
 
-test-m1:
+test-m10:
 	make -p build
 	$(MHS) -isrc -itests TestM1 -obuild/test-m1
 	./build/test-m1
@@ -61,7 +61,6 @@ test-m11: build/kernels.o
 	$(CC) -O3 $(RTS_FLAGS) \
 		"$(MHS_RTS)/main.c" \
 		"$(MHS_RTS)/eval.o" \
-		"$(MHS_RTS)/eval_asm.S" \
 		build/test-m11.o \
 		build/kernels.o \
 		-lm -o build/test-m11
@@ -82,7 +81,6 @@ test-m12: build/session.o build/kernels.o
 	$(CC) -O3 $(RTS_FLAGS) \
 		"$(MHS_RTS)/main.c" \
 		"$(MHS_RTS)/eval.o" \
-		"$(MHS_RTS)/eval_asm.S" \
 		build/test-m12.o \
 		build/session.o \
 		build/kernels.o \
@@ -104,7 +102,6 @@ test-m13: build/storage.o build/session.o build/kernels.o
 	$(CC) -O3 $(RTS_FLAGS) \
 		"$(MHS_RTS)/main.c" \
 		"$(MHS_RTS)/eval.o" \
-		"$(MHS_RTS)/eval_asm.S" \
 		build/test-m13.o \
 		build/storage.o \
 		build/session.o \
@@ -127,7 +124,6 @@ bench-session-m13: build/storage.o build/session.o build/kernels.o
 	$(CC) -O3 $(RTS_FLAGS) \
 		"$(MHS_RTS)/main.c" \
 		"$(MHS_RTS)/eval.o" \
-		"$(MHS_RTS)/eval_asm.S" \
 		build/bench-session-m13.o \
 		build/storage.o \
 		build/session.o \
@@ -149,10 +145,30 @@ bench-storage-m13: build/storage.o build/session.o build/kernels.o
 	$(CC) -O3 $(RTS_FLAGS) \
 		"$(MHS_RTS)/main.c" \
 		"$(MHS_RTS)/eval.o" \
-		"$(MHS_RTS)/eval_asm.S" \
 		build/bench-storage-m13.o \
 		build/storage.o \
 		build/session.o \
 		build/kernels.o \
 		-lm -o build/bench-storage-m13
 	./build/bench-storage-m13
+
+test-native14: test-native13
+test-m14: build/storage.o build/session.o build/kernels.o
+	$(MHS) -isrc -itests TestHardeningM1 -obuild/test-m14.c
+
+	$(CC) -O3 $(RTS_FLAGS) \
+		-include "$(CURDIR)/native/storage.h" \
+		-include "$(CURDIR)/native/session.h" \
+		-include "$(CURDIR)/native/kernels.h" \
+		-c build/test-m14.c \
+		-o build/test-m14.o
+
+	$(CC) -O3 $(RTS_FLAGS) \
+		"$(MHS_RTS)/main.c" \
+		"$(MHS_RTS)/eval.o" \
+		build/test-m14.o \
+		build/storage.o \
+		build/session.o \
+		build/kernels.o \
+		-lm -o build/test-m14
+	./build/test-m14

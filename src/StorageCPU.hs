@@ -1,5 +1,5 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
-module StorageCPU (Plan, Session, Buffer, withBuffer, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots) where
+module StorageCPU (Plan, Session, Buffer, withBuffer, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
 import Tensor
 import Data.Int (Int64)
 import Data.List (foldl')
@@ -26,7 +26,7 @@ data Session = Session Plan (MVar (Maybe ([(NodeId,Ptr Float)], [IO ()], Ptr Flo
 withBuffer :: Int -> (Buffer -> IO a) -> IO a
 withBuffer n action
     | n <= 0 || n > (maxBound :: Int) `div` 4 = error "invalid buffer capacity"
-    | otherwise = bracket (mallocArray n >>= newMVar . Just) close (action . Buffer n)
+    | otherwise = bracket (mallocArray n >>= \p -> cFill p (i64 n) 0 >> newMVar (Just p)) close (action . Buffer n)
   where close v = modifyMVar_ v $ \p -> case p of Nothing -> return Nothing; Just q -> free q >> return Nothing
 withPtr (Buffer n v) count f = withMVar v $ \p -> case p of
     Just q | count >= 0 && count <= n -> f q
@@ -35,13 +35,13 @@ writeBuffer b xs = withPtr b (length xs) $ \p -> pokeArray p xs
 readBuffer b n = withPtr b n $ \p -> peekArray n p
 
 arenaElements (Plan n _ _ _ _) = n
-kernelCount (Plan _ ts _ _ _) = length [() | (t,_) <- ts, case t of Plain (Node _ _ (Input _)) -> False; _ -> True]
+kernelCount (Plan _ ts _ _ _) = length [() | (t,_) <- ts, case t of Plain (Node _ _ (Input _)) -> False; Plain (Node _ _ (External _)) -> False; _ -> True]
 inputSlots (Plan _ ts _ _ _) = [(tid t,tshape t) | (t,_) <- ts, Plain (Node _ _ (Input _)) <- [t]]
 strides s = tail (scanr (*) 1 s)
 i64 :: Int -> Int64
 i64 = fromIntegral
 refs op = case op of
-    Input _ -> []; Fill _ -> []; Unary _ a -> [a]; Binary _ a b -> [a,b]
+    External _ -> []; Slice _ _ a -> [a]; Input _ -> []; Fill _ -> []; Unary _ a -> [a]; Binary _ a b -> [a,b]
     Reshape a -> [a]; Permute _ a -> [a]; Expand a -> [a]
     Sum _ a -> [a]; Maximum _ a -> [a]; MatMul a b -> [a,b]
 leaves (Load a) = [a]
@@ -69,7 +69,7 @@ compile = compileWith []
 -- Only explicitly designated input nodes may be updated.
 compileWith :: [NodeId] -> Graph Tensor -> Either String Plan
 compileWith mutable g = do
-    (out,ns) <- runGraph g
+    (out,ns) <- runStorageGraph g
     let table = index [(i,(s,op)) | Node i s op <- ns]
         counts = index [(head xs,length xs) | xs <- group (sort (nodeId out : concat [refs op | Node _ _ op <- ns]))]
         uses a = case findIndex a counts of Just n -> n; Nothing -> 0
@@ -85,18 +85,20 @@ compileWith mutable g = do
         (_,tasks) = foldl' (\(needed,ts) n@(Node i _ _) -> if i `elem` needed then let t=task n in (deps t ++ needed,t:ts) else (needed,ts)) ([nodeId out],[]) (reverse ns)
         -- Resolve aliases before liveness: every reader extends the root lifetime.
         layout env t = case t of
-            Plain (Node _ s (Permute axes a)) -> let View r _ _ st = get a env in Just (View r 0 s (map (st !!) axes))
-            Plain (Node _ s (Expand a)) -> let View r _ old st = get a env in Just (View r 0 s (broadcastSteps s old st))
-            Plain (Node _ s (Reshape a)) -> let View r _ old st = get a env in if st == strides old then Just (View r 0 s (strides s)) else Nothing
+            Plain (Node _ s (Permute axes a)) -> let View r o _ st = get a env in Just (View r o s (map (st !!) axes))
+            Plain (Node _ s (Expand a)) -> let View r o old st = get a env in Just (View r o s (broadcastSteps s old st))
+            Plain (Node _ s (Reshape a)) -> let View r o old st = get a env in if st == strides old then Just (View r o s (strides s)) else Nothing
+            Plain (Node _ s (Slice axis start a)) -> let View r o _ st = get a env in Just (View r (o + start * (st !! axis)) s st)
             _ -> Nothing
         logical = foldl' (\env t -> (tid t,case layout env t of Just v -> v; Nothing -> View (tid t) 0 (tshape t) (strides (tshape t))):env) [] tasks
         root a = let View r _ _ _ = get a logical in r
         lasts = index [(fst (head xs),maximum (map snd xs)) | xs <- groupByKey (sort ((root (nodeId out),length tasks+1):[(root a,j) | (j,t) <- zip [1..] tasks,a <- deps t]))]
         lastUse a = case findIndex a lasts of Just j -> j; Nothing -> 0
         alloc (total,slots,placed,env) (j,t) =
-            let View r _ s st = get (tid t) logical in
-            if r /= tid t then let View _ o _ _ = get r env in (total,slots,placed,(tid t,View r o s st):env)
+            let View r delta s st = get (tid t) logical in
+            if r /= tid t then let View _ o _ _ = get r env in (total,slots,placed,(tid t,View r (o+delta) s st):env)
             else case t of
+              Plain (Node _ _ (External _)) -> (total,slots,(t,0):placed,(r,View r 0 s st):env)
               Plain (Node _ _ (Input _)) -> (total,slots,(t,0):placed,(r,View r 0 s st):env)
               _ -> let { n=numel s; available=[(o,c) | (o,c,end) <- slots, end < j, c >= n];
                          (o,c,newTotal) = case available of { (p,q):_ -> (p,q,total); [] -> (total,n,total+n) };
@@ -111,7 +113,7 @@ compileWith mutable g = do
 broadcastSteps target source st = let pad=length target-length source in replicate pad 0 ++ zipWith (\d k -> if d==1 then 0 else k) source st
 withInts xs = withArray (map i64 xs)
 encode env s e = case e of
-    Load a -> let View _ _ sh st=get a env in [0,a] ++ broadcastSteps s sh st
+    Load a -> let View _ _ sh st=get a env in let bs = broadcastSteps s sh st; op = if all (==0) bs then 10 else if bs == strides s then 9 else 0 in [op,a] ++ bs
     U u a -> encode env s a ++ instr (case u of Neg->1; Exp->2; Log->3; Sqrt->4)
     B b a c -> encode env s a ++ encode env s c ++ instr (case b of Add->5; Sub->6; Mul->7; Div->8)
   where instr k = k:replicate (length s+1) 0
@@ -119,10 +121,13 @@ encode env s e = case e of
 -- Input roots have independent allocations and are initialized once.
 -- Session lock serializes execution, updates and close; escaped handles fail safely.
 withSession :: Plan -> (Session -> IO a) -> IO a
-withSession plan@(Plan n ts env out _) action = bracket (mallocArray (max 1 n)) free $ \arena ->
+withSession plan = withSessionBindings plan []
+
+withSessionBindings :: Plan -> [(StorageId,Buffer)] -> (Session -> IO a) -> IO a
+withSessionBindings plan@(Plan n ts env out _) bindings action = bracket (mallocArray (max 1 n)) free $ \arena ->
     bracket (mallocArray (numel (shape out))) free $ \result ->
     inputs ts [] $ \roots ->
-    let ptr a = let View r o _ _ = get a env in case lookup r roots of Just p -> p; Nothing -> advancePtr arena o
+    let ptr a = let View r o _ _ = get a env in case lookup r roots of Just p -> advancePtr p o; Nothing -> advancePtr arena o
         count = 1 + maximum (map fst env)
         pointers = [case lookup i env of Just _ -> ptr i; Nothing -> arena | i <- [0..count-1]]
         View _ _ os ost = get (nodeId out) env
@@ -135,6 +140,11 @@ withSession plan@(Plan n ts env out _) action = bracket (mallocArray (max 1 n)) 
     inputs ((Plain (Node i s (Input xs)),_):rest) acc k = bracket (mallocArray (numel s)) free $ \p -> do
         pokeArray p xs
         inputs rest ((i,p):acc) k
+    inputs ((Plain (Node i s (External key)),_):rest) acc k = case lookup key bindings of
+        Nothing -> error "missing external storage binding"
+        Just b -> bracket (mallocArray (numel s)) free $ \p -> do
+            withPtr b (numel s) $ \src -> copyArray p src (numel s)
+            inputs rest ((i,p):acc) k
     inputs (_:rest) acc k = inputs rest acc k
     prepare _ _ [] acc k = k (reverse acc)
     prepare ptr table ((t,_):rest) acc k =
@@ -148,6 +158,7 @@ withSession plan@(Plan n ts env out _) action = bracket (mallocArray (max 1 n)) 
         Fused _ _ e -> let code=encode env s e; len=length code `div` (length s+2) in
             withInts s $ \ds -> withInts code $ \cs -> bracket (mallocArray len) free $ \stack -> next (cFuse p table count rank ds cs (i64 len) stack)
         Plain (Node _ _ op) -> case op of
+            External _ -> next (return ())
             Input _ -> next (return ())
             Fill x -> next (cFill p count x)
             Reshape a -> copy a
@@ -171,3 +182,29 @@ runSession session@(Session (Plan _ _ _ out _) _) = withLive session $ \(_,comma
     sequence_ commands
     copy result
     peekArray (numel (shape out)) result
+
+-- Updates and execution are serialized as one transaction (not rollback on failure).
+data InputUpdate = InputUpdate NodeId Int Int Buffer
+execute :: Session -> [InputUpdate] -> Buffer -> IO ()
+execute session@(Session plan@(Plan _ _ _ out mutable) _) updates dst = withLive session $ \(roots,commands,_,copy) -> do
+    -- Snapshot before mutation; no nested buffer locks, including reused output buffer.
+    staged <- mapM (stage plan mutable) updates
+    withPtr dst (numel (shape out)) $ \p -> do
+        mapM_ (\(i,off,xs) -> pokeArray (advancePtr (get i roots) off) xs) staged
+        sequence_ commands
+        copy p
+  where
+    stage plan mutable (InputUpdate i off n b) = case lookup i (inputSlots plan) of
+        Just s | i `elem` mutable && off >= 0 && n >= 0 && off <= numel s && n <= numel s-off -> do
+            xs <- readBuffer b n
+            return (i,off,xs)
+        _ -> error "invalid slot update"
+
+data MemoryStats = MemoryStats { constantBytes :: Integer, mutableBytes :: Integer, temporaryBytes :: Integer, outputBytes :: Integer } deriving (Show)
+memoryStats :: Plan -> MemoryStats
+memoryStats (Plan n ts _ out mutable) = MemoryStats (bytes False) (bytes True) (4 * toInteger n) (4 * toInteger (numel (shape out))) where
+    bytes m = 4 * sum [toInteger (numel s) | (Plain (Node i s op),_) <- ts, isInput op, (i `elem` mutable) == m]
+    isInput (Input _) = True
+    isInput (External _) = True
+    isInput _ = False
+

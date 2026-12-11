@@ -11,6 +11,8 @@ void mt_fuse_slots(float *out,const float *const *slots,int64_t n,int64_t rank,c
         for(int64_t j=0;j<count;j++) { const int64_t *p=code+j*width; float b;
             switch(p[0]) {
             case 0: stack[sp++]=slots[p[1]][offset(i,rank,dims,p+2)]; break;
+            case 9: stack[sp++]=slots[p[1]][i]; break;
+            case 10: stack[sp++]=slots[p[1]][0]; break;
             case 1: stack[sp-1]=-stack[sp-1]; break;
             case 2: stack[sp-1]=expf(stack[sp-1]); break;
             case 3: stack[sp-1]=logf(stack[sp-1]); break;
@@ -35,7 +37,7 @@ void mt_matmul13(float *out,const float *a,const float *b,int64_t m,int64_t k,in
 #if defined(__aarch64__) && defined(__ARM_NEON)
             float32x4_t v=vdupq_n_f32(0);
             for(;t+4<=k;t+=4) v=vaddq_f32(v,vmulq_f32(vld1q_f32(a+t),vld1q_f32(w+t)));
-            sum=vddvq_f32(v);
+            sum=vaddvq_f32(v);
 #endif
             for(;t<k;t++) sum+=a[t]*w[t];
             out[j]=sum;
