@@ -1,0 +1,173 @@
+{-# LANGUAGE ForeignFunctionInterface #-}
+module StorageCPU (Plan, Session, Buffer, withBuffer, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots) where
+import Tensor
+import Data.Int (Int64)
+import Data.List (foldl')
+import Foreign.Ptr (Ptr)
+import Control.Concurrent.MVar (MVar, newMVar, withMVar, modifyMVar_)
+import Data.List (sort, group, groupBy)
+import Foreign.Marshal.Array (mallocArray, withArray, pokeArray, peekArray, advancePtr, copyArray)
+import Foreign.Marshal.Alloc (free)
+import Control.Exception (bracket)
+import Control.Monad (unless)
+
+foreign import ccall "mt_fill" cFill :: Ptr Float -> Int64 -> Float -> IO ()
+foreign import ccall "mt_copy" cCopy :: Ptr Float -> Ptr Float -> Int64 -> Int64 -> Ptr Int64 -> Ptr Int64 -> IO ()
+foreign import ccall "mt_fuse_slots" cFuse :: Ptr Float -> Ptr (Ptr Float) -> Int64 -> Int64 -> Ptr Int64 -> Ptr Int64 -> Int64 -> Ptr Float -> IO ()
+foreign import ccall "mt_reduce" cReduce :: Ptr Float -> Ptr Float -> Int64 -> Int64 -> Ptr Int64 -> Ptr Int64 -> Int64 -> Int64 -> Int64 -> IO ()
+foreign import ccall "mt_matmul13" cMatmul :: Ptr Float -> Ptr Float -> Ptr Float -> Int64 -> Int64 -> Int64 -> Int64 -> Int64 -> Int64 -> Int64 -> IO ()
+
+data Expr = Load NodeId | U Unary Expr | B Binary Expr Expr
+data Task = Plain Node | Fused NodeId Shape Expr
+data View = View NodeId Int Shape [Int] deriving (Show)
+data Plan = Plan Int [(Task,Int)] [(NodeId,View)] Tensor [NodeId]
+data Buffer = Buffer Int (MVar (Maybe (Ptr Float)))
+data Session = Session Plan (MVar (Maybe ([(NodeId,Ptr Float)], [IO ()], Ptr Float, Ptr Float -> IO ())))
+withBuffer :: Int -> (Buffer -> IO a) -> IO a
+withBuffer n action
+    | n <= 0 || n > (maxBound :: Int) `div` 4 = error "invalid buffer capacity"
+    | otherwise = bracket (mallocArray n >>= newMVar . Just) close (action . Buffer n)
+  where close v = modifyMVar_ v $ \p -> case p of Nothing -> return Nothing; Just q -> free q >> return Nothing
+withPtr (Buffer n v) count f = withMVar v $ \p -> case p of
+    Just q | count >= 0 && count <= n -> f q
+    _ -> error "closed or undersized buffer"
+writeBuffer b xs = withPtr b (length xs) $ \p -> pokeArray p xs
+readBuffer b n = withPtr b n $ \p -> peekArray n p
+
+arenaElements (Plan n _ _ _ _) = n
+kernelCount (Plan _ ts _ _ _) = length [() | (t,_) <- ts, case t of Plain (Node _ _ (Input _)) -> False; _ -> True]
+inputSlots (Plan _ ts _ _ _) = [(tid t,tshape t) | (t,_) <- ts, Plain (Node _ _ (Input _)) <- [t]]
+strides s = tail (scanr (*) 1 s)
+i64 :: Int -> Int64
+i64 = fromIntegral
+refs op = case op of
+    Input _ -> []; Fill _ -> []; Unary _ a -> [a]; Binary _ a b -> [a,b]
+    Reshape a -> [a]; Permute _ a -> [a]; Expand a -> [a]
+    Sum _ a -> [a]; Maximum _ a -> [a]; MatMul a b -> [a,b]
+leaves (Load a) = [a]
+leaves (U _ a) = leaves a
+leaves (B _ a b) = leaves a ++ leaves b
+tid (Plain (Node i _ _)) = i
+tid (Fused i _ _) = i
+tshape (Plain (Node _ s _)) = s
+tshape (Fused _ s _) = s
+deps (Plain (Node _ _ op)) = refs op
+deps (Fused _ _ e) = leaves e
+data Index a = Empty | Branch Int a (Index a) (Index a)
+index xs = fst (build (length xs) xs) where
+    build 0 ys = (Empty,ys)
+    build n ys = let (l,(k,v):zs)=build (n `div` 2) ys
+                     (r,rest)=build (n-n `div` 2-1) zs
+                 in (Branch k v l r,rest)
+findIndex _ Empty = Nothing
+findIndex k (Branch i v l r) | k==i = Just v | k<i = findIndex k l | otherwise = findIndex k r
+groupByKey = groupBy (\a b -> fst a == fst b)
+get i xs = case lookup i xs of Just x -> x; Nothing -> error "invalid plan reference"
+-- Fuse only single-consumer elementwise nodes; cap expression size to bound interpreter overhead.
+compile :: Graph Tensor -> Either String Plan
+compile = compileWith []
+-- Only explicitly designated input nodes may be updated.
+compileWith :: [NodeId] -> Graph Tensor -> Either String Plan
+compileWith mutable g = do
+    (out,ns) <- runGraph g
+    let table = index [(i,(s,op)) | Node i s op <- ns]
+        counts = index [(head xs,length xs) | xs <- group (sort (nodeId out : concat [refs op | Node _ _ op <- ns]))]
+        uses a = case findIndex a counts of Just n -> n; Nothing -> 0
+        expr depth a = case findIndex a table of
+            Just (_,Unary u b) | depth > 0 && uses a == 1 -> U u (expr (depth-1) b)
+            Just (_,Binary b x y) | depth > 0 && uses a == 1 -> B b (expr (depth-1) x) (expr (depth-1) y)
+            _ -> Load a
+        task n@(Node i s op) = case op of
+            Unary u a -> Fused i s (U u (expr 4 a))
+            Binary b a c -> Fused i s (B b (expr 4 a) (expr 4 c))
+            _ -> Plain n
+        -- Reverse reachability removes inlined and dead nodes.
+        (_,tasks) = foldl' (\(needed,ts) n@(Node i _ _) -> if i `elem` needed then let t=task n in (deps t ++ needed,t:ts) else (needed,ts)) ([nodeId out],[]) (reverse ns)
+        -- Resolve aliases before liveness: every reader extends the root lifetime.
+        layout env t = case t of
+            Plain (Node _ s (Permute axes a)) -> let View r _ _ st = get a env in Just (View r 0 s (map (st !!) axes))
+            Plain (Node _ s (Expand a)) -> let View r _ old st = get a env in Just (View r 0 s (broadcastSteps s old st))
+            Plain (Node _ s (Reshape a)) -> let View r _ old st = get a env in if st == strides old then Just (View r 0 s (strides s)) else Nothing
+            _ -> Nothing
+        logical = foldl' (\env t -> (tid t,case layout env t of Just v -> v; Nothing -> View (tid t) 0 (tshape t) (strides (tshape t))):env) [] tasks
+        root a = let View r _ _ _ = get a logical in r
+        lasts = index [(fst (head xs),maximum (map snd xs)) | xs <- groupByKey (sort ((root (nodeId out),length tasks+1):[(root a,j) | (j,t) <- zip [1..] tasks,a <- deps t]))]
+        lastUse a = case findIndex a lasts of Just j -> j; Nothing -> 0
+        alloc (total,slots,placed,env) (j,t) =
+            let View r _ s st = get (tid t) logical in
+            if r /= tid t then let View _ o _ _ = get r env in (total,slots,placed,(tid t,View r o s st):env)
+            else case t of
+              Plain (Node _ _ (Input _)) -> (total,slots,(t,0):placed,(r,View r 0 s st):env)
+              _ -> let { n=numel s; available=[(o,c) | (o,c,end) <- slots, end < j, c >= n];
+                         (o,c,newTotal) = case available of { (p,q):_ -> (p,q,total); [] -> (total,n,total+n) };
+                         slots'=(o,c,lastUse r):filter (\(p,_,_) -> p/=o) slots }
+                   in (newTotal,slots',(t,o):placed,(r,View r o s st):env)
+        bound=sum [toInteger (numel (tshape t)) | t <- tasks]
+    if bound > toInteger (maxBound :: Int) `div` 4 then Left "arena overflow" else
+        let (n,_,ts,env)=foldl' alloc (0,[],[],[]) (zip [1..] tasks)
+        in if all (`elem` [i | (Plain (Node i _ (Input _)),_) <- ts]) mutable
+           then Right (Plan n (reverse ts) env out mutable) else Left "invalid mutable slot"
+
+broadcastSteps target source st = let pad=length target-length source in replicate pad 0 ++ zipWith (\d k -> if d==1 then 0 else k) source st
+withInts xs = withArray (map i64 xs)
+encode env s e = case e of
+    Load a -> let View _ _ sh st=get a env in [0,a] ++ broadcastSteps s sh st
+    U u a -> encode env s a ++ instr (case u of Neg->1; Exp->2; Log->3; Sqrt->4)
+    B b a c -> encode env s a ++ encode env s c ++ instr (case b of Add->5; Sub->6; Mul->7; Div->8)
+  where instr k = k:replicate (length s+1) 0
+
+-- Input roots have independent allocations and are initialized once.
+-- Session lock serializes execution, updates and close; escaped handles fail safely.
+withSession :: Plan -> (Session -> IO a) -> IO a
+withSession plan@(Plan n ts env out _) action = bracket (mallocArray (max 1 n)) free $ \arena ->
+    bracket (mallocArray (numel (shape out))) free $ \result ->
+    inputs ts [] $ \roots ->
+    let ptr a = let View r o _ _ = get a env in case lookup r roots of Just p -> p; Nothing -> advancePtr arena o
+        count = 1 + maximum (map fst env)
+        pointers = [case lookup i env of Just _ -> ptr i; Nothing -> arena | i <- [0..count-1]]
+        View _ _ os ost = get (nodeId out) env
+    in withArray pointers $ \table -> withInts os $ \ds -> withInts ost $ \ss ->
+       prepare ptr table ts [] $ \commands -> do
+           let copy dst = cCopy dst (ptr (nodeId out)) (i64 (numel os)) (i64 (length os)) ds ss
+           bracket (newMVar (Just (roots,commands,result,copy))) (\v -> modifyMVar_ v (\_ -> return Nothing)) (action . Session plan)
+  where
+    inputs [] acc k = k acc
+    inputs ((Plain (Node i s (Input xs)),_):rest) acc k = bracket (mallocArray (numel s)) free $ \p -> do
+        pokeArray p xs
+        inputs rest ((i,p):acc) k
+    inputs (_:rest) acc k = inputs rest acc k
+    prepare _ _ [] acc k = k (reverse acc)
+    prepare ptr table ((t,_):rest) acc k =
+      let p=ptr (tid t); s=tshape t; count=i64 (numel s); rank=i64 (length s)
+          sh a=let View _ _ dims _=get a env in dims
+          steps a=let View _ _ _ st=get a env in st
+          next cmd=prepare ptr table rest (cmd:acc) k
+          copy a=withInts (sh a) $ \ds -> withInts (steps a) $ \ss -> next (cCopy p (ptr a) count (i64 (length (sh a))) ds ss)
+          reduce a axis mx=withInts s $ \ds -> withInts (steps a) $ \ss -> next (cReduce p (ptr a) count rank ds ss (i64 axis) (i64 (sh a !! axis)) mx)
+      in case t of
+        Fused _ _ e -> let code=encode env s e; len=length code `div` (length s+2) in
+            withInts s $ \ds -> withInts code $ \cs -> bracket (mallocArray len) free $ \stack -> next (cFuse p table count rank ds cs (i64 len) stack)
+        Plain (Node _ _ op) -> case op of
+            Input _ -> next (return ())
+            Fill x -> next (cFill p count x)
+            Reshape a -> copy a
+            Sum axis a -> reduce a axis 0
+            Maximum axis a -> reduce a axis 1
+            MatMul a b -> let [ar,ac]=steps a; [br,bc]=steps b in next (cMatmul p (ptr a) (ptr b) (i64 (head s)) (i64 (sh a !! 1)) (i64 (s !! 1)) (i64 ar) (i64 ac) (i64 br) (i64 bc))
+            _ -> error "unexpected task"
+withLive (Session _ v) f = withMVar v $ \p -> case p of Nothing -> error "closed session"; Just x -> f x
+-- Explicit partial update of persistent input/state; unchanged slots retain values.
+updateSlot :: Session -> NodeId -> Int -> Int -> Buffer -> IO ()
+updateSlot session@(Session plan@(Plan _ _ _ _ mutable) _) i off n b = withLive session $ \(roots,_,_,_) ->
+    case lookup i (inputSlots plan) of
+        Just s | i `elem` mutable && off >= 0 && n >= 0 && off <= numel s && n <= numel s-off ->
+            withPtr b n $ \src -> copyArray (advancePtr (get i roots) off) src n
+        _ -> error "invalid slot update"
+runInto :: Session -> Buffer -> IO ()
+runInto session@(Session (Plan _ _ _ out _) _) b = withLive session $ \(_,commands,_,copy) ->
+    withPtr b (numel (shape out)) $ \dst -> sequence_ commands >> copy dst
+runSession :: Session -> IO [Float]
+runSession session@(Session (Plan _ _ _ out _) _) = withLive session $ \(_,commands,result,copy) -> do
+    sequence_ commands
+    copy result
+    peekArray (numel (shape out)) result

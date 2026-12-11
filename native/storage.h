@@ -1,0 +1,3 @@
+#include <stdint.h>
+void mt_fuse_slots(float *,const float *const *,int64_t,int64_t,const int64_t *,const int64_t *,int64_t,float *);
+void mt_matmul13(float *,const float *,const float *,int64_t,int64_t,int64_t,int64_t,int64_t,int64_t,int64_t);
