@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+
+exec "${MT_CC:-cc}" \
+    -include "$ROOT/native/kernels.h" \
+    "$@" \
+    "$ROOT/build/kernels.o"
