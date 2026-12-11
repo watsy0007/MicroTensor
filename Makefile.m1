@@ -1,0 +1,7 @@
+.PHONY: test-m1
+MHS ?= mhs
+
+test-m1:
+	make -p build
+	$(MHS) -isrc -itests TestM1 -obuild/test-m1
+	./build/test-m1

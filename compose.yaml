@@ -1,0 +1,42 @@
+services:
+  dev:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    working_dir: /workspace
+    environment:
+      HOME: /root
+      CABALDIR: /root/.mcabal-user
+      XDG_CONFIG_HOME: /root/.config
+      XDG_DATA_HOME: /root/.local/share
+      XDG_STATE_HOME: /root/.local/state
+      XDG_CACHE_HOME: /root/.cache
+      NIX_CONFIG: |
+        experimental-features = nix-command flakes
+        accept-flake-config = true
+        http2 = false
+        build-users-group =
+    volumes:
+      - .:/workspace
+      - global-nix:/nix
+      - microhs-packages:/root/.mcabal-user
+      - microhs-toolchain:/root/.mcabal
+      - ~/.config/nvim:/root/.config/nvim:ro
+      - global-nvim-data:/root/.local/share/nvim
+      - global-nvim-cache:/root/.cache/nvim
+      - global-nvim-state:/root/.local/state/nvim
+    stdin_open: true
+    tty: true
+    command: [nix, develop, '.#container', -c, zsh, -il]
+volumes:
+  global-nix:
+    external: true
+    name: global-nix
+  microhs-packages:
+  microhs-toolchain:
+  global-nvim-data:
+    external: true
+  global-nvim-cache:
+    external: true
+  global-nvim-state:
+    external: true

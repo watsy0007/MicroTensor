@@ -1,0 +1,63 @@
+{
+  "nodes": {
+    "asm-eval": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796806104,
+        "narHash": "sha256-0F3JL61iiIRPqFYf6C4eWdzcXoVQxnViIVHL+RMWyAI=",
+        "owner": "augustss",
+        "repo": "MicroHs",
+        "rev": "0b5247795ee9aab879ee3da69b48a7a96ee7583b",
+        "type": "github"
+      },
+      "original": {
+        "owner": "augustss",
+        "ref": "asm-eval",
+        "repo": "MicroHs",
+        "type": "github"
+      }
+    },
+    "microhs": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796898314,
+        "narHash": "sha256-ns9lVc70sUPMsLeDedJXPmTTpxxLGsvYb+wgDSMWjMk=",
+        "owner": "augustss",
+        "repo": "MicroHs",
+        "rev": "d9029a6aeb4487a2e354d119e2f89c4ee7fc77f9",
+        "type": "github"
+      },
+      "original": {
+        "owner": "augustss",
+        "ref": "master",
+        "repo": "MicroHs",
+        "type": "github"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1796541329,
+        "narHash": "sha256-MUOpxIfAgUwK21CCfOOVW5fUuVQZp0NF0aIqd5iCPYA=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "f13cc2263db2091fb4650f8029eb334455cbde33",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "asm-eval": "asm-eval",
+        "microhs": "microhs",
+        "nixpkgs": "nixpkgs"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}
