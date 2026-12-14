@@ -15,7 +15,7 @@ KERNEL_FLAGS = -std=c99 -O3 -ffp-contract=off
 .PHONY: test-m10 test-m11 test-m12 test-m13 test-m14
 
 test-m10:
-	make -p build
+	mkdir -p build
 	$(MHS) -isrc -itests TestM1 -obuild/test-m1
 	./build/test-m1
 

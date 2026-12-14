@@ -3,11 +3,11 @@
     "asm-eval": {
       "flake": false,
       "locked": {
-        "lastModified": 1796806104,
-        "narHash": "sha256-0F3JL61iiIRPqFYf6C4eWdzcXoVQxnViIVHL+RMWyAI=",
+        "lastModified": 1797195164,
+        "narHash": "sha256-A0V2DSYzgs2AFbtRiV9p+Q319H5D0K+pCqsRySb2evg=",
         "owner": "augustss",
         "repo": "MicroHs",
-        "rev": "0b5247795ee9aab879ee3da69b48a7a96ee7583b",
+        "rev": "7be00d8063f3bb614ad41a81f23d614c5c942a99",
         "type": "github"
       },
       "original": {
@@ -20,11 +20,11 @@
     "microhs": {
       "flake": false,
       "locked": {
-        "lastModified": 1796898314,
-        "narHash": "sha256-ns9lVc70sUPMsLeDedJXPmTTpxxLGsvYb+wgDSMWjMk=",
+        "lastModified": 1797195158,
+        "narHash": "sha256-ntX+CO6Y9v/4JeLysCh9IMjMIR40fGrZ/e2JpXuZO4U=",
         "owner": "augustss",
         "repo": "MicroHs",
-        "rev": "d9029a6aeb4487a2e354d119e2f89c4ee7fc77f9",
+        "rev": "074ba87c944211278c35f62f813a3eefff17eb9d",
         "type": "github"
       },
       "original": {
