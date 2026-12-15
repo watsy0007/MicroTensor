@@ -27,8 +27,10 @@ build/byte_output.o: native/byte_output.c native/byte_output.h
 	mkdir -p build
 	$(CC) -O3 -c $< -o $@
 
+M2_BYTE = build/byte_output.o
+
 .PHONY: test-m24 inspect-model
-M24_OBJECTS = build/storage.o build/session.o build/kernels.o build/checkpoint.o build/byte_output.o
+M24_OBJECTS = build/storage.o build/session.o build/kernels.o build/checkpoint.o $(M2_BYTE)
 M24_HEADERS = -include "$(CURDIR)/native/storage.h" -include "$(CURDIR)/native/session.h" -include "$(CURDIR)/native/kernels.h" -include "$(CURDIR)/native/checkpoint.h" -include "$(CURDIR)/native/byte_output.h"
 test-m24: $(M24_OBJECTS)
 	python3 tools/fixture-m24.py
@@ -72,3 +74,26 @@ dump-logits: $(M24_OBJECTS)
 	$(MHS) -isrc -iapp DumpLogits -obuild/dump-logits.c
 	$(CC) -O3 $(RTS_FLAGS) $(M24_HEADERS) -c build/dump-logits.c -o build/dump-logits.o
 	$(CC) -O3 $(RTS_FLAGS) "$(MHS_RTS)/main.c" "$(MHS_RTS)/eval.o" build/dump-logits.o $(M24_OBJECTS) -lm -o build/dump-logits
+
+build/profile.o: native/profile.c native/profile.h
+	mkdir -p build
+	$(CC) -std=c99 -O3 -Wall -Wextra -Werror -c $< -o $@
+
+M2_PROFILE = build/profile.o
+
+.PHONY: generate-utf8 test-utf8 benchmark-m2
+generate-utf8: $(M24_OBJECTS)
+	$(MHS) -isrc -iapp Generate -obuild/generate.c
+	$(CC) -O3 $(RTS_FLAGS) $(M24_HEADERS) -include "$(CURDIR)/native/byte_output.h" -c build/generate.c -o build/generate.o
+	$(CC) -O3 $(RTS_FLAGS) "$(MHS_RTS)/main.c" "$(MHS_RTS)/eval.o" build/generate.o $(M24_OBJECTS) -lm -o build/generate
+
+test-utf8: $(M2_BYTE)
+	$(MHS) -isrc -iapp TestUTF8 -obuild/test-utf8.c
+	$(CC) -O3 $(RTS_FLAGS) -include "$(CURDIR)/native/byte_output.h" "$(MHS_RTS)/main.c" "$(MHS_RTS)/eval.o" build/test-utf8.c $(M2_BYTE) -lm -o build/test-utf8
+	./build/test-utf8 > build/utf8.bin
+	python3 -c 'from pathlib import Path; assert Path("build/utf8.bin").read_bytes() == bytes.fromhex("e4 bd a0 f0 9f 98 80"); print("UTF-8 OK")'
+
+benchmark-m2: $(M24_OBJECTS) $(M2_PROFILE)
+	$(MHS) -isrc -iapp BenchmarkM2 -obuild/benchmark-m2.c
+	$(CC) -O3 $(RTS_FLAGS) $(M24_HEADERS) -include "$(CURDIR)/native/profile.h" -c build/benchmark-m2.c -o build/benchmark-m2.o
+	$(CC) -O3 $(RTS_FLAGS) "$(MHS_RTS)/main.c" "$(MHS_RTS)/eval.o" build/benchmark-m2.o $(M24_OBJECTS) $(M2_PROFILE) -lm -o build/benchmark-m2

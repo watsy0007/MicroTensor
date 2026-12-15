@@ -1,9 +1,4 @@
 module TestUTF8 where
-
 import ByteOutput
-
 main :: IO ()
-main = do
-    putBytes (map toEnum [228])
-    putBytes (map toEnum [189])
-    putBytes (map toEnum [160])
+main = mapM_ (putBytes . (:[]) . toEnum) [228,189,160,240,159,152,128]

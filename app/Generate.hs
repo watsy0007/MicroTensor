@@ -4,9 +4,8 @@ import KVCache
 import Llama
 import Tokenizer
 import Sampler
-import ByteOutput (putBytes)
 import System.Environment (getArgs)
-import System.IO (stdout,hFlush)
+import ByteOutput (putBytes)
 import Control.Monad (unless)
 main :: IO ()
 main = do
@@ -19,7 +18,7 @@ main = do
             withDecoder c w bs $ \d -> do
                 logits <- prefill d ids
                 emit t d cfg (read seed) (last ids) (min n (contextLength c-length ids)) logits
-            putStrLn ""
+            putBytes "\n"
         _ -> error "usage: generate MODEL TOKENIZER PROMPT STEPS TEMP TOP_K TOP_P SEED"
   where
     prefill d [x]=decode d x
