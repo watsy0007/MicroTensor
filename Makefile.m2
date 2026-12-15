@@ -23,9 +23,13 @@ build/checkpoint.o: native/checkpoint.c native/checkpoint.h
 	mkdir -p build
 	$(CC) -std=c99 -O3 -Wall -Wextra -Werror -c $< -o $@
 
+build/byte_output.o: native/byte_output.c native/byte_output.h
+	mkdir -p build
+	$(CC) -O3 -c $< -o $@
+
 .PHONY: test-m24 inspect-model
-M24_OBJECTS = build/storage.o build/session.o build/kernels.o build/checkpoint.o
-M24_HEADERS = -include "$(CURDIR)/native/storage.h" -include "$(CURDIR)/native/session.h" -include "$(CURDIR)/native/kernels.h" -include "$(CURDIR)/native/checkpoint.h"
+M24_OBJECTS = build/storage.o build/session.o build/kernels.o build/checkpoint.o build/byte_output.o
+M24_HEADERS = -include "$(CURDIR)/native/storage.h" -include "$(CURDIR)/native/session.h" -include "$(CURDIR)/native/kernels.h" -include "$(CURDIR)/native/checkpoint.h" -include "$(CURDIR)/native/byte_output.h"
 test-m24: $(M24_OBJECTS)
 	python3 tools/fixture-m24.py
 	$(MHS) -isrc -itests TestCheckpointM2 -obuild/test-m24.c
@@ -62,3 +66,9 @@ generate: $(M24_OBJECTS)
 	$(MHS) -isrc -iapp Generate -obuild/generate.c
 	$(CC) -O3 $(RTS_FLAGS) $(M24_HEADERS) -c build/generate.c -o build/generate.o
 	$(CC) -O3 $(RTS_FLAGS) "$(MHS_RTS)/main.c" "$(MHS_RTS)/eval.o" build/generate.o $(M24_OBJECTS) -lm -o build/generate
+
+.PHONY: dump-logits
+dump-logits: $(M24_OBJECTS)
+	$(MHS) -isrc -iapp DumpLogits -obuild/dump-logits.c
+	$(CC) -O3 $(RTS_FLAGS) $(M24_HEADERS) -c build/dump-logits.c -o build/dump-logits.o
+	$(CC) -O3 $(RTS_FLAGS) "$(MHS_RTS)/main.c" "$(MHS_RTS)/eval.o" build/dump-logits.o $(M24_OBJECTS) -lm -o build/dump-logits

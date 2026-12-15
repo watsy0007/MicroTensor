@@ -21,12 +21,20 @@ main = do
         n <- position dec
         unless (n == contextLength c) (error "position mismatch")
         rejected (decode dec 0)
+        position dec >>= \q -> unless (q == contextLength c) (error "overflow changed position")
         reset dec
         rejected (decode dec (-1))
+        rejected (decode dec (vocabSize c))
         p <- position dec
         unless (p == 0) (error "failed decode advanced position")
         verify [4]
+        rejected (decode dec (vocabSize c))
+        position dec >>= \q -> unless (q == 1) (error "invalid token changed prefix")
         verify [4,2]
+        reset dec
+        reset dec
+        verify [0]
+        verify [0,vocabSize c-1]
         putStrLn ("OK cache prefix/reset/bounds " ++ path)
     rejected io = do
         r <- try io :: IO (Either SomeException [Float])

@@ -16,4 +16,13 @@ main = do
     check "top k" (fst (sample (Sampling 1 1 1) 7 [1,4,2]) == 1)
     check "top p" (fst (sample (Sampling 1 0 0.01) 7 [1,4,2]) == 1)
     check "seed" (snd (sample (Sampling 1 0 1) 1 [0,0]) == 16807)
+    let draws 0 _ _ = []
+        draws n cfg seed = let (i,s) = sample cfg seed [0,0] in i : draws (n-1) cfg s
+        a = draws (10000::Int) (Sampling 1 0 1) 42
+        b = draws (10000::Int) (Sampling 1 0 1) 43
+        count = length (filter (==0) a)
+    check "random reproducibility" (a == draws 10000 (Sampling 1 0 1) 42 && a /= b)
+    check "uniform distribution" (count >= 4700 && count <= 5300)
+    check "top k support" (all (==0) (draws 1000 (Sampling 1 1 1) 42))
+    check "UTF8 byte roundtrip" (concatMap (piece t 259) [231,192,163] == map toEnum [228,189,160])
     putStrLn "M2.6 tests passed"

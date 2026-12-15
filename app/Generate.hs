@@ -4,6 +4,7 @@ import KVCache
 import Llama
 import Tokenizer
 import Sampler
+import ByteOutput (putBytes)
 import System.Environment (getArgs)
 import System.IO (stdout,hFlush)
 import Control.Monad (unless)
@@ -28,6 +29,5 @@ main = do
     emit t d cfg seed prev n logits=do
         let (i,s)=sample cfg seed logits
         if i==2 then return () else do
-            putStr (piece t prev i)
-            hFlush stdout
+            putBytes (piece t prev i)
             if n==1 then return () else decode d i >>= emit t d cfg s i (n-1)
