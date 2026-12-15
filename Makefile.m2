@@ -18,3 +18,21 @@ test-m23: build/storage.o build/session.o build/kernels.o
 	$(CC) -O3 $(RTS_FLAGS) -include "$(CURDIR)/native/storage.h" -include "$(CURDIR)/native/session.h" -include "$(CURDIR)/native/kernels.h" -c build/test-m23.c -o build/test-m23.o
 	$(CC) -O3 $(RTS_FLAGS) "$(MHS_RTS)/main.c" "$(MHS_RTS)/eval.o" build/test-m23.o build/storage.o build/session.o build/kernels.o -lm -o build/test-m23
 	./build/test-m23
+
+build/checkpoint.o: native/checkpoint.c native/checkpoint.h
+	mkdir -p build
+	$(CC) -std=c99 -O3 -Wall -Wextra -Werror -c $< -o $@
+
+.PHONY: test-m24 inspect-model
+M24_OBJECTS = build/storage.o build/session.o build/kernels.o build/checkpoint.o
+M24_HEADERS = -include "$(CURDIR)/native/storage.h" -include "$(CURDIR)/native/session.h" -include "$(CURDIR)/native/kernels.h" -include "$(CURDIR)/native/checkpoint.h"
+test-m24: $(M24_OBJECTS)
+	python3 tools/fixture-m24.py
+	$(MHS) -isrc -itests TestCheckpointM2 -obuild/test-m24.c
+	$(CC) -O3 $(RTS_FLAGS) $(M24_HEADERS) -c build/test-m24.c -o build/test-m24.o
+	$(CC) -O3 $(RTS_FLAGS) "$(MHS_RTS)/main.c" "$(MHS_RTS)/eval.o" build/test-m24.o $(M24_OBJECTS) -lm -o build/test-m24
+	./build/test-m24
+inspect-model: $(M24_OBJECTS)
+	$(MHS) -isrc -iapp InspectModel -obuild/inspect-model.c
+	$(CC) -O3 $(RTS_FLAGS) $(M24_HEADERS) -c build/inspect-model.c -o build/inspect-model.o
+	$(CC) -O3 $(RTS_FLAGS) "$(MHS_RTS)/main.c" "$(MHS_RTS)/eval.o" build/inspect-model.o $(M24_OBJECTS) -lm -o build/inspect-model

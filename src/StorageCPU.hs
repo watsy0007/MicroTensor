@@ -1,5 +1,5 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
-module StorageCPU (Plan, Session, Buffer, withBuffer, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
+module StorageCPU (Plan, Session, Buffer, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
 import Tensor
 import Data.Int (Int64)
 import Data.List (foldl')
@@ -33,6 +33,15 @@ withPtr (Buffer n v) count f = withMVar v $ \p -> case p of
     _ -> error "closed or undersized buffer"
 writeBuffer b xs = withPtr b (length xs) $ \p -> pokeArray p xs
 readBuffer b n = withPtr b n $ \p -> peekArray n p
+
+-- Copy selected contiguous rows into a distinct scoped buffer.
+gatherRows :: Buffer -> Int -> Int -> [Int] -> (Buffer -> IO a) -> IO a
+gatherRows src rows cols ids action
+    | not (validShape [rows,cols] && validShape [length ids,cols]) || any (\i -> i < 0 || i >= rows) ids = error "invalid gather"
+    | otherwise = withBuffer (length ids*cols) $ \dst -> do
+        withPtr src (rows*cols) $ \p -> withPtr dst (length ids*cols) $ \q ->
+            sequence_ [copyArray (advancePtr q (j*cols)) (advancePtr p (i*cols)) cols | (j,i) <- zip [0..] ids]
+        action dst
 
 arenaElements (Plan n _ _ _ _) = n
 kernelCount (Plan _ ts _ _ _) = length [() | (t,_) <- ts, case t of Plain (Node _ _ (Input _)) -> False; Plain (Node _ _ (External _)) -> False; _ -> True]
