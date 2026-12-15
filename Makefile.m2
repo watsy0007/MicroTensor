@@ -113,3 +113,14 @@ test-profile-kv: benchmark-detail
 	$(CC) -O3 $(RTS_FLAGS) $(M24_HEADERS) -include "$(CURDIR)/native/profile.h" -include "$(CURDIR)/native/detail_profile.h" "$(MHS_RTS)/main.c" "$(MHS_RTS)/eval.o" build/test-profile-kv.c $(M24_OBJECTS) $(M2_PROFILE) build/detail_profile.o -lm -o build/test-profile-kv
 	./build/test-profile-kv
 
+LLAMA2_DIR ?= vendor/llama2.c
+.PHONY: benchmark-forward ref-benchmark baseline-runtime
+benchmark-forward: $(M24_OBJECTS) $(M2_PROFILE)
+	$(MHS) -isrc -iapp BenchmarkForward -obuild/benchmark-forward.c
+	$(CC) -O3 $(RTS_FLAGS) $(M24_HEADERS) -include "$(CURDIR)/native/profile.h" "$(MHS_RTS)/main.c" "$(MHS_RTS)/eval.o" build/benchmark-forward.c $(M24_OBJECTS) $(M2_PROFILE) -lm -o build/benchmark-forward
+ref-benchmark: $(M2_PROFILE)
+	$(CC) -O3 -I"$(LLAMA2_DIR)" -Inative tools/ref-benchmark.c $(M2_PROFILE) -lm -o build/ref-benchmark
+baseline-runtime: $(M2_PROFILE)
+	$(MHS) -isrc -iapp BaselineRuntime -obuild/baseline-runtime.c
+	$(CC) -O3 $(RTS_FLAGS) -include "$(CURDIR)/native/profile.h" "$(MHS_RTS)/main.c" "$(MHS_RTS)/eval.o" build/baseline-runtime.c $(M2_PROFILE) -lm -o build/baseline-runtime
+

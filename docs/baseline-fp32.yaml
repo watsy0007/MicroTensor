@@ -1,0 +1,21 @@
+model: stories15M.bin
+precision: fp32
+model_sha256: cd590644d963867a2b6e5a1107f51fad663c41d79c149fbecbbb1f95fa81f49a
+microtensor_commit: ccf7a8aaa9d5d477c5e4c2e58b4e4dceb6f9d8b7
+llama2_c_commit: 350e04fe35433e6d2941dce5a1f53308f87058eb
+microhs_version: 0.17.11.0
+hardware: null
+correctness:
+  atol: 0.0001
+  rtol: 0.0001
+  token_ids: [1, 2, 471, 123, 456]
+  comparisons: 480000
+  failures: 0
+  max_abs_ref_full: 0.00002658
+  max_abs_ref_cache: 0.00004409
+  max_abs_full_cache: 0.00003627
+performance_m271_greedy:
+  prompt_8: {prefill_tok_s: 9.241412, decode_tok_s: 7.733035, peak_rss_bytes: 880128000}
+  prompt_32: {prefill_tok_s: 9.201356, decode_tok_s: 7.710579, peak_rss_bytes: 880226304}
+  prompt_128: {prefill_tok_s: 8.920918, decode_tok_s: 7.251414, peak_rss_bytes: 880295936}
+performance_m273_forward: null

@@ -1,4 +1,6 @@
 module BaselineRuntime where
-
+import Profile
 main :: IO ()
-main = putStrLn "MicroHs Runtime Baseline"
+main = do
+    r <- peakRSS
+    putStrLn ("peak_rss_bytes=" ++ show r)
