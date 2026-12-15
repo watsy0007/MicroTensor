@@ -1,5 +1,5 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
-module StorageCPU (Plan, Session, Buffer, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
+module StorageCPU (Plan, Session, Buffer, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
 import Tensor
 import Data.Int (Int64)
 import Data.List (foldl')
@@ -133,7 +133,17 @@ withSession :: Plan -> (Session -> IO a) -> IO a
 withSession plan = withSessionBindings plan []
 
 withSessionBindings :: Plan -> [(StorageId,Buffer)] -> (Session -> IO a) -> IO a
-withSessionBindings plan@(Plan n ts env out _) bindings action = bracket (mallocArray (max 1 n)) free $ \arena ->
+withSessionBindings = sessionBindings False
+
+-- Borrowed buffers must be distinct, and must not be accessed by the callback.
+-- Locks pin their lifetime until the scoped session closes.
+withBorrowedBindings :: Plan -> [(StorageId,Buffer)] -> (Session -> IO a) -> IO a
+withBorrowedBindings plan@(Plan _ ts _ _ _) bindings action = do
+    let keys = [key | (Plain (Node _ _ (External key)),_) <- ts]
+    unless (all ((==1) . length) (group (sort keys))) (error "duplicate borrowed external key")
+    sessionBindings True plan bindings action
+
+sessionBindings borrow plan@(Plan n ts env out _) bindings action = bracket (mallocArray (max 1 n)) free $ \arena ->
     bracket (mallocArray (numel (shape out))) free $ \result ->
     inputs ts [] $ \roots ->
     let ptr a = let View r o _ _ = get a env in case lookup r roots of Just p -> advancePtr p o; Nothing -> advancePtr arena o
@@ -151,6 +161,7 @@ withSessionBindings plan@(Plan n ts env out _) bindings action = bracket (malloc
         inputs rest ((i,p):acc) k
     inputs ((Plain (Node i s (External key)),_):rest) acc k = case lookup key bindings of
         Nothing -> error "missing external storage binding"
+        Just b | borrow -> withPtr b (numel s) $ \p -> inputs rest ((i,p):acc) k
         Just b -> bracket (mallocArray (numel s)) free $ \p -> do
             withPtr b (numel s) $ \src -> copyArray p src (numel s)
             inputs rest ((i,p):acc) k

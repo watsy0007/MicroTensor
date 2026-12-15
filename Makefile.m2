@@ -36,3 +36,17 @@ inspect-model: $(M24_OBJECTS)
 	$(MHS) -isrc -iapp InspectModel -obuild/inspect-model.c
 	$(CC) -O3 $(RTS_FLAGS) $(M24_HEADERS) -c build/inspect-model.c -o build/inspect-model.o
 	$(CC) -O3 $(RTS_FLAGS) "$(MHS_RTS)/main.c" "$(MHS_RTS)/eval.o" build/inspect-model.o $(M24_OBJECTS) -lm -o build/inspect-model
+
+.PHONY: test-m25
+test-m25: $(M24_OBJECTS)
+	python3 tools/fixture-m25.py
+	$(MHS) -isrc -itests TestKVM2 -obuild/test-m25.c
+	$(CC) -O3 $(RTS_FLAGS) $(M24_HEADERS) -c build/test-m25.c -o build/test-m25.o
+	$(CC) -O3 $(RTS_FLAGS) "$(MHS_RTS)/main.c" "$(MHS_RTS)/eval.o" build/test-m25.o $(M24_OBJECTS) -lm -o build/test-m25
+	./build/test-m25
+
+.PHONY: inspect-cache
+inspect-cache: $(M24_OBJECTS)
+	$(MHS) -isrc -iapp InspectCache -obuild/inspect-cache.c
+	$(CC) -O3 $(RTS_FLAGS) $(M24_HEADERS) -c build/inspect-cache.c -o build/inspect-cache.o
+	$(CC) -O3 $(RTS_FLAGS) "$(MHS_RTS)/main.c" "$(MHS_RTS)/eval.o" build/inspect-cache.o $(M24_OBJECTS) -lm -o build/inspect-cache
