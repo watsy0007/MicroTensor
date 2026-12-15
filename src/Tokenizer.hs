@@ -1,0 +1,78 @@
+module Tokenizer (Tokenizer, loadTokenizer, encode, piece, vocabularySize) where
+import Data.Char (chr, ord)
+import Data.List (foldl', sortBy)
+import System.IO (Handle, openBinaryFile, IOMode(ReadMode), hGetBuf, hClose)
+import Data.Word (Word8)
+import Foreign.Marshal.Array (allocaArray, peekArray)
+import Foreign.Ptr (Ptr)
+import Control.Exception (bracket)
+import Control.Monad (replicateM, unless)
+
+data Tree k v = Empty | Node k v (Tree k v) (Tree k v)
+build [] = Empty
+build xs = let (ls,(k,v):rs) = splitAt (length xs `div` 2) xs in Node k v (build ls) (build rs)
+find _ Empty = Nothing
+find k (Node x v l r) = case compare k x of LT -> find k l; GT -> find k r; EQ -> Just v
+at a i = case find i a of Just v -> v; Nothing -> error "invalid token index"
+data Tokenizer = Tok Int (Tree Int (Float,String)) (Tree String Int)
+vocabularySize (Tok n _ _) = n
+readBytes :: Handle -> Int -> IO String
+readBytes h n
+    | n < 0 = error "invalid byte count"
+    | n == 0 = return []
+    | otherwise = allocaArray n $ \p -> do
+        k <- hGetBuf h (p :: Ptr Word8) n
+        unless (k == n) $
+            error "truncated tokenizer data"
+        xs <- peekArray n p
+        return (map (chr . fromIntegral) xs)
+word h = do
+    xs <- readBytes h 4
+    return $ sum (zipWith (\c k -> toInteger (ord c) * 256^k) xs [0..3])
+float :: Integer -> Float
+float w = let e = (w `div` 8388608) `mod` 256; m = w `mod` 8388608
+              s = if w >= 2147483648 then -1 else 1
+          in if e == 255 then error "nonfinite tokenizer score" else fromInteger s * encodeFloat (if e==0 then m else m+8388608) (fromInteger (if e==0 then -149 else e-150))
+loadTokenizer :: FilePath -> Int -> IO Tokenizer
+loadTokenizer path n = bracket (openBinaryFile path ReadMode) hClose $ \h -> do
+    unless (n>=259) (error "invalid vocabulary size")
+    mx <- word h
+    unless (mx>0 && mx<=1048576) (error "invalid token length limit")
+    xs <- replicateM n $ do
+        w <- word h
+        len <- word h
+        unless (len<=mx) (error "invalid token length")
+        p <- readBytes h (fromInteger len)
+        let s = float w :: Float
+        s `seq` return (s,p)
+    allocaArray 1 $ \p -> do
+    k <- hGetBuf h (p :: Ptr Word8) 1
+    unless (k == 0) $
+        error "trailing tokenizer data"
+    return (Tok n (build (zip [0..] xs)) (build (sortBy (\(a,_) (b,_) -> compare a b) (zip (map snd xs) [0..]))))
+utf8 c | x<128 = [c]
+       | x<2048 = map chr [192+x `div` 64,128+x `mod` 64]
+       | x<65536 = map chr [224+x `div` 4096,128+x `div` 64 `mod` 64,128+x `mod` 64]
+       | otherwise = map chr [240+x `div` 262144,128+x `div` 4096 `mod` 64,128+x `div` 64 `mod` 64,128+x `mod` 64]
+  where x=ord c
+encode :: Tokenizer -> String -> [Int]
+encode (Tok _ a index) text = merge (1 : prefix ++ concatMap initial text)
+  where
+    prefix = if null text then [] else [findSpace]
+    findSpace = case find " " index of Just i -> i; Nothing -> error "missing space token"
+    initial c = let b=utf8 c in case find b index of Just i -> [i]; Nothing -> map ((+3).ord) b
+    merge ids = case foldl' best Nothing (zip3 [0..] ids (drop 1 ids)) of
+        Nothing -> ids
+        Just (_,i,t) -> merge (take i ids ++ [t] ++ drop (i+2) ids)
+    best old (i,x,y) = case find (snd (at a x) ++ snd (at a y)) index of
+        Nothing -> old
+        Just t -> let s=fst (at a t) in case old of
+            Just (z,_,_) | z>=s -> old
+            _ -> Just (s,i,t)
+piece :: Tokenizer -> Int -> Int -> String
+piece (Tok n a _) prev t
+    | t<0 || t>=n = error "invalid token"
+    | t==1 || t==2 = ""
+    | otherwise = let p=snd (at a t); q=if prev==1 && take 1 p==" " then drop 1 p else p in
+        case q of ['<','0','x',x,y,'>'] | hex x>=0 && hex y>=0 -> [chr (16*hex x+hex y)]; _ -> q
+  where hex c | c>='0' && c<='9'=ord c-48 | c>='A' && c<='F'=ord c-55 | c>='a' && c<='f'=ord c-87 | otherwise = -1

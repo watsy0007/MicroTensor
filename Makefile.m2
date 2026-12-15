@@ -50,3 +50,15 @@ inspect-cache: $(M24_OBJECTS)
 	$(MHS) -isrc -iapp InspectCache -obuild/inspect-cache.c
 	$(CC) -O3 $(RTS_FLAGS) $(M24_HEADERS) -c build/inspect-cache.c -o build/inspect-cache.o
 	$(CC) -O3 $(RTS_FLAGS) "$(MHS_RTS)/main.c" "$(MHS_RTS)/eval.o" build/inspect-cache.o $(M24_OBJECTS) -lm -o build/inspect-cache
+
+.PHONY: test-m26 generate
+test-m26:
+	mkdir -p build
+	python3 tools/fixture-m26.py
+	$(MHS) -isrc -itests TestGenerationM2 -obuild/test-m26.c
+	$(CC) -O3 $(RTS_FLAGS) "$(MHS_RTS)/main.c" "$(MHS_RTS)/eval.o" build/test-m26.c -lm -o build/test-m26
+	./build/test-m26
+generate: $(M24_OBJECTS)
+	$(MHS) -isrc -iapp Generate -obuild/generate.c
+	$(CC) -O3 $(RTS_FLAGS) $(M24_HEADERS) -c build/generate.c -o build/generate.o
+	$(CC) -O3 $(RTS_FLAGS) "$(MHS_RTS)/main.c" "$(MHS_RTS)/eval.o" build/generate.o $(M24_OBJECTS) -lm -o build/generate
