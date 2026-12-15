@@ -2,7 +2,7 @@
 MHS ?= mhs
 CC ?= cc
 
-MHS_VERSION ?= 0.17.10.0
+MHS_VERSION ?= 0.17.11.0
 
 MHS_RTS ?= $(HOME)/.mcabal/mhs-$(MHS_VERSION)/packages/MicroHs-$(MHS_VERSION)/data/src/runtime
 
