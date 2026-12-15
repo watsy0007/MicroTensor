@@ -3,9 +3,8 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     microhs = { url = "github:augustss/MicroHs/master"; flake = false; };
-    asm-eval = { url = "github:augustss/MicroHs/asm-eval"; flake = false; };
   };
-  outputs = { self, nixpkgs, microhs, asm-eval }:
+  outputs = { self, nixpkgs, microhs }:
     let
       systems = [ "aarch64-darwin" "aarch64-linux" "x86_64-linux" "x86_64-darwin" ];
       each = nixpkgs.lib.genAttrs systems;
@@ -31,7 +30,6 @@
         in {
           default = mk microhs "master";
           container = mk microhs "master";
-          asm = mk asm-eval "asm-eval";
         });
     };
 }

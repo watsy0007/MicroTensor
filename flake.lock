@@ -1,30 +1,13 @@
 {
   "nodes": {
-    "asm-eval": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1797335137,
-        "narHash": "sha256-b3HWD88jwIRYGgXmO8Ewr1QolVksN83lpalTLyOZvd4=",
-        "owner": "augustss",
-        "repo": "MicroHs",
-        "rev": "e22bffd17dd0aaa385198289960882b9a391499a",
-        "type": "github"
-      },
-      "original": {
-        "owner": "augustss",
-        "ref": "asm-eval",
-        "repo": "MicroHs",
-        "type": "github"
-      }
-    },
     "microhs": {
       "flake": false,
       "locked": {
-        "lastModified": 1797294184,
-        "narHash": "sha256-o/ShZ0nQoXgW0URk+lViMJDbN9tMV+g227Ox8Rn/hrQ=",
+        "lastModified": 1797351505,
+        "narHash": "sha256-ujROf6FcC3m0xGSGxw1Mg/W3hBtsKD5WEROTeO/Gjeg=",
         "owner": "augustss",
         "repo": "MicroHs",
-        "rev": "f1d82315141441df2b1c38ab33f454e0e6deb8d2",
+        "rev": "1a78d0e60dd7024967ac6a266870a69c7614a03b",
         "type": "github"
       },
       "original": {
@@ -52,7 +35,6 @@
     },
     "root": {
       "inputs": {
-        "asm-eval": "asm-eval",
         "microhs": "microhs",
         "nixpkgs": "nixpkgs"
       }
