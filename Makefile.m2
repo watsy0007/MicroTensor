@@ -97,3 +97,19 @@ benchmark-m2: $(M24_OBJECTS) $(M2_PROFILE)
 	$(MHS) -isrc -iapp BenchmarkM2 -obuild/benchmark-m2.c
 	$(CC) -O3 $(RTS_FLAGS) $(M24_HEADERS) -include "$(CURDIR)/native/profile.h" -c build/benchmark-m2.c -o build/benchmark-m2.o
 	$(CC) -O3 $(RTS_FLAGS) "$(MHS_RTS)/main.c" "$(MHS_RTS)/eval.o" build/benchmark-m2.o $(M24_OBJECTS) $(M2_PROFILE) -lm -o build/benchmark-m2
+
+.PHONY: benchmark-detail
+benchmark-detail: $(M24_OBJECTS) $(M2_PROFILE)
+	python3 tools/prepare-profile.py
+	$(CC) -std=c99 -O3 -Wall -Wextra -Werror -c native/detail_profile.c -o build/detail_profile.o
+	$(MHS) -ibuild/profile-src -iapp BenchmarkDetail -obuild/benchmark-detail.c
+	$(CC) -O3 $(RTS_FLAGS) $(M24_HEADERS) -include "$(CURDIR)/native/profile.h" -include "$(CURDIR)/native/detail_profile.h" -c build/benchmark-detail.c -o build/benchmark-detail.o
+	$(CC) -O3 $(RTS_FLAGS) "$(MHS_RTS)/main.c" "$(MHS_RTS)/eval.o" build/benchmark-detail.o $(M24_OBJECTS) $(M2_PROFILE) build/detail_profile.o -lm -o build/benchmark-detail
+
+.PHONY: test-profile-kv
+test-profile-kv: benchmark-detail
+	python3 tools/fixture-m25.py
+	$(MHS) -ibuild/profile-src -itests TestKVM2 -obuild/test-profile-kv.c
+	$(CC) -O3 $(RTS_FLAGS) $(M24_HEADERS) -include "$(CURDIR)/native/profile.h" -include "$(CURDIR)/native/detail_profile.h" "$(MHS_RTS)/main.c" "$(MHS_RTS)/eval.o" build/test-profile-kv.c $(M24_OBJECTS) $(M2_PROFILE) build/detail_profile.o -lm -o build/test-profile-kv
+	./build/test-profile-kv
+
