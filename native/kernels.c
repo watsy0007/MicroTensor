@@ -36,3 +36,38 @@ void mt_reduce(float *out,const float *a,int64_t n,int64_t rank,const int64_t *d
 void mt_matmul(float *out,const float *a,const float *b,int64_t m,int64_t k,int64_t n) {
     for(int64_t i=0;i<m;i++) for(int64_t j=0;j<n;j++) { float acc=0; for(int64_t t=0;t<k;t++) acc+=a[i*k+t]*b[t*n+j]; out[i*n+j]=acc; }
 }
+
+/* Single-query prefix operators. Capacity strides stay fixed; tails are not read. */
+static int64_t prefix_extent(const float *slot,int64_t cap) {
+    float x=*slot;
+    if (!isfinite(x) || x<1 || x>cap || floorf(x)!=x) return 0;
+    return (int64_t)x;
+}
+int64_t mt_prefix_scores(float *o,const float *q,const float *k,const float *slot,int64_t h,int64_t j,int64_t d,int64_t cap,const int64_t *qs,const int64_t *ks) {
+    int64_t n=prefix_extent(slot,cap); if (!n) return 0;
+    float scale=1.0f/sqrtf((float)d);
+    for(int64_t a=0;a<h;a++) for(int64_t t=0;t<n;t++) {
+        float sum=0; for(int64_t b=0;b<d;b++) sum+=q[a*qs[1]+b*qs[2]]*k[t*ks[0]+(a/(h/j))*ks[1]+b*ks[2]];
+        o[a*cap+t]=sum*scale;
+    }
+    return 1;
+}
+int64_t mt_prefix_softmax(float *o,const float *x,const float *slot,int64_t h,int64_t cap,const int64_t *st) {
+    int64_t n=prefix_extent(slot,cap); if (!n) return 0;
+    for(int64_t a=0;a<h;a++) {
+        float mx=-INFINITY,sum=0;
+        for(int64_t t=0;t<n;t++) { float z=x[a*st[0]+t*st[1]]; if(z>mx) mx=z; }
+        for(int64_t t=0;t<n;t++) { float z=expf(x[a*st[0]+t*st[1]]-mx); o[a*cap+t]=z; sum+=z; }
+        for(int64_t t=0;t<n;t++) o[a*cap+t]/=sum;
+    }
+    return 1;
+}
+int64_t mt_prefix_values(float *o,const float *p,const float *v,const float *slot,int64_t h,int64_t j,int64_t d,int64_t cap,const int64_t *ps,const int64_t *vs) {
+    int64_t n=prefix_extent(slot,cap); if (!n) return 0;
+    (void)cap;
+    for(int64_t a=0;a<h;a++) for(int64_t b=0;b<d;b++) {
+        float sum=0; for(int64_t t=0;t<n;t++) sum+=p[a*ps[0]+t*ps[1]]*v[t*vs[0]+(a/(h/j))*vs[1]+b*vs[2]];
+        o[a*d+b]=sum;
+    }
+    return 1;
+}

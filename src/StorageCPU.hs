@@ -17,6 +17,14 @@ foreign import ccall "mt_fuse_slots" cFuse :: Ptr Float -> Ptr (Ptr Float) -> In
 foreign import ccall "mt_reduce" cReduce :: Ptr Float -> Ptr Float -> Int64 -> Int64 -> Ptr Int64 -> Ptr Int64 -> Int64 -> Int64 -> Int64 -> IO ()
 foreign import ccall "mt_matmul13" cMatmul :: Ptr Float -> Ptr Float -> Ptr Float -> Int64 -> Int64 -> Int64 -> Int64 -> Int64 -> Int64 -> Int64 -> IO ()
 
+foreign import ccall "mt_prefix_scores" cScores :: Ptr Float -> Ptr Float -> Ptr Float -> Ptr Float -> Int64 -> Int64 -> Int64 -> Int64 -> Ptr Int64 -> Ptr Int64 -> IO Int64
+foreign import ccall "mt_prefix_softmax" cSoftmax :: Ptr Float -> Ptr Float -> Ptr Float -> Int64 -> Int64 -> Ptr Int64 -> IO Int64
+foreign import ccall "mt_prefix_values" cValues :: Ptr Float -> Ptr Float -> Ptr Float -> Ptr Float -> Int64 -> Int64 -> Int64 -> Int64 -> Ptr Int64 -> Ptr Int64 -> IO Int64
+
+checkedPrefix action = do
+    ok <- action
+    unless (ok == 1) (error "invalid runtime context extent")
+
 data Expr = Load NodeId | U Unary Expr | B Binary Expr Expr
 data Task = Plain Node | Fused NodeId Shape Expr
 data View = View NodeId Int Shape [Int] deriving (Show)
@@ -62,6 +70,7 @@ i64 = fromIntegral
 refs op = case op of
     External _ -> []; Slice _ _ a -> [a]; Input _ -> []; Fill _ -> []; Unary _ a -> [a]; Binary _ a b -> [a,b]
     Reshape a -> [a]; Permute _ a -> [a]; Expand a -> [a]
+    PrefixScores a b n -> [a,b,n]; PrefixSoftmax a n -> [a,n]; PrefixValues a b n -> [a,b,n]
     Sum _ a -> [a]; Maximum _ a -> [a]; MatMul a b -> [a,b]
 leaves (Load a) = [a]
 leaves (U _ a) = leaves a
@@ -223,6 +232,12 @@ sessionBindingsMode mode plan@(Plan n ts env out _) bindings action = bracket (m
             Reshape a -> copy a
             Sum axis a -> reduce a axis 0
             Maximum axis a -> reduce a axis 1
+            PrefixScores a b n -> let [_,h,d]=sh a; [cap,j,_]=sh b in
+                withInts (steps a) $ \sa -> withInts (steps b) $ \sb -> next (checkedPrefix (cScores p (ptr a) (ptr b) (ptr n) (i64 h) (i64 j) (i64 d) (i64 cap) sa sb))
+            PrefixSoftmax a n -> let [h,cap]=sh a in
+                withInts (steps a) $ \sa -> next (checkedPrefix (cSoftmax p (ptr a) (ptr n) (i64 h) (i64 cap) sa))
+            PrefixValues a b n -> let [h,cap]=sh a; [_,j,d]=sh b in
+                withInts (steps a) $ \sa -> withInts (steps b) $ \sb -> next (checkedPrefix (cValues p (ptr a) (ptr b) (ptr n) (i64 h) (i64 j) (i64 d) (i64 cap) sa sb))
             MatMul a b -> let [ar,ac]=steps a; [br,bc]=steps b in next (cMatmul p (ptr a) (ptr b) (i64 (head s)) (i64 (sh a !! 1)) (i64 (s !! 1)) (i64 ar) (i64 ac) (i64 br) (i64 bc))
             _ -> error "unexpected task"
 withLive (Session _ v) f = withMVar v $ \p -> case p of Nothing -> error "closed session"; Just x -> f x

@@ -27,7 +27,7 @@ main = do
     mapM_ test ["build/m25-1.bin","build/m25-2.bin","build/m25-4.bin"]
     putStrLn "M3.2 session tests passed"
   where
-    test path = withCheckpoint path $ \c w bs -> withDecoder c w bs $ \d -> do
+    test path = withCheckpoint path $ \c w bs -> withDecoderCache 0 c w bs $ \d -> do
         let l = layerCount c
         a <- sessionStats d
         unless (a == SessionStats (2*l+1) 0 0) (error "initial sessions")

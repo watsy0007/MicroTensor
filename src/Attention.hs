@@ -1,4 +1,4 @@
-module Attention (rope, ropeWith, attention, selfAttention) where
+module Attention (rope, ropeWith, attention, dynamicAttention, selfAttention) where
 import Tensor
 import NN (linear, softmax)
 
@@ -61,3 +61,11 @@ selfAttention base h j wq wk wv wo x = case shape x of
         attention 0 q k v >>= reshape [t,m] >>= linear wo
     _ -> failGraph "selfAttention: expected [seq,modelDim]"
  
+
+-- Single-query causal attention: all rows in the valid prefix are visible.
+dynamicAttention :: Tensor -> Tensor -> Tensor -> Tensor -> Graph Tensor
+dynamicAttention n q k v = do
+    check (shape k == shape v) "dynamic attention K/V mismatch"
+    scores <- prefixScores q k n
+    probs <- prefixSoftmax scores n
+    prefixValues probs v n

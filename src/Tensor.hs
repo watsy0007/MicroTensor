@@ -1,5 +1,5 @@
 module Tensor (Shape, NodeId, StorageId, Unary(..), Binary(..), Op(..), Node(..), Tensor, Graph,
-    shape, nodeId, runGraph, runStorageGraph, validateGraph, numel, validShape, input, external, slice,
+    prefixScores, prefixSoftmax, prefixValues, shape, nodeId, runGraph, runStorageGraph, validateGraph, numel, validShape, input, external, slice,
     fill, scalar, broadcastShape, unary, binary, add, sub, mul, divide, expT, logT, sqrtT, neg,
     reshape, permute, transpose, expand, sumAlong, maxAlong, meanAlong, matmul, failGraph, check) where
 
@@ -14,6 +14,7 @@ data Binary = Add | Sub | Mul | Div deriving (Eq, Show)
 data Op = External StorageId | Slice Int Int NodeId | Input [Float] | Fill Float | Unary Unary NodeId
         | Binary Binary NodeId NodeId | Reshape NodeId
         | Permute [Int] NodeId | Expand NodeId
+        | PrefixScores NodeId NodeId NodeId | PrefixSoftmax NodeId NodeId | PrefixValues NodeId NodeId NodeId
         | Sum Int NodeId | Maximum Int NodeId | MatMul NodeId NodeId
         deriving (Show)
 data Node = Node NodeId Shape Op deriving (Show)
@@ -47,6 +48,9 @@ runGraph g = do
     if any unsupported ns then Left "external/slice requires StorageCPU" else Right result
   where unsupported (Node _ _ (External _)) = True
         unsupported (Node _ _ (Slice _ _ _)) = True
+        unsupported (Node _ _ (PrefixScores _ _ _)) = True
+        unsupported (Node _ _ (PrefixSoftmax _ _)) = True
+        unsupported (Node _ _ (PrefixValues _ _ _)) = True
         unsupported _ = False
 
 runStorageGraph :: Graph Tensor -> Either String (Tensor,[Node])
@@ -149,8 +153,42 @@ slice axis start count x = do
     check (start >= 0 && count > 0 && start <= s !! axis && count <= s !! axis - start) "invalid slice range"
     emit (take axis s ++ [count] ++ drop (axis+1) s) (Slice axis start (nodeId x))
 
+-- Capacity-shaped prefix primitives; extent is a scalar FP32 integer slot.
+prefixScores :: Tensor -> Tensor -> Tensor -> Graph Tensor
+prefixScores q k n = case (shape q,shape k) of
+    ([1,h,d],[cap,j,e]) -> do
+        check (d==e && h `mod` j==0 && shape n==[] && cap<=16777216) "invalid prefix scores"
+        emit [h,cap] (PrefixScores (nodeId q) (nodeId k) (nodeId n))
+    _ -> failGraph "invalid prefix scores rank"
+prefixSoftmax :: Tensor -> Tensor -> Graph Tensor
+prefixSoftmax x n = case shape x of
+    [_,cap] -> do
+        check (shape n==[] && cap<=16777216) "invalid prefix softmax"
+        emit (shape x) (PrefixSoftmax (nodeId x) (nodeId n))
+    _ -> failGraph "invalid prefix softmax rank"
+prefixValues :: Tensor -> Tensor -> Tensor -> Graph Tensor
+prefixValues x v n = case (shape x,shape v) of
+    ([h,cap],[c,j,d]) -> do
+        check (cap==c && h `mod` j==0 && shape n==[] && cap<=16777216) "invalid prefix values"
+        emit [1,h,d] (PrefixValues (nodeId x) (nodeId v) (nodeId n))
+    _ -> failGraph "invalid prefix values rank"
+
 validateGraph :: Tensor -> [Node] -> Either String ()
-validateGraph out ns = go 0 [] ns where
+validateGraph out ns = do
+    -- Prefix intermediates have undefined tails: only the matching next
+    -- prefix operator may consume them, and they cannot escape as outputs.
+    mapM_ checkPrefix ns
+    go 0 [] ns
+  where
+    checkPrefix (Node i _ (PrefixScores _ _ n)) = restricted i (\op -> case op of PrefixSoftmax a z -> a==i && z==n; _ -> False)
+    checkPrefix (Node i _ (PrefixSoftmax _ n)) = restricted i (\op -> case op of PrefixValues a b z -> a==i && b/=i && z==n; _ -> False)
+    checkPrefix _ = Right ()
+    restricted i allowed = ensure (nodeId out /= i && all (\(Node _ _ op) -> not (i `elem` dependencies op) || allowed op) ns) "prefix intermediate escaped"
+    dependencies op = case op of
+        Unary _ a -> [a]; Binary _ a b -> [a,b]; Reshape a -> [a]; Permute _ a -> [a]; Expand a -> [a]
+        Slice _ _ a -> [a]; Sum _ a -> [a]; Maximum _ a -> [a]; MatMul a b -> [a,b]
+        PrefixScores a b n -> [a,b,n]; PrefixSoftmax a n -> [a,n]; PrefixValues a b n -> [a,b,n]
+        _ -> []
     ensure True _ = Right ()
     ensure False e = Left e
     get env i = maybe (Left "invalid graph reference") Right (lookup i env)
@@ -176,6 +214,21 @@ validateGraph out ns = go 0 [] ns where
                 ensure (axis >= 0 && axis < length x && length s == length x) "invalid slice axis"
                 ensure (start >= 0 && start <= x !! axis && s !! axis <= x !! axis - start) "invalid slice range"
                 return (take axis x ++ [s !! axis] ++ drop (axis+1) x)
+            PrefixScores a b n -> do
+                x <- get env a; y <- get env b; z <- get env n
+                case (x,y,z) of
+                    ([1,h,d],[cap,j,e],[]) | d==e && h `mod` j==0 && cap<=16777216 -> return [h,cap]
+                    _ -> Left "invalid prefix scores"
+            PrefixSoftmax a n -> do
+                x <- get env a; z <- get env n
+                case (x,z) of
+                    ([_,cap],[]) | cap<=16777216 -> return x
+                    _ -> Left "invalid prefix softmax"
+            PrefixValues a b n -> do
+                x <- get env a; y <- get env b; z <- get env n
+                case (x,y,z) of
+                    ([h,cap],[c,j,d],[]) | cap==c && h `mod` j==0 && cap<=16777216 -> return [1,h,d]
+                    _ -> Left "invalid prefix values"
             Sum axis a -> reduction env axis a
             Maximum axis a -> reduction env axis a
             MatMul a b -> do

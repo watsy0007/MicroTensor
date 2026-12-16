@@ -1,4 +1,4 @@
-module KVCache (Decoder, withDecoder, withDecoderCache, decode, reset, position, cacheBytes, PlanStats(..), planStats, SessionStats(..), sessionStats) where
+module KVCache (Decoder, withDecoder, withDynamicDecoder, withDecoderCache, decode, reset, position, cacheBytes, PlanStats(..), planStats, SessionStats(..), sessionStats) where
 import Tensor
 import Llama
 import NN
@@ -13,7 +13,7 @@ import Foreign.Marshal.Array (copyArray, advancePtr)
 data PlanStats = PlanStats { planCompileCount :: !Int, planExecuteCount :: !Int, attentionCacheHits :: !Int, attentionCacheMisses :: !Int, cachedPositions :: !Int } deriving (Show, Eq)
 data SessionStats = SessionStats { persistentSessions :: !Int, transientSessions :: !Int, persistentExecutions :: !Int } deriving (Show, Eq)
 data LayerPlan = LayerPlan S.PersistentSession S.PersistentSession
-data Decoder = Decoder Config [(StorageId,S.Buffer)] [(S.Buffer,S.Buffer)] S.Buffer S.Buffer [LayerPlan] S.PersistentSession S.Buffer S.Buffer S.Buffer S.Buffer (Int -> Int -> Graph Tensor) Int (IORef SessionStats) (IORef [(Int,[S.Plan])]) (IORef PlanStats) (MVar (Maybe Int))
+data Decoder = Decoder Config [(StorageId,S.Buffer)] [(S.Buffer,S.Buffer)] S.Buffer S.Buffer [LayerPlan] S.PersistentSession S.Buffer S.Buffer S.Buffer S.Buffer (Maybe (S.Buffer,[S.PersistentSession])) (Int -> Int -> Graph Tensor) Int (IORef SessionStats) (IORef [(Int,[S.Plan])]) (IORef PlanStats) (MVar (Maybe Int))
 
 cacheBytes :: Config -> Integer
 cacheBytes c = 8 * toInteger (layerCount c) * toInteger (contextLength c) * toInteger (kvHeads c) * toInteger (modelDim c `div` queryHeads c)
@@ -26,20 +26,26 @@ compileTracked stats g = case S.compile g of
         return p
 
 withDecoder :: Config -> Graph ModelWeights -> [(StorageId,S.Buffer)] -> (Decoder -> IO a) -> IO a
-withDecoder = withDecoderCache 0
+withDecoder = withDynamicDecoder
+
+withDynamicDecoder :: Config -> Graph ModelWeights -> [(StorageId,S.Buffer)] -> (Decoder -> IO a) -> IO a
+withDynamicDecoder = withDecoderMode True 0
 
 -- Capacity is in prefix shapes, not tokens or bytes. Zero disables attention caching.
 withDecoderCache :: Int -> Config -> Graph ModelWeights -> [(StorageId,S.Buffer)] -> (Decoder -> IO a) -> IO a
-withDecoderCache capacity c wg bs action = do
+withDecoderCache = withDecoderMode False
+
+withDecoderMode dynamic capacity c wg bs action = do
     case runStorageGraph (validateConfig c >> scalar 0) of
         Left e -> error e
         Right _ -> return ()
     unless (capacity >= 0) (error "negative plan cache capacity")
     let sh = [contextLength c,j,d]
-    unless (validShape sh && maximum (0:map fst bs) <= maxBound-5) (error "cache shape or slot overflow")
+    unless (validShape sh && maximum (0:map fst bs) <= maxBound-6) (error "cache shape or slot overflow")
+    unless (not dynamic || contextLength c <= 16777216) (error "dynamic context exceeds exact scalar range")
     stats <- newIORef (PlanStats 0 0 0 0 0)
     cache <- newIORef []
-    ss <- newIORef (SessionStats (2*layerCount c+1) 0 0)
+    ss <- newIORef (SessionStats ((if dynamic then 3 else 2)*layerCount c+1) 0 0)
     plans <- mapM (\i -> do
         k <- compileTracked stats (project i True)
         v <- compileTracked stats (project i False)
@@ -55,8 +61,9 @@ withDecoderCache capacity c wg bs action = do
         let rotary = [(key+3,cosBuf),(key+4,sinBuf)] in
         prepareLayers plans ((key,x):rotary++bs) ((key,x):bs) [] $ \sessions ->
         S.withPersistentBindings final ((key,x):bs) $ \finalSession ->
+        prepareDynamic stats cs ((key,x):rotary++bs) $ \dyn ->
         bracket (newMVar (Just 0)) (\v -> modifyMVar_ v (\_ -> writeIORef cache [] >> return Nothing)) $ \state ->
-            action (Decoder c bs cs cosBuf sinBuf sessions finalSession x y kt vt attentionGraph capacity ss cache stats state)
+            action (Decoder c bs cs cosBuf sinBuf sessions finalSession x y kt vt dyn attentionGraph capacity ss cache stats state)
   where
     m = modelDim c; h = queryHeads c; j = kvHeads c; d = m `div` h
     key = 1 + maximum (0:map fst bs)
@@ -70,17 +77,28 @@ withDecoderCache capacity c wg bs action = do
         a <- external [1,m] key >>= rmsnorm (normEps c) (attNorm l)
         z <- linear (if isKey then wk l else wv l) a >>= reshape [1,j,d]
         if isKey then rotate z else return z
-    attentionGraph pos i = do
+    attentionGraph pos i = attentionGraphMode False pos i
+    attentionGraphMode dyn pos i = do
         w <- wg
         let l = layers w !! i
         a <- external [1,m] key
         q <- rmsnorm (normEps c) (attNorm l) a >>= linear (wq l) >>= reshape [1,h,d] >>= rotate
         k <- external [pos+1,j,d] (key+1)
         v <- external [pos+1,j,d] (key+2)
-        z <- attention pos q k v >>= reshape [1,m] >>= linear (wo l)
+        att <- if dyn then external [] (key+5) >>= \n -> dynamicAttention n q k v else attention pos q k v
+        z <- reshape [1,m] att >>= linear (wo l)
         r <- add a z
         f <- rmsnorm (normEps c) (ffnNorm l) r >>= swiglu (w1 l) (w2 l) (w3 l)
         add r f
+    prepareDynamic stats cs bindings k
+        | not dynamic = k Nothing
+        | otherwise = S.withBuffer 1 $ \extent ->
+            let loop _ [] acc = k (Just (extent,reverse acc))
+                loop i ((kc,vc):rest) acc = do
+                    p <- compileTracked stats (attentionGraphMode True (contextLength c-1) i)
+                    S.withPersistentBindings p ((key+5,extent):(key+1,kc):(key+2,vc):bindings) $ \session ->
+                        loop (i+1) rest (session:acc)
+            in loop 0 cs []
     prepareLayers [] _ _ acc k = k (reverse acc)
     prepareLayers ((kp,vp):rest) kb vb acc k =
         S.withPersistentBindings kp kb $ \ks -> S.withPersistentBindings vp vb $ \vs ->
@@ -89,28 +107,28 @@ withDecoderCache capacity c wg bs action = do
     alloc n size acc k = S.withBuffer size $ \a -> S.withBuffer size $ \b -> alloc (n-1) size ((a,b):acc) k
 
 position :: Decoder -> IO Int
-position (Decoder _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ state) = withMVar state $ \p -> case p of
+position (Decoder _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ state) = withMVar state $ \p -> case p of
     Nothing -> error "closed decoder"
     Just n -> return n
 
 reset :: Decoder -> IO ()
-reset (Decoder _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ state) = modifyMVar_ state $ \p -> case p of
+reset (Decoder _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ state) = modifyMVar_ state $ \p -> case p of
     Nothing -> error "closed decoder"
     Just _ -> return (Just 0)
 
 planStats :: Decoder -> IO PlanStats
-planStats (Decoder _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ stats state) = withMVar state $ \p -> case p of
+planStats (Decoder _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ stats state) = withMVar state $ \p -> case p of
     Nothing -> error "closed decoder"
     Just _ -> readIORef stats
 
 sessionStats :: Decoder -> IO SessionStats
-sessionStats (Decoder _ _ _ _ _ _ _ _ _ _ _ _ _ ss _ _ state) = withMVar state $ \p -> case p of
+sessionStats (Decoder _ _ _ _ _ _ _ _ _ _ _ _ _ _ ss _ _ state) = withMVar state $ \p -> case p of
     Nothing -> error "closed decoder"
     Just _ -> readIORef ss
 
 -- One token per call; retry overwrites the same cache row in every layer.
 decode :: Decoder -> Int -> IO [Float]
-decode (Decoder c bs caches cosBuf sinBuf plans final x y kt vt graph capacity ss cache stats state) token = modifyMVar state $ \p -> case p of
+decode (Decoder c bs caches cosBuf sinBuf plans final x y kt vt dyn graph capacity ss cache stats state) token = modifyMVar state $ \p -> case p of
     Nothing -> error "closed decoder"
     Just pos -> do
         unless (pos < contextLength c && token >= 0 && token < vocabSize c) (error "invalid decode position or token")
@@ -118,7 +136,11 @@ decode (Decoder c bs caches cosBuf sinBuf plans final x y kt vt graph capacity s
         let angles = [fromIntegral pos / ropeBase c ** (fromIntegral (2*i) / fromIntegral d) | i <- [0..d `div` 2-1]]
         S.writeBuffer cosBuf (map cos angles)
         S.writeBuffer sinBuf (map sin angles)
-        aps <- attentionPlans pos
+        aps <- case dyn of
+            Nothing -> map Left <$> attentionPlans pos
+            Just (extent,sessions) -> do
+                S.writeBuffer extent [fromIntegral (pos+1)]
+                return (map Right sessions)
         S.withPtr e (vocabSize c*m) $ \src -> S.withPtr x m $ \dst -> copyArray dst (advancePtr src (token*m)) m
         logits <- go pos caches plans aps x
         return (Just (pos+1),logits)
@@ -156,7 +178,9 @@ decode (Decoder c bs caches cosBuf sinBuf plans final x y kt vt graph capacity s
         counted (S.runPersistentInto vp vt)
         append pos kc kt
         append pos vc vt
-        run ap ((key,x):(key+1,kc):(key+2,vc):rotary++bs) (\s -> S.runInto s y)
+        case ap of
+            Left p -> run p ((key,x):(key+1,kc):(key+2,vc):rotary++bs) (\s -> S.runInto s y)
+            Right session -> counted (S.runPersistentInto session y)
         S.withPtr y m $ \src -> S.withPtr x m $ \dst -> copyArray dst src m
         go pos rest ls as x
     go _ _ _ _ _ = error "decoder plan layout mismatch"
