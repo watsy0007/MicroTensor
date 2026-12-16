@@ -1,0 +1,14 @@
+version=3
+file_bytes=639446912
+metadata_count=33
+tensor_count=310
+tensor_info_offset=5933090
+tensor_info_end=5951343
+alignment=32
+tensor_data_start=5951360
+known_tensor_bytes=633495552
+gap_bytes=0
+trailing_bytes=0
+type=F32 count=113 bytes=262144
+type=Q8_0 count=197 bytes=633233408
+layout_validation=passed (payload contents not checked)

@@ -50,16 +50,25 @@ validateLayout a end size ts = do
 readLayout :: Reader -> IO Layout
 readLayout r = do
     h <- readHeader r
+    (_, l) <- readLayoutBody r h (\_ -> return ())
+    return l
+
+-- Reader must be positioned immediately after the header.
+readLayoutBody :: Reader -> GGUFHeader -> (MetadataEntry -> IO ()) -> IO (Integer, Layout)
+readLayoutBody r h emit = do
     ar <- newIORef Nothing
-    scanMetadata r (metadataCount h) $ \(MetadataEntry k ty v) ->
+    scanMetadata r (metadataCount h) $ \e@(MetadataEntry k ty v) -> do
+        emit e
         if k /= "general.alignment" then return () else do
             old <- readIORef ar
             case (old,ty,v) of
                 (Nothing,U32,VUnsigned n) -> writeIORef ar (Just (toInteger n))
                 _ -> failLayout "duplicate or invalid general.alignment"
     a <- maybe 32 id <$> readIORef ar
+    start <- position r
     acc <- newIORef []
     scanTensors r (tensorCount h) $ \t -> readIORef acc >>= writeIORef acc . (t:)
     end <- position r
     ts <- readIORef acc
-    validateLayout a end (fileSize r) ts
+    l <- validateLayout a end (fileSize r) ts
+    return (start,l)

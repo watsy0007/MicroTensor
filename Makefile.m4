@@ -85,3 +85,9 @@ test-m414: gguf-fixtures $(GGUF_OBJ)
 	$(call mhs-build,TestGGUFLayout,build/test-m414,-itests,$(GGUF_HDR),$(GGUF_OBJ))
 	./build/test-m414
 test-m4: test-m414
+
+.PHONY: test-m415
+test-m415: gguf-fixtures $(GGUF_OBJ)
+	$(call mhs-build,TestGGUFModel,build/test-m415,-itests,$(GGUF_HDR),$(GGUF_OBJ))
+	./build/test-m415
+test-m4: test-m415

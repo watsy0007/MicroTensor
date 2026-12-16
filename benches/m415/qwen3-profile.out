@@ -1,0 +1,43 @@
+version=3
+file_bytes=639446912
+metadata_count=33
+tensor_count=310
+tensor_info_offset=5933090
+tensor_info_end=5951343
+alignment=32
+tensor_data_start=5951360
+known_tensor_bytes=633495552
+gap_bytes=0
+trailing_bytes=0
+type=F32 count=113 bytes=262144
+type=Q8_0 count=197 bytes=633233408
+layout_validation=passed (payload contents not checked)
+         117440 combinator file size
+          20076 cells at start
+        1000000 cells heap size (16000000 bytes)
+        8594133 cells allocated (3437.7 Mbyte/s)
+             11 GCs
+          41815 max cells used
+        7909426 reductions (197.7 Mred/s)
+             79 yields (0 resched)
+              0 functions compiled (0 bytes of code)
+              6 array alloc
+              5 array free
+          40725 foreign alloc
+          40725 foreign free
+            371 bytestring alloc (max 370)
+          12079 bytestring alloc bytes (max 12079)
+            371 bytestring free
+              1 thread create
+              1 thread reap
+              0 foreign calls on other OS threads (max 0 threads)
+              0 stableptr alloc
+              0 stableptr free
+              0 weakptr alloc
+              0 weakptr free
+             45 case arity entries (1758 bytes)
+           0.04s total expired time
+           0.00s gc expired time = 10.0% (0.00s mark + 0.00s scan)
+           0.00s jit compiler expired time = 0.0%
+ GC reductions A=1028, K=38, I=4857, int=11693, flip=82, BI=14, BxI=39, C'BxI=3, CC=9, C'I=0, C'BBCP=0, S'I=0, B'I=0, ZI=0, ZK=0, CI=0, KI=0, BK=0, BB=13, C_C=0
+ special reductions B'=0 K4=0 K3=0 K2=0 C'B=0, Z=0, R=0

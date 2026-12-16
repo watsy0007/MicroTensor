@@ -84,3 +84,6 @@ layout_fixture('bad-align', [a],64,[entry('general.alignment',4,struct.pack('<I'
 layout_fixture('bad-type', [a],64,[entry('general.alignment',10,struct.pack('<Q',32))])
 layout_fixture('duplicate-align', [a],64,[entry('general.alignment',4,struct.pack('<I',32))]*2)
 layout_fixture('trailing', [a,b],96)
+
+layout_fixture('model', [b,a], 80, [entry('general.architecture',8,string(b'test')),entry('tokens',9,struct.pack('<IQ',8,2)+string(b'a')+string(b'bc'))])
+layout_fixture('model-duplicate', [a,b],80,[entry('key',4,struct.pack('<I',1))]*2)
