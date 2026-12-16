@@ -1,4 +1,4 @@
-module KVCache (Decoder, withDecoder, withDynamicDecoder, withMultiDecoder, withDecoderCache, decode, decodeGreedy, decodeSample, decodeForward, prefillToken, reset, position, cacheBytes, PlanStats(..), planStats, SessionStats(..), sessionStats) where
+module KVCache (withChunkedDecoder, Decoder, withDecoder, withDynamicDecoder, withMultiDecoder, withDecoderCache, decode, decodeGreedy, decodeSample, decodeForward, prefillToken, reset, position, cacheBytes, PlanStats(..), planStats, SessionStats(..), sessionStats) where
 import Tensor
 import Llama
 import NN
@@ -10,6 +10,9 @@ import Control.Monad (unless)
 import Data.IORef
 import Foreign.Marshal.Array (copyArray, advancePtr)
 import Sampler (Sampling(..))
+import qualified BatchGraph as B
+import BatchKV (writeKVRows)
+import BatchAttention (withBatchAttention, runBatchAttention)
 
 data PlanStats = PlanStats { planCompileCount :: !Int, planExecuteCount :: !Int, attentionCacheHits :: !Int, attentionCacheMisses :: !Int, cachedPositions :: !Int } deriving (Show, Eq)
 data SessionStats = SessionStats { persistentSessions :: !Int, transientSessions :: !Int, persistentExecutions :: !Int } deriving (Show, Eq)
@@ -226,3 +229,72 @@ decodeWith finish (Decoder c bs caches cosBuf sinBuf plans final x y kt vt dyn g
         go pos rest ls as x
     go _ _ _ _ _ = error "decoder plan layout mismatch"
     append pos dst src = S.withPtr src width $ \a -> S.withPtr dst ((pos+1)*width) $ \b -> copyArray (advancePtr b (pos*width)) a width
+
+-- Opt-in fixed-size chunk sessions share the scalar decoder's KV cache and position.
+-- Remainders use the existing scalar no-head path; no padding or recompilation.
+withChunkedDecoder :: Int -> Config -> Graph ModelWeights -> [(StorageId,S.Buffer)] -> (Decoder -> ([Int] -> IO ()) -> IO a) -> IO a
+withChunkedDecoder b c wg bs action = withMultiDecoder c wg bs $ \dec@(Decoder _ _ caches _ _ _ _ _ _ _ _ _ _ _ ss _ stats state) -> do
+    unless (b > 0 && b <= cap) (error "invalid chunk size")
+    if b == 1 then action dec (\ids -> do
+        start <- position dec
+        unless (length ids <= cap-start && all validToken ids) (error "invalid prefill range or token")
+        mapM_ (prefillToken dec) ids) else
+        S.withBuffer (b*m) $ \x -> S.withBuffer (b*m) $ \y ->
+        S.withBuffer (b*m) $ \q -> S.withBuffer (b*width) $ \k -> S.withBuffer (b*width) $ \v ->
+        S.withBuffer (b*m) $ \att -> S.withBuffer (b*d `div` 2) $ \co -> S.withBuffer (b*d `div` 2) $ \si ->
+        withBatchAttention cap b h j d $ \workspace ->
+        let prepare i acc
+                | i == layerCount c = do
+                    modifyIORef ss (\s -> s {persistentSessions = persistentSessions s + 2*layerCount c})
+                    let counted io = do
+                            io
+                            modifyIORef ss (\s -> s {persistentExecutions = persistentExecutions s+1})
+                            modifyIORef stats (\s -> s {planExecuteCount = planExecuteCount s+1})
+                        chunk ids = modifyMVar_ state $ \p -> case p of
+                            Nothing -> error "closed decoder"
+                            Just start -> do
+                                unless (start <= cap-b && length ids == b && all validToken ids) (error "invalid chunk")
+                                case B.ropeRows c start b of
+                                    Left e -> error e
+                                    Right (cs,sn) -> S.writeBuffer co cs >> S.writeBuffer si sn
+                                e <- case lookup 0 bs of Nothing -> error "missing embedding"; Just buf -> return buf
+                                S.withPtr e (vocabSize c*m) $ \src -> S.withPtr x (b*m) $ \dst ->
+                                    mapM_ (\(r,t) -> copyArray (advancePtr dst (r*m)) (advancePtr src (t*m)) m) (zip [0..] ids)
+                                mapM_ (\((kc,vc),(proj,post)) -> do
+                                    counted (S.runPersistentManyInto proj [q,k,v])
+                                    writeKVRows cap width start b kc vc k v
+                                    runBatchAttention workspace start q kc vc att
+                                    counted (S.runPersistentInto post y)
+                                    S.withPtr y (b*m) $ \src -> S.withPtr x (b*m) $ \dst -> copyArray dst src (b*m)) (zip caches (reverse acc))
+                                return (Just (start+b))
+                        loop ids | length ids < b = mapM_ (prefillToken dec) ids
+                                 | otherwise = chunk (take b ids) >> loop (drop b ids)
+                        prefill ids = do
+                            start <- position dec
+                            unless (length ids <= cap-start && all validToken ids) (error "invalid prefill range or token")
+                            loop ids
+                    action dec prefill
+                | otherwise = do
+                    proj <- case S.compileMany (do
+                        w <- wg
+                        a <- external [b,m] key
+                        cs <- external [b,1,d `div` 2,1] (key+3)
+                        sn <- external [b,1,d `div` 2,1] (key+4)
+                        B.projectQKVRope c (layers w !! i) cs sn a) of
+                            Left e -> error e
+                            Right p -> S.forcePlan p `seq` return p
+                    modifyIORef stats (\s -> s {planCompileCount = planCompileCount s+1})
+                    post <- compileTracked stats $ do
+                        w <- wg
+                        let l = layers w !! i
+                        a <- external [b,m] key
+                        z <- external [b,m] (key+6) >>= linear (wo l)
+                        r <- add a z
+                        B.feedForward c l r
+                    S.withPersistentBindings proj ((key,x):(key+3,co):(key+4,si):bs) $ \ps ->
+                        S.withPersistentBindings post ((key,x):(key+6,att):bs) $ \fs -> prepare (i+1) ((ps,fs):acc)
+        in prepare 0 []
+  where
+    cap = contextLength c; m = modelDim c; h = queryHeads c; j = kvHeads c; d = m `div` h; width = j*d
+    key = 1 + maximum (0:map fst bs)
+    validToken t = t >= 0 && t < vocabSize c

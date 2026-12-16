@@ -140,3 +140,11 @@ test-attention-m365: $(M24_OBJECTS)
 	timeout $(M3_TEST_TIMEOUT) ./build/test-attention-m365
 benchmark-m365: $(M2_PROFILE_OBJECTS)
 	$(call mhs-build,BenchmarkM365,build/benchmark-m365,-iapp,$(M2_PROFILE_HEADERS),$(M2_PROFILE_OBJECTS))
+
+.PHONY: test-chunk-m366 benchmark-m366
+test-m3: test-chunk-m366
+test-chunk-m366: $(M24_OBJECTS) fixture-m31
+	$(call mhs-build,TestChunkM366,build/test-chunk-m366,-itests,$(M24_HEADERS),$(M24_OBJECTS))
+	timeout $(M3_TEST_TIMEOUT) ./build/test-chunk-m366
+benchmark-m366: $(M2_PROFILE_OBJECTS)
+	$(call mhs-build,BenchmarkM366,build/benchmark-m366,-iapp,$(M2_PROFILE_HEADERS),$(M2_PROFILE_OBJECTS))
