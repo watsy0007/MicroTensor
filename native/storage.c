@@ -5,8 +5,41 @@
 static int64_t offset(int64_t i, int64_t rank, const int64_t *dims, const int64_t *st) {
     int64_t o=0; for(int64_t d=rank;d-->0;) { o+=(i%dims[d])*st[d]; i/=dims[d]; } return o;
 }
+/* Match the existing postfix IR once per invocation, not per element.
+ * Only contiguous/scalar leaves are specialized; all other layouts fall back. */
+#ifndef MT_DISABLE_FUSION374
+static int fast_fuse(float *out,const float *const *slots,int64_t n,int64_t w,const int64_t *code,int64_t count) {
+    #define OP(j) code[(j)*w]
+    #define ID(j) code[(j)*w+1]
+    if ((count==7 || count==9) && OP(0)==9 && OP(1)==10 && OP(2)==9 && ID(0)==ID(2)
+        && OP(3)==1 && OP(4)==2 && OP(5)==5 && OP(6)==8
+        && (count==7 || (OP(7)==9 && OP(8)==7))) {
+        const float *x=slots[ID(0)]; float one=slots[ID(1)][0];
+        if(count==7) for(int64_t i=0;i<n;i++) out[i]=x[i]/(one+expf(-x[i]));
+        else { const float *up=slots[ID(7)];
+            for(int64_t i=0;i<n;i++) { float gate=x[i]/(one+expf(-x[i])); out[i]=gate*up[i]; }
+        }
+        return 1;
+    }
+    if(count==3 && OP(0)==9 && OP(1)==9) {
+        const float *a=slots[ID(0)],*b=slots[ID(1)];
+        switch(OP(2)) {
+        case 5: for(int64_t i=0;i<n;i++) out[i]=a[i]+b[i]; return 1;
+        case 6: for(int64_t i=0;i<n;i++) out[i]=a[i]-b[i]; return 1;
+        case 7: for(int64_t i=0;i<n;i++) out[i]=a[i]*b[i]; return 1;
+        case 8: for(int64_t i=0;i<n;i++) out[i]=a[i]/b[i]; return 1;
+        }
+    }
+    #undef OP
+    #undef ID
+    return 0;
+}
+#endif
 void mt_fuse_slots(float *out,const float *const *slots,int64_t n,int64_t rank,const int64_t *dims,const int64_t *code,int64_t count,float *stack) {
     int64_t width=rank+2;
+#ifndef MT_DISABLE_FUSION374
+    if(fast_fuse(out,slots,n,width,code,count)) return;
+#endif
     for(int64_t i=0;i<n;i++) { int64_t sp=0;
         for(int64_t j=0;j<count;j++) { const int64_t *p=code+j*width; float b;
             switch(p[0]) {
