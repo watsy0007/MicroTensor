@@ -30,9 +30,48 @@ void mt_fuse_slots(float *out,const float *const *slots,int64_t n,int64_t rank,c
 #if defined(__aarch64__) && defined(__ARM_NEON)
 #include <arm_neon.h>
 #endif
+/* Four rows share each weight load. No packing or heap workspace.
+ * Keep the original GEMV for short K and remaining rows. */
+#ifndef MT_GEMM_MIN_K
+#define MT_GEMM_MIN_K 64
+#endif
+#ifndef MT_DISABLE_GEMM4
+static void mt_gemm4(float *out,const float *a,const float *b,int64_t k,int64_t n,int64_t ar,int64_t bc) {
+    const float *a0=a,*a1=a+ar,*a2=a+2*ar,*a3=a+3*ar;
+    for(int64_t j=0;j<n;j++) {
+        const float *w=b+j*bc;
+        float s0=0,s1=0,s2=0,s3=0;
+        int64_t t=0;
+#if defined(__aarch64__) && defined(__ARM_NEON)
+        float32x4_t v0=vdupq_n_f32(0),v1=v0,v2=v0,v3=v0;
+        for(;k-t>=4;t+=4) {
+            float32x4_t v=vld1q_f32(w+t);
+            v0=vaddq_f32(v0,vmulq_f32(vld1q_f32(a0+t),v));
+            v1=vaddq_f32(v1,vmulq_f32(vld1q_f32(a1+t),v));
+            v2=vaddq_f32(v2,vmulq_f32(vld1q_f32(a2+t),v));
+            v3=vaddq_f32(v3,vmulq_f32(vld1q_f32(a3+t),v));
+        }
+        s0=vaddvq_f32(v0); s1=vaddvq_f32(v1);
+        s2=vaddvq_f32(v2); s3=vaddvq_f32(v3);
+#endif
+        for(;t<k;t++) {
+            float v=w[t];
+            s0+=a0[t]*v; s1+=a1[t]*v;
+            s2+=a2[t]*v; s3+=a3[t]*v;
+        }
+        out[j]=s0; out[n+j]=s1; out[2*n+j]=s2; out[3*n+j]=s3;
+    }
+}
+#endif
 void mt_matmul13(float *out,const float *a,const float *b,int64_t m,int64_t k,int64_t n,int64_t ar,int64_t ac,int64_t br,int64_t bc) {
     if(m>0 && ac==1 && br==1) {
-        for(int64_t i=0;i<m;i++) {
+        int64_t i=0;
+#ifndef MT_DISABLE_GEMM4
+        if(k>=MT_GEMM_MIN_K) {
+            for(;m-i>=4;i+=4) mt_gemm4(out+i*n,a+i*ar,b,k,n,ar,bc);
+        }
+#endif
+        for(;i<m;i++) {
         const float *row=a+i*ar;
         for(int64_t j=0;j<n;j++) {
             const float *w=b+j*bc; int64_t t=0; float sum=0;
