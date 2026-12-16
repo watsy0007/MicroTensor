@@ -37,27 +37,39 @@ test-compact: test-m26 $(TOK_OBJ)
 	$(call mhs-build,TestCompactTokenizer,build/test-compact,-itests,$(TOK_HDR),$(TOK_OBJ))
 	./build/test-compact
 
+GGUF_OBJ := build/gguf_scan.o
+GGUF_HDR := native/gguf_scan.h
+$(GGUF_OBJ): native/gguf_scan.c $(GGUF_HDR)
+	mkdir -p build
+	$(CC) -std=c11 -O3 -Wall -Wextra -Werror -c $< -o $@
+
 # M4.1.1 GGUF header and bounded binary reader
 .PHONY: inspect-gguf test-m411 gguf-fixtures
-inspect-gguf:
+inspect-gguf: $(GGUF_OBJ)
 	mkdir -p build
-	$(MHS) -isrc -iapp InspectGGUF -obuild/inspect-gguf
+	$(call mhs-build,InspectGGUF,build/inspect-gguf,-iapp,$(GGUF_HDR),$(GGUF_OBJ))
 gguf-fixtures:
 	$(PYTHON) tools/generate-gguf-fixtures.py
-test-m411: gguf-fixtures
-	$(MHS) -isrc -itests TestGGUFHeader -obuild/test-m411
+test-m411: gguf-fixtures $(GGUF_OBJ)
+	$(call mhs-build,TestGGUFHeader,build/test-m411,-itests,$(GGUF_HDR),$(GGUF_OBJ))
 	./build/test-m411
 test-m4: test-m411
 
 # M4.1.2 typed metadata scanner
 .PHONY: test-m412
-test-m412: gguf-fixtures
-	$(MHS) -isrc -itests TestGGUFMetadata -obuild/test-m412
+test-m412: gguf-fixtures $(GGUF_OBJ)
+	$(call mhs-build,TestGGUFMetadata,build/test-m412,-itests,$(GGUF_HDR),$(GGUF_OBJ))
 	./build/test-m412
 test-m4: test-m412
 
 .PHONY: test-m4121
-test-m4121: gguf-fixtures
-	$(MHS) -isrc -itests TestGGUFReader -obuild/test-m4121
+test-m4121: gguf-fixtures $(GGUF_OBJ)
+	$(call mhs-build,TestGGUFReader,build/test-m4121,-itests,$(GGUF_HDR),$(GGUF_OBJ))
 	./build/test-m4121
 test-m4: test-m4121
+
+.PHONY: test-m4121c
+test-m4121c: gguf-fixtures $(GGUF_OBJ)
+	$(call mhs-build,TestGGUFNative,build/test-m4121c,-itests,$(GGUF_HDR),$(GGUF_OBJ))
+	./build/test-m4121c
+test-m4: test-m4121c

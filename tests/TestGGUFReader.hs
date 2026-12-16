@@ -9,7 +9,7 @@ check s b = unless b (error ("FAIL: " ++ s))
 
 main :: IO ()
 main = do
-    forM_ [Reference,FixedWidth,Buffered] $ \mode -> do
+    forM_ [Reference,FixedWidth,Buffered,Native] $ \mode -> do
         withReaderMode mode "build/gguf-fixtures/reader-window.bin" $ \r -> do
             b <- readU8 r
             check "first byte" (b == 0)

@@ -1,6 +1,6 @@
 module GGUF.Reader
     ( Reader, ReaderMode(..), withReader, withReaderMode, position, fileSize
-    , readU8, readU16, readU32, readU64, readBytes, skipBytes ) where
+    , readU8, readU16, readU32, readU64, readBytes, skipBytes, skipStringArray ) where
 
 import System.IO (Handle, openBinaryFile, IOMode(ReadMode), hClose, hFileSize, hGetBuf, hSeek, SeekMode(AbsoluteSeek))
 import Control.Exception (bracket)
@@ -11,11 +11,15 @@ import Foreign.Ptr (Ptr, plusPtr)
 import Foreign.Marshal.Alloc (mallocBytes, free)
 import Foreign.Storable (peekByteOff)
 import Data.Bits (shiftL, (.|.))
+import GGUF.Native (scanWindow)
 import Data.List (foldl')
 
-data ReaderMode = Reference | FixedWidth | Buffered deriving (Eq, Show)
+data ReaderMode = Reference | FixedWidth | Buffered | Native deriving (Eq, Show)
 -- Window start and valid byte count; logical cursor is independent of Handle.
 data Reader = Reader Handle Integer (IORef Integer) (Ptr Word8) ReaderMode (IORef (Integer, Int))
+
+isBuffered :: ReaderMode -> Bool
+isBuffered mode = mode == Buffered || mode == Native
 
 withReader :: FilePath -> (Reader -> IO a) -> IO a
 withReader = withReaderMode Buffered
@@ -25,7 +29,7 @@ withReaderMode mode path action = bracket (openBinaryFile path ReadMode) hClose 
     size <- hFileSize h
     pos <- newIORef 0
     win <- newIORef (0,0)
-    bracket (mallocBytes (if mode == Buffered then 65536 else 8)) free $ \p -> action (Reader h size pos p mode win)
+    bracket (mallocBytes (if isBuffered mode then 65536 else 8)) free $ \p -> action (Reader h size pos p mode win)
 
 position :: Reader -> IO Integer
 position (Reader _ _ pos _ _ _) = readIORef pos
@@ -41,11 +45,11 @@ takeSmall (Reader h size pos p mode win) n = do
     (start, valid) <- readIORef win
     let delta = off-start
     q <- if n == 0 then return p else
-        if mode == Buffered && delta >= 0 && delta + toInteger n <= toInteger valid
+        if isBuffered mode && delta >= 0 && delta + toInteger n <= toInteger valid
         then return (p `plusPtr` fromInteger delta)
         else do
-            let wanted = if mode == Buffered then fromInteger (min 65536 (size-off)) else n
-            if mode == Buffered then hSeek h AbsoluteSeek off else return ()
+            let wanted = if isBuffered mode then fromInteger (min 65536 (size-off)) else n
+            if isBuffered mode then hSeek h AbsoluteSeek off else return ()
             let loop k = if k == wanted then return () else do
                     got <- hGetBuf h (p `plusPtr` k) (wanted-k)
                     unless (got > 0) (ioError (userError "GGUF: truncated read"))
@@ -88,5 +92,37 @@ skipBytes (Reader h size pos _ mode _) n = do
     off <- readIORef pos
     unless (n >= 0 && n <= size-off) (ioError (userError "GGUF: skip out of bounds"))
     -- Non-buffered modes retain physical seek; buffered mode defers it.
-    if mode == Buffered then return () else hSeek h AbsoluteSeek (off+n)
+    if isBuffered mode then return () else hSeek h AbsoluteSeek (off+n)
     writeIORef pos (off+n)
+
+-- Only complete strings are committed by the native window scanner.
+-- A boundary string falls back to the bounded scalar reader, guaranteeing progress.
+skipStringArray :: Reader -> Integer -> IO ()
+skipStringArray r@(Reader _ size pos p mode win) count = do
+    off <- position r
+    unless (count >= 0 && count*8 <= size-off)
+        (ioError (userError "GGUF: string array exceeds remaining file"))
+    loop count
+  where
+    one = do
+        n <- readU64 r
+        skipBytes r (toInteger n)
+    loop 0 = return ()
+    loop n | mode /= Native = one >> loop (n-1)
+    loop n = do
+        off <- position r
+        -- Ensure a full prefix is available, refilling at the logical cursor if needed.
+        q <- takeSmall r 8
+        (start, valid) <- readIORef win
+        let available = toInteger valid - (off-start)
+        writeIORef pos off
+        result <- scanWindow q (fromInteger available) (fromInteger (min n 8192))
+        unless (result >= 0) (ioError (userError "GGUF: native scanner failed"))
+        let scanned = toInteger result `div` 4294967296
+            consumed = toInteger result `mod` 4294967296
+        unless (scanned <= n && consumed <= available && consumed >= scanned*8 && (scanned /= 0 || consumed == 0))
+            (ioError (userError "GGUF: invalid native scanner result"))
+        if scanned == 0 then one >> loop (n-1)
+        else do
+            writeIORef pos (off+consumed)
+            loop (n-scanned)

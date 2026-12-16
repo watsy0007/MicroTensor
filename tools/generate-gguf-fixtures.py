@@ -43,3 +43,13 @@ write('metadata-length.txt',str(len(body)).encode())
 # Reader window boundary and short final window.
 from pathlib import Path
 Path('build/gguf-fixtures/reader-window.bin').write_bytes(bytes(i % 251 for i in range(131081)))
+
+# Native scanner: prefix crossing, payload crossing, oversized string, empty strings.
+for name, strings in [('native-prefix', [b'x'*65525,b'',b'a']),
+                      ('native-payload', [b'x'*65530,b'b']),
+                      ('native-large', [b'x'*200000,b'',b'z']),
+                      ('native-many', [b'']*20000), ('native-empty', [])]:
+    write(name+'.bin', b''.join(map(string,strings))+b'END')
+write('native-bad-length.bin',struct.pack('<Q',2**64-1)+b'END')
+write('native-short.bin',struct.pack('<Q',100)+b'END')
+write('native-short-prefix.bin',b'1234567')

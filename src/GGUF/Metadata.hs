@@ -102,7 +102,7 @@ readValue r t = case t of
         let w = if et == Str then 8 else width et
         unless (n*w <= fileSize r-p) (bad "array exceeds remaining file")
         case et of
-            Str -> repeatN n (lengthPrefix r >>= skipBytes r)
+            Str -> skipStringArray r n
             Boolean -> repeatN n (readBool r >> return ())
             _ -> skipBytes r (n*w)
         end <- position r
