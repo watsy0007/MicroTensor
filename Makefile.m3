@@ -116,3 +116,11 @@ test-batch-m362: $(M24_OBJECTS) fixture-m31
 	timeout $(M3_TEST_TIMEOUT) ./build/test-batch-m362
 benchmark-m362: $(M2_PROFILE_OBJECTS)
 	$(call mhs-build,BenchmarkM362,build/benchmark-m362,-iapp,$(M2_PROFILE_HEADERS),$(M2_PROFILE_OBJECTS))
+
+.PHONY: test-rope-m363 benchmark-m363
+test-m3: test-rope-m363
+test-rope-m363: $(M24_OBJECTS) fixture-m31
+	$(call mhs-build,TestRopeM363,build/test-rope-m363,-itests,$(M24_HEADERS),$(M24_OBJECTS))
+	timeout $(M3_TEST_TIMEOUT) ./build/test-rope-m363
+benchmark-m363: $(M2_PROFILE_OBJECTS)
+	$(call mhs-build,BenchmarkM363,build/benchmark-m363,-iapp,$(M2_PROFILE_HEADERS),$(M2_PROFILE_OBJECTS))
