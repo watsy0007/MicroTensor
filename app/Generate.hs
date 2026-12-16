@@ -17,8 +17,8 @@ main = do
             unless (not (null ids) && n>=0 && length ids<=contextLength c) (error "invalid prompt or steps")
             withDecoder c w bs $ \d -> do
                 let count = min n (contextLength c-length ids)
-                if count == 0 then mapM_ (decodeForward d) ids else do
-                    mapM_ (decodeForward d) (init ids)
+                if count == 0 then mapM_ (prefillToken d) ids else do
+                    mapM_ (prefillToken d) (init ids)
                     emit t d cfg (read seed) (last ids) count
             putBytes "\n"
         _ -> error "usage: generate MODEL TOKENIZER PROMPT STEPS TEMP TOP_K TOP_P SEED"

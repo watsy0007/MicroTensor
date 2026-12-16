@@ -1,4 +1,4 @@
-module KVCache (Decoder, withDecoder, withDynamicDecoder, withMultiDecoder, withDecoderCache, decode, decodeGreedy, decodeSample, decodeForward, reset, position, cacheBytes, PlanStats(..), planStats, SessionStats(..), sessionStats) where
+module KVCache (Decoder, withDecoder, withDynamicDecoder, withMultiDecoder, withDecoderCache, decode, decodeGreedy, decodeSample, decodeForward, prefillToken, reset, position, cacheBytes, PlanStats(..), planStats, SessionStats(..), sessionStats) where
 import Tensor
 import Llama
 import NN
@@ -151,18 +151,21 @@ sessionStats (Decoder _ _ _ _ _ _ _ _ _ _ _ _ _ _ ss _ _ state) = withMVar state
 
 -- One token per call; retry overwrites the same cache row in every layer.
 decode :: Decoder -> Int -> IO [Float]
-decode = decodeWith S.runPersistent
+decode = decodeWith (\s run -> run (S.runPersistent s))
 
 decodeGreedy :: Decoder -> Int -> IO Int
-decodeGreedy = decodeWith (\s -> S.runPersistentResult s S.nativeArgmax)
+decodeGreedy = decodeWith (\s run -> run (S.runPersistentResult s S.nativeArgmax))
 
 decodeForward :: Decoder -> Int -> IO ()
-decodeForward = decodeWith (\s -> S.runPersistentResult s (\_ _ -> return ()))
+decodeForward = decodeWith (\s run -> run (S.runPersistentResult s (\_ _ -> return ())))
 
 decodeSample :: Decoder -> Sampling -> Integer -> Int -> IO (Int,Integer)
-decodeSample d (Sampling temp k p) seed = decodeWith (\s -> S.runPersistentResult s (\ptr n -> S.nativeSample ptr n temp k p seed)) d
+decodeSample d (Sampling temp k p) seed = decodeWith (\s run -> run (S.runPersistentResult s (\ptr n -> S.nativeSample ptr n temp k p seed))) d
 
-decodeWith :: (S.PersistentSession -> IO a) -> Decoder -> Int -> IO a
+prefillToken :: Decoder -> Int -> IO ()
+prefillToken = decodeWith (\_ _ -> return ())
+
+decodeWith :: (S.PersistentSession -> (IO a -> IO a) -> IO a) -> Decoder -> Int -> IO a
 decodeWith finish (Decoder c bs caches cosBuf sinBuf plans final x y kt vt dyn graph capacity ss cache stats state) token = modifyMVar state $ \p -> case p of
     Nothing -> error "closed decoder"
     Just pos -> do
@@ -207,7 +210,7 @@ decodeWith finish (Decoder c bs caches cosBuf sinBuf plans final x y kt vt dyn g
         modifyIORef ss (\s -> s {persistentExecutions = persistentExecutions s + 1})
         modifyIORef stats (\s -> s {planExecuteCount = planExecuteCount s + 1})
         return result
-    go _ [] [] [] _ = counted (finish final)
+    go _ [] [] [] _ = finish final counted
     go pos ((kc,vc):rest) (lp:ls) (ap:as) x = do
         case lp of
             LayerPlan kp vp -> do

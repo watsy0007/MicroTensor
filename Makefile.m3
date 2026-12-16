@@ -100,3 +100,11 @@ test-sampling-m35: $(M24_OBJECTS) fixture-m31
 	timeout $(M3_TEST_TIMEOUT) ./build/test-sampling-m35
 benchmark-m35: $(M2_PROFILE_OBJECTS)
 	$(call mhs-build,BenchmarkM35,build/benchmark-m35,-iapp,$(M2_PROFILE_HEADERS),$(M2_PROFILE_OBJECTS))
+
+.PHONY: test-prefill-m361 benchmark-m361
+test-m3: test-prefill-m361
+test-prefill-m361: $(M24_OBJECTS) fixture-m31
+	$(call mhs-build,TestPrefillM361,build/test-prefill-m361,-itests,$(M24_HEADERS),$(M24_OBJECTS))
+	timeout $(M3_TEST_TIMEOUT) ./build/test-prefill-m361
+benchmark-m361: $(M2_PROFILE_OBJECTS)
+	$(call mhs-build,BenchmarkM361,build/benchmark-m361,-iapp,$(M2_PROFILE_HEADERS),$(M2_PROFILE_OBJECTS))
