@@ -1,0 +1,57 @@
+baseline: M3.0.1
+
+runtime:
+  microhs_version: "0.18.0.0"
+  jit: true
+  heap_cells: 5000000
+  cell_bytes: 16
+
+model:
+  name: stories15M
+  dtype: float32
+  weights_bytes: 60766848
+  kv_cache_bytes: 3538944
+
+benchmark:
+  prompt_tokens: 128
+  decode_tokens: 32
+  warmup: 1
+  repeats: 3
+  statistic: median
+
+forward_only:
+  prefill_tok_s: 29.127283
+  decode_tok_s: 27.381966
+  peak_rss_bytes: 157523968
+
+runtime_counters:
+  cells_allocated: 4435973400
+  gc_count: 917
+  gc_seconds: 1.74
+  gc_percent: 7.8
+  jit_functions: 3421
+  jit_code_bytes: 1714252
+  foreign_alloc: 11402663
+  foreign_free: 11402663
+
+detail_profile:
+  mixed_ms_per_token: 38.096596
+  compile_ms: 25.022230
+  session_overhead_ms: 3.508691
+  execute_ms: 4.405497
+  logits_read_ms: 4.104607
+
+  compile_per_token: 19
+  session_per_token: 19
+  float_alloc_per_token: 209
+  float_free_per_token: 209
+
+reference:
+  implementation: llama2.c
+  historical_decode_tok_s: 118.214971
+
+correctness:
+  atol: 0.0001
+  rtol: 0.0001
+  jit_regression_verified: false
+  lifecycle_verified: false
