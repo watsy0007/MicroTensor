@@ -55,3 +55,9 @@ test-m412: gguf-fixtures
 	$(MHS) -isrc -itests TestGGUFMetadata -obuild/test-m412
 	./build/test-m412
 test-m4: test-m412
+
+.PHONY: test-m4121
+test-m4121: gguf-fixtures
+	$(MHS) -isrc -itests TestGGUFReader -obuild/test-m4121
+	./build/test-m4121
+test-m4: test-m4121

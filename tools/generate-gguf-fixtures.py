@@ -39,3 +39,7 @@ for name,t,payload in [('bad-type',99,b''),('bad-bool',7,b'\x02'),('bad-utf8',8,
 for i in range(len(body)):
     write('meta-truncated-'+str(i)+'.gguf',header(0,len(entries))+body[:i])
 write('metadata-length.txt',str(len(body)).encode())
+
+# Reader window boundary and short final window.
+from pathlib import Path
+Path('build/gguf-fixtures/reader-window.bin').write_bytes(bytes(i % 251 for i in range(131081)))

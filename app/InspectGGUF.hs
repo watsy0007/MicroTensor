@@ -8,12 +8,17 @@ main :: IO ()
 main = do
     args <- getArgs
     case args of
-        [path] -> inspect path True
-        ["--header",path] -> inspect path False
-        _ -> ioError (userError "usage: inspect-gguf [--header] model.gguf")
+        [path] -> inspect Buffered path True
+        ["--header",path] -> inspect Buffered path False
+        ["--reader",mode,path] -> case mode of
+            "reference" -> inspect Reference path True
+            "fixed" -> inspect FixedWidth path True
+            "buffered" -> inspect Buffered path True
+            _ -> ioError (userError "unknown reader mode")
+        _ -> ioError (userError "usage: inspect-gguf [--header | --reader reference|fixed|buffered] model.gguf")
 
-inspect :: FilePath -> Bool -> IO ()
-inspect path body = withReader path $ \r -> do
+inspect :: ReaderMode -> FilePath -> Bool -> IO ()
+inspect mode path body = withReaderMode mode path $ \r -> do
     h <- readHeader r
     putStrLn "GGUF header (tensor body not validated)"
     putStrLn ("version=" ++ show (ggufVersion h))
