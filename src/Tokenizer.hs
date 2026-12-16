@@ -1,13 +1,15 @@
 module Tokenizer (Tokenizer, loadTokenizer, encode, piece, vocabularySize) where
 import Data.Char (chr, ord)
 import Data.List (foldl', sortBy)
-import System.IO (Handle, openBinaryFile, IOMode(ReadMode), hGetBuf, hClose)
+import System.IO (openBinaryFile, IOMode(ReadMode), hGetBuf, hClose, hFileSize)
 import Data.Word (Word8, Word32)
 import Data.Bits (shiftL, shiftR, (.&.), (.|.))
-import Foreign.Marshal.Array (allocaArray, peekArray)
-import Foreign.Ptr (Ptr)
+import Foreign.Marshal.Array (peekArray)
+import Foreign.Marshal.Alloc (mallocBytes, free)
+import Foreign.Storable (peekByteOff)
+import Foreign.Ptr (Ptr, plusPtr)
 import Control.Exception (bracket)
-import Control.Monad (replicateM, unless)
+import Control.Monad (unless)
 
 data Tree k v = Empty | Node k v (Tree k v) (Tree k v)
 build [] = Empty
@@ -17,25 +19,16 @@ find k (Node x v l r) = case compare k x of LT -> find k l; GT -> find k r; EQ -
 at a i = case find i a of Just v -> v; Nothing -> error "invalid token index"
 data Tokenizer = Tok Int (Tree Int (Float,String)) (Tree String Int)
 vocabularySize (Tok n _ _) = n
-readBytes :: Handle -> Int -> IO String
-readBytes h n
-    | n < 0 = error "invalid byte count"
-    | n == 0 = return []
-    | otherwise = allocaArray n $ \p -> do
-        k <- hGetBuf h (p :: Ptr Word8) n
-        unless (k == n) $
-            error "truncated tokenizer data"
-        xs <- peekArray n p
-        return (map (chr . fromIntegral) xs)
--- Keep readBytes unchanged to isolate numeric parsing from IO changes.
-word :: Handle -> IO Word32
-word h = do
-    xs <- readBytes h 4
-    case xs of
-        [a,b,c,d] -> return (byte a .|. shiftL (byte b) 8 .|.
-                            shiftL (byte c) 16 .|. shiftL (byte d) 24)
-        _ -> error "truncated tokenizer word"
-  where byte c = fromIntegral (ord c) :: Word32
+-- All offsets are checked before reading. No unaligned Word32 loads.
+wordAt :: Ptr Word8 -> Int -> IO Word32
+wordAt p off = do
+    a <- peekByteOff p off :: IO Word8
+    b <- peekByteOff p (off+1) :: IO Word8
+    c <- peekByteOff p (off+2) :: IO Word8
+    d <- peekByteOff p (off+3) :: IO Word8
+    return (byte a .|. shiftL (byte b) 8 .|.
+            shiftL (byte c) 16 .|. shiftL (byte d) 24)
+  where byte x = fromIntegral x :: Word32
 
 -- The significand fits exactly in Float. Keep encodeFloat for exact
 -- normal/subnormal scaling, but avoid arbitrary-precision field arithmetic.
@@ -51,20 +44,37 @@ float w =
 loadTokenizer :: FilePath -> Int -> IO Tokenizer
 loadTokenizer path n = bracket (openBinaryFile path ReadMode) hClose $ \h -> do
     unless (n>=259) (error "invalid vocabulary size")
-    mx <- word h
-    unless (mx>0 && mx<=1048576) (error "invalid token length limit")
-    xs <- replicateM n $ do
-        w <- word h
-        len <- word h
-        unless (len<=mx) (error "invalid token length")
-        p <- readBytes h (fromIntegral len)
-        let s = float w :: Float
-        s `seq` return (s,p)
-    allocaArray 1 $ \p -> do
-    k <- hGetBuf h (p :: Ptr Word8) 1
-    unless (k == 0) $
-        error "trailing tokenizer data"
-    return (Tok n (build (zip [0..] xs)) (build (sortBy (\(a,_) (b,_) -> compare a b) (zip (map snd xs) [0..]))))
+    size <- hFileSize h
+    -- Check before converting to Int or allocating the native buffer.
+    unless (size>=4 && size<=toInteger (maxBound :: Int) &&
+            toInteger n <= (size-4) `div` 8) (error "invalid tokenizer file size")
+    let total = fromIntegral size :: Int
+    bracket (mallocBytes total :: IO (Ptr Word8)) free $ \p -> do
+        k <- hGetBuf h p total
+        unless (k == total) (error "truncated tokenizer data")
+        mx <- wordAt p 0
+        unless (mx>0 && mx<=1048576) (error "invalid token length limit")
+        xs <- entries p total mx n 4 []
+        return (Tok n (build (zip [0..] xs)) (build (sortBy (\(a,_) (b,_) -> compare a b) (zip (map snd xs) [0..]))))
+  where
+    forceBytes [] = ()
+    forceBytes (x:xs) = x `seq` forceBytes xs
+    entries p total mx left off acc
+        | left == 0 = do
+            unless (off == total) (error "trailing tokenizer data")
+            return (reverse acc)
+        | otherwise = do
+            unless (total-off>=8) (error "truncated tokenizer header")
+            w <- wordAt p off
+            len <- wordAt p (off+4)
+            unless (len<=mx) (error "invalid token length")
+            let start = off+8
+                count = fromIntegral len :: Int
+            unless (count<=total-start) (error "truncated tokenizer data")
+            bytes <- peekArray count (p `plusPtr` start :: Ptr Word8)
+            let score = float w
+                str = map (chr . fromIntegral) bytes
+            score `seq` forceBytes bytes `seq` entries p total mx (left-1) (start+count) ((score,str):acc)
 utf8 c | x<128 = [c]
        | x<2048 = map chr [192+x `div` 64,128+x `mod` 64]
        | x<65536 = map chr [224+x `div` 4096,128+x `div` 64 `mod` 64,128+x `mod` 64]
