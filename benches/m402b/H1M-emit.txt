@@ -1,0 +1,41 @@
+stage=startup elapsed_s=3.917e-6 rss_bytes=3452928 peak_bytes=3403776
+stage=weights elapsed_s=2.9371947e-2 rss_bytes=67743744 peak_bytes=67657728
+stage=load elapsed_s=3.6665766e-2 rss_bytes=69218304 peak_bytes=69373952
+stage=encode elapsed_s=3.7165768e-2 rss_bytes=71319552 peak_bytes=71319552
+stage=decoder elapsed_s=9.3721568e-2 rss_bytes=87932928 peak_bytes=87826432
+stage=prefill elapsed_s=9.9204548e-2 rss_bytes=88121344 peak_bytes=88088576
+, there was a little girl named Lily. She loved to play outside in the sunshine. One day, she saw a big, red ball instage=emit elapsed_s=0.176864471 rss_bytes=88145920 peak_bytes=88088576
+generated_tokens=32
+
+stage=decoder_closed elapsed_s=0.177145472 rss_bytes=86351872 peak_bytes=88088576
+stage=before_weights_close elapsed_s=0.177282597 rss_bytes=84889600 peak_bytes=88088576
+stage=finished elapsed_s=0.177765099 rss_bytes=26312704 peak_bytes=88088576
+         186616 combinator file size
+          35392 cells at start
+        1000000 cells heap size (16000000 bytes)
+       14891176 cells allocated (1338.5 Mbyte/s)
+             18 GCs
+          48755 max cells used
+       13937489 reductions (78.3 Mred/s)
+            139 yields (0 resched)
+              0 functions compiled (0 bytes of code)
+              4 array alloc
+              3 array free
+          18926 foreign alloc
+          18926 foreign free
+            459 bytestring alloc (max 458)
+          13979 bytestring alloc bytes (max 13979)
+            459 bytestring free
+              1 thread create
+              1 thread reap
+              0 foreign calls on other OS threads (max 0 threads)
+              0 stableptr alloc
+              0 stableptr free
+              0 weakptr alloc
+              0 weakptr free
+             89 case arity entries (3492 bytes)
+           0.18s total expired time
+           0.01s gc expired time = 3.4% (0.00s mark + 0.00s scan)
+           0.00s jit compiler expired time = 0.0%
+ GC reductions A=1224, K=40, I=79, int=1695, flip=185, BI=36, BxI=38, C'BxI=5, CC=35, C'I=0, C'BBCP=0, S'I=0, B'I=0, ZI=0, ZK=0, CI=0, KI=0, BK=1, BB=6, C_C=0
+ special reductions B'=0 K4=0 K3=0 K2=0 C'B=0, Z=0, R=0
