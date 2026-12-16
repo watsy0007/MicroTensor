@@ -34,14 +34,13 @@ main = do
             mark start "startup"
             unless (mode == "startup") $ withCheckpoint model $ \c w bs -> do
                 mark start "weights"
-                unless (mode == "weights") $ do
-                    t <- loadTokenizer tok (vocabSize c)
+                unless (mode == "weights") $ withTokenizer tok (vocabSize c) $ \t -> do
                     mark start "load"
                     unless (mode == "load") $ do
-                        let ids = encode t prompt
+                        ids <- encode t prompt
                         forceList ids `seq` mark start "encode"
                         if mode == "warm" then do
-                            let again = encode t (reverse (reverse prompt))
+                            again <- encode t (reverse (reverse prompt))
                             forceList again `seq` mark start "warm"
                             unless (ids == again) (error "encode mismatch")
                         else unless (mode == "encode") $ do
@@ -69,7 +68,7 @@ main = do
         (i,s) <- decodeSample d cfg seed prev
         if i == 2 then return done else do
             if mode == "sample" then return () else do
-                let bytes = piece t prev i
+                bytes <- piece t prev i
                 if mode == "emit" then putBytes bytes else forceList bytes `seq` return ()
             let next = done + 1
             next `seq` loop mode t d cfg s i (n-1) next

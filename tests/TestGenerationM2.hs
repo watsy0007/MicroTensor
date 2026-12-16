@@ -1,5 +1,5 @@
 module TestGenerationM2 where
-import Tokenizer
+import TokenizerReference
 import Sampler
 import Control.Monad (unless)
 check name ok = unless ok (error name) >> putStrLn ("OK "++name)

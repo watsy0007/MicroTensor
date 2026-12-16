@@ -1,0 +1,4 @@
+stage=startup elapsed_s=1.25e-6 rss_bytes=3428352 peak_bytes=3309568
+stage=weights elapsed_s=9.669328e-3 rss_bytes=67108864 peak_bytes=67039232
+stage=before_weights_close elapsed_s=1.0087371e-2 rss_bytes=67125248 peak_bytes=67039232
+stage=finished elapsed_s=1.0774499e-2 rss_bytes=8982528 peak_bytes=69238784

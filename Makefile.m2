@@ -147,8 +147,11 @@ test-m26:
 	$(call mhs-build,TestGenerationM2,build/test-m26,-itests,,)
 	./build/test-m26
 
+GENERATE_MODULE ?= GenerateReference
+GENERATE_HEADERS ?=
+GENERATE_OBJECTS ?=
 generate: $(M24_OBJECTS)
-	$(call mhs-build,Generate,build/generate,-iapp,$(M24_HEADERS),$(M24_OBJECTS))
+	$(call mhs-build,$(GENERATE_MODULE),build/generate,-iapp,$(M24_HEADERS) $(GENERATE_HEADERS),$(M24_OBJECTS) $(GENERATE_OBJECTS))
 
 # ============================================================
 # Logits inspection

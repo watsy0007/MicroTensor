@@ -1,6 +1,6 @@
 module TestCompactTokenizer where
-import qualified Tokenizer as R
-import qualified CompactTokenizer as C
+import qualified TokenizerReference as R
+import qualified Tokenizer as C
 import Control.Monad (unless)
 main :: IO ()
 main = do
