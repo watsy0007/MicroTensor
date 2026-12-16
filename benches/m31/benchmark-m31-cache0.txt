@@ -1,0 +1,57 @@
+load_s=6.318853e-2
+decoder_init_s=1.4240165e-2
+initial_plan_stats=PlanStats {planCompileCount = 13, planExecuteCount = 0, attentionCacheHits = 0, attentionCacheMisses = 0, cachedPositions = 0}
+trial=0
+prefill_s=11.739051897
+decode_s=3.191896616
+prefill_tok_s=10.903776652756031
+decode_tok_s=10.025387363611278
+plan_stats=PlanStats {planCompileCount = 973, planExecuteCount = 3040, attentionCacheHits = 0, attentionCacheMisses = 160, cachedPositions = 0}
+trial=1
+prefill_s=12.503413913
+decode_s=3.232386871
+prefill_tok_s=10.237204086070953
+decode_tok_s=9.899805090502733
+plan_stats=PlanStats {planCompileCount = 1933, planExecuteCount = 6080, attentionCacheHits = 0, attentionCacheMisses = 320, cachedPositions = 0}
+trial=2
+prefill_s=12.285824422
+decode_s=3.154850218
+prefill_tok_s=10.41851125357064
+decode_tok_s=10.143112283880857
+plan_stats=PlanStats {planCompileCount = 2893, planExecuteCount = 9120, attentionCacheHits = 0, attentionCacheMisses = 480, cachedPositions = 0}
+trial=3
+prefill_s=12.289981367
+decode_s=3.167317579
+prefill_tok_s=10.414987311835525
+decode_tok_s=10.103186435161069
+plan_stats=PlanStats {planCompileCount = 3853, planExecuteCount = 12160, attentionCacheHits = 0, attentionCacheMisses = 640, cachedPositions = 0}
+peak_rss_bytes=152072192
+         154071 combinator file size
+          28455 cells at start
+        5000000 cells heap size (80000000 bytes)
+    16512721145 cells allocated (4285.7 Mbyte/s)
+           3381 GCs
+         204392 max cells used
+    16167075571 reductions (262.2 Mred/s)
+         161672 yields (0 resched)
+              0 functions compiled (0 bytes of code)
+              3 array alloc
+              2 array free
+        6221378 foreign alloc
+        6221378 foreign free
+            374 bytestring alloc (max 373)
+          12322 bytestring alloc bytes (max 12322)
+            374 bytestring free
+              1 thread create
+              1 thread reap
+              0 foreign calls on other OS threads (max 0 threads)
+              0 stableptr alloc
+              0 stableptr free
+              0 weakptr alloc
+              0 weakptr free
+             73 case arity entries (3424 bytes)
+          61.65s total expired time
+           3.49s gc expired time = 5.7% (3.28s mark + 0.21s scan)
+           0.00s jit compiler expired time = 0.0%
+ GC reductions A=1156, K=28, I=101, int=1001200, flip=167, BI=36, BxI=31, C'BxI=5, CC=18, C'I=0, C'BBCP=0, S'I=0, B'I=0, ZI=0, ZK=0, CI=0, KI=0, BK=1, BB=10, C_C=0
+ special reductions B'=0 K4=0 K3=0 K2=0 C'B=0, Z=0, R=0
