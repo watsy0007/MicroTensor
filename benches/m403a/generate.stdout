@@ -1,0 +1,30 @@
+, there was a little girl named Lily. She loved to play outside in the sunshine. One day, she saw a big, red ball in
+         162755 combinator file size
+          30811 cells at start
+        1000000 cells heap size (16000000 bytes)
+       14591309 cells allocated (1255.2 Mbyte/s)
+             18 GCs
+          45516 max cells used
+       13648602 reductions (73.4 Mred/s)
+            136 yields (0 resched)
+              0 functions compiled (0 bytes of code)
+              4 array alloc
+              3 array free
+          17934 foreign alloc
+          17934 foreign free
+            363 bytestring alloc (max 362)
+          12787 bytestring alloc bytes (max 12787)
+            363 bytestring free
+              1 thread create
+              1 thread reap
+              0 foreign calls on other OS threads (max 0 threads)
+              0 stableptr alloc
+              0 stableptr free
+              0 weakptr alloc
+              0 weakptr free
+             85 case arity entries (3465 bytes)
+           0.19s total expired time
+           0.01s gc expired time = 4.8% (0.01s mark + 0.00s scan)
+           0.00s jit compiler expired time = 0.0%
+ GC reductions A=1106, K=38, I=81, int=1983, flip=150, BI=29, BxI=37, C'BxI=4, CC=35, C'I=0, C'BBCP=0, S'I=0, B'I=0, ZI=0, ZK=0, CI=0, KI=0, BK=1, BB=4, C_C=0
+ special reductions B'=0 K4=0 K3=0 K2=0 C'B=0, Z=0, R=0

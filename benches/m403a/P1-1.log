@@ -1,0 +1,7 @@
+stage=startup elapsed_s=3.334e-6 rss_bytes=5525504 peak_bytes=5525504
+stage=weights elapsed_s=2.6007597e-2 rss_bytes=66772992 peak_bytes=66658304
+stage=load elapsed_s=3.182316e-2 rss_bytes=68251648 peak_bytes=68505600
+stage=encode elapsed_s=3.2459871e-2 rss_bytes=72450048 peak_bytes=72450048
+stage=warm elapsed_s=3.2980498e-2 rss_bytes=72450048 peak_bytes=72450048
+stage=before_weights_close elapsed_s=3.3453e-2 rss_bytes=70987776 peak_bytes=72450048
+stage=finished elapsed_s=3.4499879e-2 rss_bytes=13082624 peak_bytes=72450048

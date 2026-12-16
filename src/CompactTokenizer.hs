@@ -1,11 +1,11 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
-module CompactTokenizer (Tokenizer, withTokenizer, encode, piece, vocabularySize) where
+module CompactTokenizer (Tokenizer, withTokenizer, encode, encodeReference, piece, vocabularySize) where
 import Data.Char (chr,ord)
 import Data.Int (Int64)
 import Data.Word (Word8)
 import Foreign.Ptr (Ptr,nullPtr)
 import Foreign.C.String (CString,withCString)
-import Foreign.Marshal.Array (withArray,peekArray)
+import Foreign.Marshal.Array (withArray,peekArray,allocaArray)
 import Control.Exception (bracket)
 import Control.Monad (unless)
 data Tokenizer = Tok Int (Ptr ())
@@ -29,18 +29,48 @@ utf8 c | x<128 = [c]
        | x<65536 = map chr [224+x `div` 4096,128+x `div` 64 `mod` 64,128+x `mod` 64]
        | otherwise = map chr [240+x `div` 262144,128+x `div` 4096 `mod` 64,128+x `div` 64 `mod` 64,128+x `mod` 64]
   where x=ord c
-encode :: Tokenizer -> String -> IO [Int]
-encode t@(Tok _ p) text = do
+foreign import ccall "mt_bpe_open" bpeOpen :: Ptr () -> Ptr Int64 -> Int64 -> IO (Ptr ())
+foreign import ccall "mt_bpe_close" bpeClose :: Ptr () -> IO ()
+foreign import ccall "mt_bpe_step" bpeStep :: Ptr () -> IO Int64
+foreign import ccall "mt_bpe_collect" bpeCollect :: Ptr () -> Ptr Int64 -> IO Int64
+initialTokens :: Tokenizer -> String -> IO [Int]
+initialTokens t text = do
     prefix <- if null text then return [] else do
         i <- find t " "
         if i<0 then error "missing space token" else return [i]
     xs <- mapM initial text
-    merge (1 : prefix ++ concat xs)
+    return (1 : prefix ++ concat xs)
   where
     initial c = do
         let b=utf8 c
         i <- find t b
         return (if i<0 then map ((+3).ord) b else [i])
+encode :: Tokenizer -> String -> IO [Int]
+encode t@(Tok _ p) text = do
+    ids <- initialTokens t text
+    let n = length ids
+    withArray (map fromIntegral ids :: [Int64]) $ \input ->
+        bracket (bpeOpen p input (fromIntegral n)) bpeClose $ \ws -> do
+            unless (ws /= nullPtr) (error "BPE allocation failure")
+            let loop = do
+                    k <- bpeStep ws
+                    case k of
+                        0 -> return ()
+                        1 -> loop
+                        _ -> error "BPE workspace failure"
+            loop
+            allocaArray n $ \out -> do
+                k <- bpeCollect ws out
+                xs <- peekArray (fromIntegral k) out
+                force xs `seq` return (map fromIntegral xs)
+  where
+    force [] = ()
+    force (x:xs) = x `seq` force xs
+encodeReference :: Tokenizer -> String -> IO [Int]
+encodeReference t@(Tok _ p) text = do
+    ids <- initialTokens t text
+    merge ids
+  where
     merge ids = do
         choice <- best Nothing 0 ids
         case choice of
