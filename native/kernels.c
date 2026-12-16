@@ -71,3 +71,43 @@ int64_t mt_prefix_values(float *o,const float *p,const float *v,const float *slo
     }
     return 1;
 }
+
+#include <stdlib.h>
+int64_t mt_argmax(const float *x,int64_t n) {
+    if (!x || n<=0) return -1;
+    int64_t best=0;
+    for(int64_t i=0;i<n;i++) {
+        if (!isfinite(x[i])) return -1;
+        if(x[i]>x[best]) best=i;
+    }
+    return best;
+}
+typedef struct { int64_t id; double w; } mt_candidate;
+static int mt_rank(const void *a,const void *b) {
+    const mt_candidate *x=a,*y=b;
+    if(x->w>y->w) return -1;
+    if(x->w<y->w) return 1;
+    return (x->id>y->id)-(x->id<y->id);
+}
+int64_t mt_sample(const float *x,int64_t n,float temp,int64_t k,float p,int64_t seed,int64_t *next) {
+    if(!next || !isfinite(temp) || temp<0 || k<0 || !isfinite(p) || p<=0 || p>1 || seed<1 || seed>2147483646) return -1;
+    int64_t best=mt_argmax(x,n);
+    if(best<0) return -1;
+    if(temp==0) { *next=seed; return best; }
+    if((uint64_t)n>SIZE_MAX/sizeof(mt_candidate)) return -1;
+    mt_candidate *a=malloc((size_t)n*sizeof(*a));
+    if(!a) return -1;
+    for(int64_t i=0;i<n;i++) { a[i].id=i; a[i].w=x[i]; }
+    qsort(a,(size_t)n,sizeof(*a),mt_rank);
+    if(k>0 && k<n) n=k;
+    double total=0;
+    for(int64_t i=0;i<n;i++) { a[i].w=exp((a[i].w-(double)x[best])/(double)temp); total+=a[i].w; }
+    double threshold=(double)p*total, kept=0;
+    int64_t count=0;
+    do { kept+=a[count++].w; } while(count<n && kept<threshold);
+    int64_t state=(16807*seed)%2147483647;
+    double u=((double)state/2147483647.0)*kept;
+    int64_t result=a[count-1].id;
+    for(int64_t i=0;i<count-1;i++) { if(u<a[i].w) { result=a[i].id; break; } u-=a[i].w; }
+    free(a); *next=state; return result;
+}

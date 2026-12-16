@@ -1,7 +1,9 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
-module StorageCPU (compileMany, runPersistentManyInto, runManyInto, outputShapes, withPersistentBindings, PersistentSession, runPersistentInto, runPersistent, forcePlan, Plan, Session, Buffer, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
+module StorageCPU (runPersistentResult, nativeArgmax, nativeSample, compileMany, runPersistentManyInto, runManyInto, outputShapes, withPersistentBindings, PersistentSession, runPersistentInto, runPersistent, forcePlan, Plan, Session, Buffer, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
 import Tensor
 import Data.Int (Int64)
+import Foreign.Marshal.Utils (with)
+import Foreign.Storable (peek)
 import Data.List (foldl')
 import Foreign.Ptr (Ptr)
 import Control.Concurrent.MVar (MVar, newMVar, withMVar, modifyMVar_)
@@ -318,3 +320,25 @@ runPersistentManyInto (PersistentSession session pins) bs = do
     mapM_ (\b -> withPtr b 0 $ \p -> unless (all (\(_,_,q) -> p /= q) pins) (error "persistent output aliases input")) bs
     withPins pins (runManyInto session bs)
 
+
+-- The result pointer is borrowed only during this callback, under session/input locks.
+runPersistentResult :: PersistentSession -> (Ptr Float -> Int -> IO a) -> IO a
+runPersistentResult (PersistentSession session@(Session (Plan _ _ _ [out] _) _) pins) action =
+    withPins pins $ withLive session $ \(_,commands,result,[copy]) -> do
+        sequence_ commands
+        copy result
+        action result (numel (shape out))
+runPersistentResult _ _ = error "single output required"
+
+foreign import ccall "mt_argmax" cArgmax :: Ptr Float -> Int64 -> IO Int64
+foreign import ccall "mt_sample" cSample :: Ptr Float -> Int64 -> Float -> Int64 -> Float -> Int64 -> Ptr Int64 -> IO Int64
+nativeArgmax :: Ptr Float -> Int -> IO Int
+nativeArgmax p n = do
+    i <- cArgmax p (i64 n)
+    if i < 0 then error "invalid logits" else return (fromIntegral i)
+nativeSample :: Ptr Float -> Int -> Float -> Int -> Float -> Integer -> IO (Int,Integer)
+nativeSample p n temp k prob seed = with (0 :: Int64) $ \next -> do
+    i <- cSample p (i64 n) temp (i64 k) prob (fromInteger (1+(seed-1) `mod` 2147483646)) next
+    if i < 0 then error "invalid sampling input or allocation failure" else do
+        z <- peek next
+        return (fromIntegral i, if temp == 0 then seed else toInteger z)

@@ -92,3 +92,11 @@ test-multi-m34: $(M24_OBJECTS) fixture-m31
 	timeout $(M3_TEST_TIMEOUT) ./build/test-multi-m34
 benchmark-m34: $(M2_PROFILE_OBJECTS)
 	$(call mhs-build,BenchmarkM34,build/benchmark-m34,-iapp,$(M2_PROFILE_HEADERS),$(M2_PROFILE_OBJECTS))
+
+.PHONY: test-sampling-m35 benchmark-m35
+test-m3: test-sampling-m35
+test-sampling-m35: $(M24_OBJECTS) fixture-m31
+	$(call mhs-build,TestSamplingM35,build/test-sampling-m35,-itests,$(M24_HEADERS),$(M24_OBJECTS))
+	timeout $(M3_TEST_TIMEOUT) ./build/test-sampling-m35
+benchmark-m35: $(M2_PROFILE_OBJECTS)
+	$(call mhs-build,BenchmarkM35,build/benchmark-m35,-iapp,$(M2_PROFILE_HEADERS),$(M2_PROFILE_OBJECTS))

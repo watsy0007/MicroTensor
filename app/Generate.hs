@@ -14,19 +14,18 @@ main = do
         [model,tok,prompt,steps,temp,k,p,seed] -> withCheckpoint model $ \c w bs -> do
             t <- loadTokenizer tok (vocabSize c)
             let ids=encode t prompt; n=read steps :: Int; cfg=Sampling (read temp) (read k) (read p)
-            unless (n>=0 && length ids<=contextLength c) (error "invalid prompt or steps")
+            unless (not (null ids) && n>=0 && length ids<=contextLength c) (error "invalid prompt or steps")
             withDecoder c w bs $ \d -> do
-                logits <- prefill d ids
-                emit t d cfg (read seed) (last ids) (min n (contextLength c-length ids)) logits
+                let count = min n (contextLength c-length ids)
+                if count == 0 then mapM_ (decodeForward d) ids else do
+                    mapM_ (decodeForward d) (init ids)
+                    emit t d cfg (read seed) (last ids) count
             putBytes "\n"
         _ -> error "usage: generate MODEL TOKENIZER PROMPT STEPS TEMP TOP_K TOP_P SEED"
   where
-    prefill d [x]=decode d x
-    prefill d (x:xs)=decode d x >> prefill d xs
-    prefill _ []=error "empty prompt"
-    emit _ _ _ _ _ 0 _=return ()
-    emit t d cfg seed prev n logits=do
-        let (i,s)=sample cfg seed logits
+    emit _ _ _ _ _ 0 = return ()
+    emit t d cfg seed prev n = do
+        (i,s) <- decodeSample d cfg seed prev
         if i==2 then return () else do
             putBytes (piece t prev i)
-            if n==1 then return () else decode d i >>= emit t d cfg s i (n-1)
+            emit t d cfg s i (n-1)

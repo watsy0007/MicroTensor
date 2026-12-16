@@ -24,6 +24,7 @@ patch('StorageCPU',[
 ('next (checkedPrefix (cValues', 'next (P.timed 6 $ checkedPrefix (cValues'),
 ('next (cFill p count x)','next (P.timed 9 (cFill p count x))'),
 ('next (cMatmul p (ptr a) count','next (cMatmul p (ptr a) count') if False else ('next (cMatmul p (ptr a) (ptr b) (i64 (head s)) (i64 (sh a !! 1)) (i64 (s !! 1)) (i64 ar) (i64 ac) (i64 br) (i64 bc))','next (P.timed 5 (cMatmul p (ptr a) (ptr b) (i64 (head s)) (i64 (sh a !! 1)) (i64 (s !! 1)) (i64 ar) (i64 ac) (i64 br) (i64 bc)))'),
+('        sequence_ commands\n        copy result\n        action result', '        P.timed 4 (sequence_ commands)\n        copy result\n        action result'),
 ('sequence_ commands >> copy dst','P.timed 4 (sequence_ commands) >> copy dst'),
 ('        sequence_ commands\n        sequence_ [withPtr b n copy','        P.timed 4 (sequence_ commands)\n        sequence_ [withPtr b n copy'),
 ('    sequence_ commands\n    copy result\n    peekArray (numel (shape out)) result','    P.timed 4 (sequence_ commands)\n    copy result\n    P.timed 10 $ do\n        xs <- peekArray (numel (shape out)) result\n        foldl\' (\\z x -> x `seq` z) () xs `seq` return xs'),
