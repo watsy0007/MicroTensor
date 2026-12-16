@@ -53,3 +53,34 @@ for name, strings in [('native-prefix', [b'x'*65525,b'',b'a']),
 write('native-bad-length.bin',struct.pack('<Q',2**64-1)+b'END')
 write('native-short.bin',struct.pack('<Q',100)+b'END')
 write('native-short-prefix.bin',b'1234567')
+
+# Tensor descriptors only; payload validation belongs to M4.1.4.
+def tensor(name, dims, ty, offset=0):
+    return string(name) + struct.pack('<I', len(dims)) + b''.join(struct.pack('<Q', d) for d in dims) + struct.pack('<IQ', ty, offset)
+tensors = [tensor(b'weight', [32, 3], 8), tensor(b'k', [256, 2], 12, 128), tensor(b'norm', [3], 0, 416), tensor(b'future', [1], 999, 448)]
+tbody = b''.join(tensors)
+write('tensors.gguf', header(4) + tbody + b'END')
+for i in range(len(tbody)):
+    write(f'tensor-truncated-{i}.gguf', header(4) + tbody[:i])
+write('tensor-length.txt', str(len(tbody)).encode())
+for name, desc in [('rank', tensor(b'x', [1]*5, 0)), ('zero-rank', tensor(b'x', [], 0)), ('zero-dim', tensor(b'x', [0], 0)), ('bad-row', tensor(b'x', [16,2], 8)), ('empty-name', tensor(b'', [1], 0)), ('long-name', tensor(b'x'*65, [1], 0)), ('utf8', tensor(b'\xc0\x80', [1], 0)), ('nul', tensor(b'x\0', [1], 0))]:
+    write('tensor-bad-'+name+'.gguf', header(1)+desc)
+
+# Full layout fixtures: payload bytes are intentionally opaque.
+def layout_fixture(name, descs, payload_size, meta=(), align=32):
+    prefix = header(len(descs), len(meta)) + b''.join(meta) + b''.join(descs)
+    write('layout-'+name+'.gguf', prefix + bytes((-len(prefix)) % align) + bytes(payload_size))
+a = tensor(b'a', [32], 8, 0)
+b = tensor(b'b', [4], 0, 64)
+layout_fixture('valid', [b,a], 80)
+layout_fixture('custom', [a,b], 80, [entry('general.alignment',4,struct.pack('<I',64))],64)
+layout_fixture('overlap', [a,tensor(b'b',[4],0,32)],80)
+layout_fixture('duplicate', [a,tensor(b'a',[4],0,64)],80)
+layout_fixture('unaligned', [a,tensor(b'b',[4],0,35)],80)
+layout_fixture('short', [a,b],79)
+layout_fixture('unknown', [tensor(b'x',[1],999)],32)
+layout_fixture('huge-offset', [tensor(b'x',[1],0,2**64-32)],32)
+layout_fixture('bad-align', [a],64,[entry('general.alignment',4,struct.pack('<I',0))])
+layout_fixture('bad-type', [a],64,[entry('general.alignment',10,struct.pack('<Q',32))])
+layout_fixture('duplicate-align', [a],64,[entry('general.alignment',4,struct.pack('<I',32))]*2)
+layout_fixture('trailing', [a,b],96)

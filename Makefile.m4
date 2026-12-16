@@ -73,3 +73,15 @@ test-m4121c: gguf-fixtures $(GGUF_OBJ)
 	$(call mhs-build,TestGGUFNative,build/test-m4121c,-itests,$(GGUF_HDR),$(GGUF_OBJ))
 	./build/test-m4121c
 test-m4: test-m4121c
+
+.PHONY: test-m413
+test-m413: gguf-fixtures $(GGUF_OBJ)
+	$(call mhs-build,TestGGUFTensor,build/test-m413,-itests,$(GGUF_HDR),$(GGUF_OBJ))
+	./build/test-m413
+test-m4: test-m413
+
+.PHONY: test-m414
+test-m414: gguf-fixtures $(GGUF_OBJ)
+	$(call mhs-build,TestGGUFLayout,build/test-m414,-itests,$(GGUF_HDR),$(GGUF_OBJ))
+	./build/test-m414
+test-m4: test-m414

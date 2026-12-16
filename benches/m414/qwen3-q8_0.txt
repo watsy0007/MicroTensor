@@ -1,0 +1,8 @@
+alignment=32
+tensor_info_end=5951343
+tensor_data_start=5951360
+tensor_count=310
+known_tensor_bytes=633495552
+gap_bytes=0
+trailing_bytes=0
+layout_validation=passed (payload contents not checked)
