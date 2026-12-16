@@ -1,0 +1,34 @@
+trial=0 elapsed_s=2.642426e-3 rows_s=9688066.950597672 logical_GB_s=22.321306254177035
+trial=1 elapsed_s=2.636426e-3 rows_s=9710115.133138575 logical_GB_s=22.372105266751277
+trial=2 elapsed_s=2.637218e-3 rows_s=9707199.025639897 logical_GB_s=22.365386555074323
+trial=3 elapsed_s=2.657509e-3 rows_s=9633081.204993097 logical_GB_s=22.19461909630409
+84639744
+          98286 combinator file size
+          16572 cells at start
+        5000000 cells heap size (80000000 bytes)
+       11587024 cells allocated (2505.3 Mbyte/s)
+              5 GCs
+         434175 max cells used
+       11936561 reductions (161.3 Mred/s)
+            119 yields (0 resched)
+              0 functions compiled (0 bytes of code)
+              1 array alloc
+              0 array free
+           1415 foreign alloc
+           1415 foreign free
+            254 bytestring alloc (max 253)
+           9905 bytestring alloc bytes (max 9905)
+            254 bytestring free
+              1 thread create
+              1 thread reap
+              0 foreign calls on other OS threads (max 0 threads)
+              0 stableptr alloc
+              0 stableptr free
+              0 weakptr alloc
+              0 weakptr free
+             62 case arity entries (1821 bytes)
+           0.07s total expired time
+           0.01s gc expired time = 20.3% (0.01s mark + 0.00s scan)
+           0.00s jit compiler expired time = 0.0%
+ GC reductions A=954, K=17, I=51, int=3, flip=65, BI=30, BxI=24, C'BxI=3, CC=5, C'I=0, C'BBCP=0, S'I=0, B'I=0, ZI=0, ZK=0, CI=0, KI=0, BK=0, BB=6, C_C=0
+ special reductions B'=0 K4=0 K3=0 K2=0 C'B=0, Z=0, R=0
