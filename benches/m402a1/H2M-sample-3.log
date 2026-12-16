@@ -1,0 +1,11 @@
+stage=startup elapsed_s=1.459e-6 rss_bytes=3637248 peak_bytes=3551232
+stage=weights elapsed_s=9.940955e-3 rss_bytes=66981888 peak_bytes=66883584
+stage=load elapsed_s=0.402975461 rss_bytes=98783232 peak_bytes=98668544
+stage=encode elapsed_s=1.755330307 rss_bytes=98783232 peak_bytes=98668544
+stage=decoder elapsed_s=1.93365949 rss_bytes=102776832 peak_bytes=102604800
+stage=prefill elapsed_s=1.941006602 rss_bytes=102965248 peak_bytes=102866944
+stage=sample elapsed_s=2.019686986 rss_bytes=102985728 peak_bytes=102866944
+generated_tokens=32
+stage=decoder_closed elapsed_s=2.020556573 rss_bytes=101490688 peak_bytes=102866944
+stage=before_weights_close elapsed_s=2.021095742 rss_bytes=101490688 peak_bytes=102866944
+stage=finished elapsed_s=2.022058829 rss_bytes=41906176 peak_bytes=102866944

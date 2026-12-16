@@ -2,7 +2,8 @@ module Tokenizer (Tokenizer, loadTokenizer, encode, piece, vocabularySize) where
 import Data.Char (chr, ord)
 import Data.List (foldl', sortBy)
 import System.IO (Handle, openBinaryFile, IOMode(ReadMode), hGetBuf, hClose)
-import Data.Word (Word8)
+import Data.Word (Word8, Word32)
+import Data.Bits (shiftL, shiftR, (.&.), (.|.))
 import Foreign.Marshal.Array (allocaArray, peekArray)
 import Foreign.Ptr (Ptr)
 import Control.Exception (bracket)
@@ -26,13 +27,27 @@ readBytes h n
             error "truncated tokenizer data"
         xs <- peekArray n p
         return (map (chr . fromIntegral) xs)
+-- Keep readBytes unchanged to isolate numeric parsing from IO changes.
+word :: Handle -> IO Word32
 word h = do
     xs <- readBytes h 4
-    return $ sum (zipWith (\c k -> toInteger (ord c) * 256^k) xs [0..3])
-float :: Integer -> Float
-float w = let e = (w `div` 8388608) `mod` 256; m = w `mod` 8388608
-              s = if w >= 2147483648 then -1 else 1
-          in if e == 255 then error "nonfinite tokenizer score" else fromInteger s * encodeFloat (if e==0 then m else m+8388608) (fromInteger (if e==0 then -149 else e-150))
+    case xs of
+        [a,b,c,d] -> return (byte a .|. shiftL (byte b) 8 .|.
+                            shiftL (byte c) 16 .|. shiftL (byte d) 24)
+        _ -> error "truncated tokenizer word"
+  where byte c = fromIntegral (ord c) :: Word32
+
+-- The significand fits exactly in Float. Keep encodeFloat for exact
+-- normal/subnormal scaling, but avoid arbitrary-precision field arithmetic.
+float :: Word32 -> Float
+float w =
+    let e = fromIntegral ((shiftR w 23) .&. 255) :: Int
+        m = w .&. 8388607
+        significand = if e == 0 then m else m + 8388608
+        exponent = if e == 0 then -149 else e - 150
+        value = encodeFloat (toInteger significand) exponent :: Float
+    in if e == 255 then error "nonfinite tokenizer score"
+       else if w .&. 2147483648 /= 0 then negate value else value
 loadTokenizer :: FilePath -> Int -> IO Tokenizer
 loadTokenizer path n = bracket (openBinaryFile path ReadMode) hClose $ \h -> do
     unless (n>=259) (error "invalid vocabulary size")
@@ -42,7 +57,7 @@ loadTokenizer path n = bracket (openBinaryFile path ReadMode) hClose $ \h -> do
         w <- word h
         len <- word h
         unless (len<=mx) (error "invalid token length")
-        p <- readBytes h (fromInteger len)
+        p <- readBytes h (fromIntegral len)
         let s = float w :: Float
         s `seq` return (s,p)
     allocaArray 1 $ \p -> do
