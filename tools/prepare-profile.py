@@ -31,5 +31,7 @@ patch('KVCache',[
 ('token = modifyMVar state','token = P.timed 0 $ modifyMVar state'),
 ('compileTracked stats g = case S.compile g of','compileTracked stats g = P.timed 1 $ case S.compile g of'),
 ('result <- S.withBorrowedBindings plan bindings action','P.record 11 0 (fromIntegral (S.arenaElements plan) * 4)\n        result <- P.timed 2 $ S.withBorrowedBindings plan bindings (\\s -> P.timed 3 (action s))'),
+('counted action = do\n        result <- action','counted action = do\n        result <- P.timed 3 action'),
+('S.withPtr e (vocabSize c*m) $ \\src -> S.withPtr x m $ \\dst -> copyArray dst (advancePtr src (token*m)) m','P.timed 12 $ S.withPtr e (vocabSize c*m) $ \\src -> S.withPtr x m $ \\dst -> copyArray dst (advancePtr src (token*m)) m'),
 ('append pos dst src = S.withPtr','append pos dst src = P.timed 13 $ S.withPtr'),
 ])

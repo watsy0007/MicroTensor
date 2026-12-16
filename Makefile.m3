@@ -68,3 +68,11 @@ test-plan-m31: $(M24_OBJECTS) fixture-m31
 
 benchmark-m31: $(M2_PROFILE_OBJECTS)
 	$(call mhs-build,BenchmarkM31,build/benchmark-m31,-iapp,$(M2_PROFILE_HEADERS),$(M2_PROFILE_OBJECTS))
+
+.PHONY: test-session-m32 benchmark-m32
+test-m3: test-session-m32
+test-session-m32: $(M24_OBJECTS) fixture-m31
+	$(call mhs-build,TestSessionM32,build/test-session-m32,-itests,$(M24_HEADERS),$(M24_OBJECTS))
+	timeout $(M3_TEST_TIMEOUT) ./build/test-session-m32
+benchmark-m32: $(M2_PROFILE_OBJECTS)
+	$(call mhs-build,BenchmarkM32,build/benchmark-m32,-iapp,$(M2_PROFILE_HEADERS),$(M2_PROFILE_OBJECTS))

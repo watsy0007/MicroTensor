@@ -1,11 +1,11 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
-module StorageCPU (forcePlan, Plan, Session, Buffer, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
+module StorageCPU (withPersistentBindings, PersistentSession, runPersistentInto, runPersistent, forcePlan, Plan, Session, Buffer, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
 import Tensor
 import Data.Int (Int64)
 import Data.List (foldl')
 import Foreign.Ptr (Ptr)
 import Control.Concurrent.MVar (MVar, newMVar, withMVar, modifyMVar_)
-import Data.List (sort, group, groupBy)
+import Data.List (sort, sortBy, group, groupBy)
 import Foreign.Marshal.Array (mallocArray, withArray, pokeArray, peekArray, advancePtr, copyArray)
 import Foreign.Marshal.Alloc (free)
 import Control.Exception (bracket)
@@ -151,9 +151,35 @@ withBorrowedBindings :: Plan -> [(StorageId,Buffer)] -> (Session -> IO a) -> IO 
 withBorrowedBindings plan@(Plan _ ts _ _ _) bindings action = do
     let keys = [key | (Plain (Node _ _ (External key)),_) <- ts]
     unless (all ((==1) . length) (group (sort keys))) (error "duplicate borrowed external key")
-    sessionBindings True plan bindings action
+    withPersistentBindings plan bindings $ \(PersistentSession session pins) -> withPins pins (action session)
 
-sessionBindings borrow plan@(Plan n ts env out _) bindings action = bracket (mallocArray (max 1 n)) free $ \arena ->
+-- Prepared sessions borrow fixed buffer identities. Re-pin all inputs for each
+-- execution, so closing a buffer before the session cannot cause a dangling read.
+data PersistentSession = PersistentSession Session [(Buffer,Int,Ptr Float)]
+withPersistentBindings :: Plan -> [(StorageId,Buffer)] -> (PersistentSession -> IO a) -> IO a
+withPersistentBindings plan@(Plan _ ts _ _ _) bindings action = do
+    let keys = [(key,numel sh) | (Plain (Node _ sh (External key)),_) <- ts]
+    unless (all ((==1) . length) (group (sort (map fst keys)))) (error "duplicate persistent external key")
+    pins <- mapM (\(key,n) -> case lookup key bindings of
+        Nothing -> error "missing persistent binding"
+        Just b -> withPtr b n (\p -> return (b,n,p))) keys
+    -- Duplicate physical buffers would deadlock when pinning.
+    unless (all ((==1) . length) (group (sort [p | (_,_,p) <- pins]))) (error "aliased persistent bindings")
+    sessionBindingsMode 2 plan bindings $ \session -> action (PersistentSession session (sortBy (\(_,_,a) (_,_,b) -> compare a b) pins))
+
+withPins [] action = action
+withPins ((b,n,p):rest) action = withPtr b n $ \q ->
+    if p == q then withPins rest action else error "persistent binding changed"
+runPersistentInto :: PersistentSession -> Buffer -> IO ()
+runPersistentInto (PersistentSession session pins) dst = do
+    -- Check output identity before acquiring input locks.
+    withPtr dst 0 $ \p -> unless (all (\(_,_,q) -> p /= q) pins) (error "persistent output aliases input")
+    withPins pins (runInto session dst)
+runPersistent :: PersistentSession -> IO [Float]
+runPersistent (PersistentSession session pins) = withPins pins (runSession session)
+
+sessionBindings borrow = sessionBindingsMode (if borrow then 1 else 0)
+sessionBindingsMode mode plan@(Plan n ts env out _) bindings action = bracket (mallocArray (max 1 n)) free $ \arena ->
     bracket (mallocArray (numel (shape out))) free $ \result ->
     inputs ts [] $ \roots ->
     let ptr a = let View r o _ _ = get a env in case lookup r roots of Just p -> advancePtr p o; Nothing -> advancePtr arena o
@@ -171,7 +197,10 @@ sessionBindings borrow plan@(Plan n ts env out _) bindings action = bracket (mal
         inputs rest ((i,p):acc) k
     inputs ((Plain (Node i s (External key)),_):rest) acc k = case lookup key bindings of
         Nothing -> error "missing external storage binding"
-        Just b | borrow -> withPtr b (numel s) $ \p -> inputs rest ((i,p):acc) k
+        Just b | mode == 1 -> withPtr b (numel s) $ \p -> inputs rest ((i,p):acc) k
+        Just b | mode == 2 -> do
+            p <- withPtr b (numel s) return
+            inputs rest ((i,p):acc) k
         Just b -> bracket (mallocArray (numel s)) free $ \p -> do
             withPtr b (numel s) $ \src -> copyArray p src (numel s)
             inputs rest ((i,p):acc) k
