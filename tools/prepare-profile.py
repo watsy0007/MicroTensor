@@ -24,14 +24,12 @@ patch('StorageCPU',[
 ('sequence_ commands >> copy dst','P.timed 4 (sequence_ commands) >> copy dst'),
 ('    sequence_ commands\n    copy result\n    peekArray (numel (shape out)) result','    P.timed 4 (sequence_ commands)\n    copy result\n    P.timed 10 $ do\n        xs <- peekArray (numel (shape out)) result\n        foldl\' (\\z x -> x `seq` z) () xs `seq` return xs'),
 ('sequence_ [copyArray (advancePtr q (j*cols)) (advancePtr p (i*cols)) cols | (j,i) <- zip [0..] ids]', 'P.timed 12 (sequence_ [copyArray (advancePtr q (j*cols)) (advancePtr p (i*cols)) cols | (j,i) <- zip [0..] ids])'),
-('module StorageCPU (Plan,','module StorageCPU (forcePlan, Plan,'),
-('data Expr = Load NodeId | U Unary Expr | B Binary Expr Expr','data Expr = Load NodeId | U Unary Expr | B Binary Expr Expr deriving (Show)'),
-('data Task = Plain Node | Fused NodeId Shape Expr','data Task = Plain Node | Fused NodeId Shape Expr deriving (Show)'),
-('data Plan = Plan Int [(Task,Int)] [(NodeId,View)] Tensor [NodeId]','data Plan = Plan Int [(Task,Int)] [(NodeId,View)] Tensor [NodeId]\n-- Force plan structure without serializing it or forcing input float payloads.\nforcePlan (Plan n ts env out mutable) = n `seq` foldl\' (\\z (t,o) -> forceTask t `seq` o `seq` z) () ts `seq` foldl\' (\\z (i,View r o s st) -> i `seq` r `seq` o `seq` ints s `seq` ints st `seq` z) () env `seq` nodeId out `seq` ints (shape out) `seq` ints mutable\n  where\n    ints = foldl\' (\\z x -> x `seq` z) ()\n    forceTask (Plain (Node i s op)) = i `seq` ints s `seq` op `seq` ints (refs op)\n    forceTask (Fused i s e) = i `seq` ints s `seq` expr e\n    expr (Load i) = i `seq` ()\n    expr (U u a) = u `seq` expr a\n    expr (B b a c) = b `seq` expr a `seq` expr c'),
+
 ])
 patch('KVCache',[
 ('import Tensor','import Tensor\nimport qualified DetailProfile as P'),
 ('token = modifyMVar state','token = P.timed 0 $ modifyMVar state'),
-('run g bindings action = case S.compile g of\n        Left e -> error e\n        Right plan -> S.withBorrowedBindings plan bindings action','run g bindings action = do\n        plan <- P.timed 1 $ case S.compile g of\n            Left e -> error e\n            Right p -> S.forcePlan p `seq` return p\n        P.record 11 0 (fromIntegral (S.arenaElements plan) * 4)\n        P.timed 2 $ S.withBorrowedBindings plan bindings (\\s -> P.timed 3 (action s))'),
+('compileTracked stats g = case S.compile g of','compileTracked stats g = P.timed 1 $ case S.compile g of'),
+('result <- S.withBorrowedBindings plan bindings action','P.record 11 0 (fromIntegral (S.arenaElements plan) * 4)\n        result <- P.timed 2 $ S.withBorrowedBindings plan bindings (\\s -> P.timed 3 (action s))'),
 ('append pos dst src = S.withPtr','append pos dst src = P.timed 13 $ S.withPtr'),
 ])

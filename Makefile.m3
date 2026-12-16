@@ -48,8 +48,23 @@ runtime-stages: $(M30_OBJS)
 # M3: Runtime lifecycle correctness
 # ============================================================
 
-test-lifecycle-m3: $(M24_OBJECTS)
+.PHONY: fixture-m31
+fixture-m31:
 	$(PYTHON) tools/fixture-m25.py
+
+test-lifecycle-m3: $(M24_OBJECTS) fixture-m31
 	$(call mhs-build,TestLifecycleM3,build/test-lifecycle-m3,-itests,$(M24_HEADERS),$(M24_OBJECTS))
 	timeout $(M3_TEST_TIMEOUT) ./build/test-lifecycle-m3
 
+
+# M3.1: persistent plans and runtime bindings
+.PHONY: test-plan-m31 benchmark-m31
+
+test-m3: test-plan-m31
+
+test-plan-m31: $(M24_OBJECTS) fixture-m31
+	$(call mhs-build,TestPlanM31,build/test-plan-m31,-itests,$(M24_HEADERS),$(M24_OBJECTS))
+	timeout $(M3_TEST_TIMEOUT) ./build/test-plan-m31
+
+benchmark-m31: $(M2_PROFILE_OBJECTS)
+	$(call mhs-build,BenchmarkM31,build/benchmark-m31,-iapp,$(M2_PROFILE_HEADERS),$(M2_PROFILE_OBJECTS))

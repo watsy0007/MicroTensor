@@ -1,4 +1,4 @@
-module Attention (rope, attention, selfAttention) where
+module Attention (rope, ropeWith, attention, selfAttention) where
 import Tensor
 import NN (linear, softmax)
 
@@ -10,15 +10,21 @@ rope base start x = case shape x of
         let angles = [fromIntegral (start+p) / base ** (fromIntegral (2*i) / fromIntegral d) | p <- [0..t-1], i <- [0..d `div` 2-1]]
         c <- input [t,1,d `div` 2,1] (map cos angles)
         s <- input [t,1,d `div` 2,1] (map sin angles)
+        ropeWith c s x
+    _ -> failGraph "rope: expected [seq,heads,dim]"
+
+-- Runtime cosine/sine tensors; position is not part of the graph.
+ropeWith :: Tensor -> Tensor -> Tensor -> Graph Tensor
+ropeWith c s x = case shape x of
+    [t,h,d] -> do
+        check (even d && d > 0 && shape c == [t,1,d `div` 2,1] && shape s == shape c) "rope: invalid slots"
         a <- reshape [t,h,d `div` 2,2] x
-        -- Swap adjacent components using a fixed 2x2 matrix.
         flat <- reshape [numel (shape x) `div` 2,2] a
         rot <- input [2,2] [0,1,-1,0]
         b <- matmul flat rot >>= reshape [t,h,d `div` 2,2]
         u <- mul a c
         v <- mul b s
         add u v >>= reshape [t,h,d]
-
     _ -> failGraph "rope: expected [seq,heads,dim]"
 
 -- Query positions start at offset; keys start at zero.

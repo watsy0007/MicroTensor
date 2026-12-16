@@ -1,5 +1,5 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
-module StorageCPU (Plan, Session, Buffer, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
+module StorageCPU (forcePlan, Plan, Session, Buffer, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
 import Tensor
 import Data.Int (Int64)
 import Data.List (foldl')
@@ -21,6 +21,16 @@ data Expr = Load NodeId | U Unary Expr | B Binary Expr Expr
 data Task = Plain Node | Fused NodeId Shape Expr
 data View = View NodeId Int Shape [Int] deriving (Show)
 data Plan = Plan Int [(Task,Int)] [(NodeId,View)] Tensor [NodeId]
+-- Force plan structure without serializing it or forcing input float payloads.
+forcePlan :: Plan -> ()
+forcePlan (Plan n ts env out mutable) = n `seq` foldl' (\z (t,o) -> forceTask t `seq` o `seq` z) () ts `seq` foldl' (\z (i,View r o s st) -> i `seq` r `seq` o `seq` ints s `seq` ints st `seq` z) () env `seq` nodeId out `seq` ints (shape out) `seq` ints mutable
+  where
+    ints = foldl' (\z x -> x `seq` z) ()
+    forceTask (Plain (Node i s op)) = i `seq` ints s `seq` op `seq` ints (refs op)
+    forceTask (Fused i s e) = i `seq` ints s `seq` expr e
+    expr (Load i) = i `seq` ()
+    expr (U u a) = u `seq` expr a
+    expr (B b a c) = b `seq` expr a `seq` expr c
 data Buffer = Buffer Int (MVar (Maybe (Ptr Float)))
 data Session = Session Plan (MVar (Maybe ([(NodeId,Ptr Float)], [IO ()], Ptr Float, Ptr Float -> IO ())))
 withBuffer :: Int -> (Buffer -> IO a) -> IO a
