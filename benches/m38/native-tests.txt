@@ -1,0 +1,8 @@
+native batch attention tests passed
+native batch attention tests passed
+batched GEMV native: OK
+fusion native A/B: OK
+GEMM4 native: OK
+GEMM42 native: OK
+native prefix tests passed
+native sampling tests passed

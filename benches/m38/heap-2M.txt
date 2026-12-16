@@ -1,0 +1,63 @@
+load_s=9.723868e-3
+decoder_init_s=8.3816761e-2
+initial_plan_stats=PlanStats {planCompileCount = 25, planExecuteCount = 0, attentionCacheHits = 0, attentionCacheMisses = 0, cachedPositions = 0}
+initial_session_stats=SessionStats {persistentSessions = 25, transientSessions = 0, persistentExecutions = 0}
+mode="32"
+trial=0
+prefill_s=7.1994343e-2
+decode_s=6.1832015e-2
+prefill_tok_s=3111.3555685896044
+decode_tok_s=517.5312497902584
+plan_stats=PlanStats {planCompileCount = 25, planExecuteCount = 500, attentionCacheHits = 0, attentionCacheMisses = 0, cachedPositions = 0}
+session_stats=SessionStats {persistentSessions = 25, transientSessions = 0, persistentExecutions = 500}
+trial=1
+prefill_s=7.1588842e-2
+decode_s=6.0384967e-2
+prefill_tok_s=3128.9792339426303
+decode_tok_s=529.9332199684733
+plan_stats=PlanStats {planCompileCount = 25, planExecuteCount = 1000, attentionCacheHits = 0, attentionCacheMisses = 0, cachedPositions = 0}
+session_stats=SessionStats {persistentSessions = 25, transientSessions = 0, persistentExecutions = 1000}
+trial=2
+prefill_s=7.0039503e-2
+decode_s=5.9993175e-2
+prefill_tok_s=3198.1951670902063
+decode_tok_s=533.3940069016184
+plan_stats=PlanStats {planCompileCount = 25, planExecuteCount = 1500, attentionCacheHits = 0, attentionCacheMisses = 0, cachedPositions = 0}
+session_stats=SessionStats {persistentSessions = 25, transientSessions = 0, persistentExecutions = 1500}
+trial=3
+prefill_s=7.113634e-2
+decode_s=6.0732844e-2
+prefill_tok_s=3148.882835411549
+decode_tok_s=526.897768857984
+plan_stats=PlanStats {planCompileCount = 25, planExecuteCount = 2000, attentionCacheHits = 0, attentionCacheMisses = 0, cachedPositions = 0}
+session_stats=SessionStats {persistentSessions = 25, transientSessions = 0, persistentExecutions = 2000}
+peak_rss_bytes=105873408
+         197439 combinator file size
+          38206 cells at start
+        2000000 cells heap size (32000000 bytes)
+       35924711 cells allocated (919.7 Mbyte/s)
+             21 GCs
+          80025 max cells used
+       34281501 reductions (54.9 Mred/s)
+            342 yields (0 resched)
+              0 functions compiled (0 bytes of code)
+              4 array alloc
+              3 array free
+          35526 foreign alloc
+          35526 foreign free
+            491 bytestring alloc (max 489)
+          14685 bytestring alloc bytes (max 14685)
+            491 bytestring free
+              1 thread create
+              1 thread reap
+              0 foreign calls on other OS threads (max 0 threads)
+              0 stableptr alloc
+              0 stableptr free
+              0 weakptr alloc
+              0 weakptr free
+             88 case arity entries (3486 bytes)
+           0.62s total expired time
+           0.01s gc expired time = 2.2% (0.01s mark + 0.00s scan)
+           0.00s jit compiler expired time = 0.0%
+ GC reductions A=1215, K=40, I=119, int=3636, flip=197, BI=36, BxI=35, C'BxI=5, CC=132, C'I=0, C'BBCP=0, S'I=0, B'I=0, ZI=0, ZK=0, CI=0, KI=0, BK=1, BB=12, C_C=0
+ special reductions B'=0 K4=0 K3=0 K2=0 C'B=0, Z=0, R=0

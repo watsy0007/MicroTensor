@@ -1,0 +1,438 @@
+mkdir -p build
+mhs -isrc -itests TestM1 -obuild/test-m1
+./build/test-m1
+OK scalar
+OK broadcast
+OK transpose
+OK noncontiguous reshape
+OK expand
+OK sum last
+OK sum first
+OK max negative
+OK matmul
+OK matmul view
+OK stable softmax
+OK rmsnorm
+OK silu
+OK shared node
+OK reject broadcast
+OK reject axis
+OK reject reshape
+OK reject permutation
+OK reject zero dimension
+OK reject input length
+OK reject matmul
+OK reject overflow
+M1 tests passed
+mkdir -p build
+gcc -std=c99 -O3 -ffp-contract=off -Wall -Wextra -Werror \
+	native/kernels.c \
+	native/test.c \
+	-lm -o build/test-native11
+./build/test-native11
+native kernels: OK
+mkdir -p build
+gcc -std=c99 -O3 -ffp-contract=off -c native/kernels.c -o build/kernels.o
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -itests TestFastM1 -obuild/test-m11.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/kernels.h" -c "build/test-m11.c" -o "build/test-m11.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/test-m11.o build/kernels.o  -lm -pthread  -o "build/test-m11"
+./build/test-m11
+OK scalar
+OK broadcast
+OK transpose
+OK noncontiguous reshape
+OK expand
+OK sum last
+OK sum first
+OK max negative
+OK matmul
+OK matmul view
+OK stable softmax
+OK rmsnorm
+OK silu
+OK shared node
+OK reject broadcast
+OK reject axis
+OK reject reshape
+OK reject permutation
+OK reject zero dimension
+OK reject input length
+OK reject matmul
+OK reject overflow
+OK fused broadcast chain
+OK dead node
+M1.1 tests passed
+mkdir -p build
+gcc -std=c99 -O3 -ffp-contract=off -Wall -Wextra -Werror \
+	native/session.c \
+	native/test-session.c \
+	-lm -o build/test-native12
+./build/test-native12
+session native tests passed
+mkdir -p build
+gcc -std=c99 -O3 -ffp-contract=off -c native/session.c -o build/session.o
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -itests TestSessionM1 -obuild/test-m12.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/session.h" -include "/workspace/native/kernels.h" -c "build/test-m12.c" -o "build/test-m12.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/test-m12.o build/session.o build/kernels.o  -lm -pthread  -o "build/test-m12"
+./build/test-m12
+OK scalar
+OK broadcast
+OK transpose
+OK noncontiguous reshape
+OK expand
+OK sum last
+OK sum first
+OK max negative
+OK matmul
+OK matmul view
+OK stable softmax
+OK rmsnorm
+OK silu
+OK shared node
+OK reject broadcast
+OK reject axis
+OK reject reshape
+OK reject permutation
+OK reject zero dimension
+OK reject input length
+OK reject matmul
+OK reject overflow
+OK fused broadcast chain
+OK dead node
+OK alias lifetime
+M1.2 tests passed
+mkdir -p build
+gcc -std=c99 -O3 -ffp-contract=off -Wall -Wextra -Werror \
+	native/storage.c \
+	native/session.c \
+	native/test-storage.c \
+	-lm -o build/test-native13
+./build/test-native13
+mkdir -p build
+gcc -std=c99 -O3 -ffp-contract=off -c native/storage.c -o build/storage.o
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -itests TestStorageM1 -obuild/test-m13.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/storage.h" -include "/workspace/native/session.h" -include "/workspace/native/kernels.h" -c "build/test-m13.c" -o "build/test-m13.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/test-m13.o build/storage.o build/session.o build/kernels.o  -lm -pthread  -o "build/test-m13"
+./build/test-m13
+M1.3 storage passed
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -itests TestHardeningM1 -obuild/test-m14.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/storage.h" -include "/workspace/native/session.h" -include "/workspace/native/kernels.h" -c "build/test-m14.c" -o "build/test-m14.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/test-m14.o build/storage.o build/session.o build/kernels.o  -lm -pthread  -o "build/test-m14"
+./build/test-m14
+MemoryStats {constantBytes = 24, mutableBytes = 0, temporaryBytes = 20, outputBytes = 16}
+M1.4 hardening passed
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -itests TestNNM2 -obuild/test-m21.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/storage.h" -include "/workspace/native/session.h" -include "/workspace/native/kernels.h" -c "build/test-m21.c" -o "build/test-m21.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/test-m21.o build/storage.o build/session.o build/kernels.o  -lm -pthread  -o "build/test-m21"
+./build/test-m21
+OK linear vector
+OK linear rank3
+OK embedding repeated
+OK softmax rows
+OK rmsnorm rows
+OK rmsnorm zero
+OK silu
+OK swiglu
+OK reject linear mismatch
+OK reject linear scalar
+OK reject embedding negative
+OK reject embedding upper bound
+OK reject embedding empty
+OK reject swiglu mismatch
+M2.1 tests passed
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -itests TestAttentionM2 -obuild/test-m22.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/storage.h" -include "/workspace/native/session.h" -include "/workspace/native/kernels.h" -c "build/test-m22.c" -o "build/test-m22.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/test-m22.o build/storage.o build/session.o build/kernels.o  -lm -pthread  -o "build/test-m22"
+./build/test-m22
+OK rope adjacent pairs
+OK rope positions and heads
+OK causal MHA
+OK GQA head mapping
+OK MQA scaled scores offset
+OK self attention projections
+OK reject rope odd dim
+OK reject rope negative position
+OK reject rope invalid base
+OK reject attention invalid groups
+OK reject attention invalid offset
+OK reject attention mismatched values
+M2.2 tests passed
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -itests TestLlamaM2 -obuild/test-m23.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/storage.h" -include "/workspace/native/session.h" -include "/workspace/native/kernels.h" -c "build/test-m23.c" -o "build/test-m23.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/test-m23.o build/storage.o build/session.o build/kernels.o  -lm -pthread  -o "build/test-m23"
+./build/test-m23
+OK full forward two layers
+OK causal prefix
+OK normalized hidden states
+OK zero branches residual
+OK reject invalid layer count
+OK reject invalid heads
+OK reject zero heads
+OK reject invalid epsilon
+OK reject context overflow
+OK reject empty tokens
+OK reject invalid token
+OK reject invalid output weights
+OK reject invalid norm shape
+OK reject invalid layer weights
+M2.3 tests passed
+mkdir -p build
+gcc -std=c99 -O3 -Wall -Wextra -Werror -c native/checkpoint.c -o build/checkpoint.o
+mkdir -p build
+gcc -O3 -c native/byte_output.c -o build/byte_output.o
+python3 tools/fixture-m24.py
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -itests TestCheckpointM2 -obuild/test-m24.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/storage.h" -include "/workspace/native/session.h" -include "/workspace/native/kernels.h" -include "/workspace/native/checkpoint.h" -include "/workspace/native/byte_output.h" -c "build/test-m24.c" -o "build/test-m24.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/test-m24.o build/storage.o build/session.o build/kernels.o build/checkpoint.o build/byte_output.o  -lm -pthread  -o "build/test-m24"
+./build/test-m24
+M2.4 tests passed
+python3 tools/fixture-m25.py
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -itests TestKVM2 -obuild/test-m25.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/storage.h" -include "/workspace/native/session.h" -include "/workspace/native/kernels.h" -include "/workspace/native/checkpoint.h" -include "/workspace/native/byte_output.h" -c "build/test-m25.c" -o "build/test-m25.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/test-m25.o build/storage.o build/session.o build/kernels.o build/checkpoint.o build/byte_output.o  -lm -pthread  -o "build/test-m25"
+./build/test-m25
+OK cache prefix/reset/bounds build/m25-1.bin
+OK cache prefix/reset/bounds build/m25-2.bin
+OK cache prefix/reset/bounds build/m25-4.bin
+M2.5 tests passed
+mkdir -p build
+python3 tools/fixture-m26.py
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -itests TestGenerationM2 -obuild/test-m26.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread  -c "build/test-m26.c" -o "build/test-m26.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/test-m26.o   -lm -pthread  -o "build/test-m26"
+./build/test-m26
+OK empty prompt
+OK BPE merge
+OK leading space
+OK byte fallback
+OK UTF8 fallback
+OK EOS
+OK greedy
+OK top k
+OK top p
+OK seed
+OK random reproducibility
+OK uniform distribution
+OK top k support
+OK UTF8 byte roundtrip
+M2.6 tests passed
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -iapp TestUTF8 -obuild/test-utf8.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/byte_output.h" -c "build/test-utf8.c" -o "build/test-utf8.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/test-utf8.o build/byte_output.o  -lm -pthread  -o "build/test-utf8"
+./build/test-utf8 > build/utf8.bin
+python3 -c 'from pathlib import Path; assert Path("build/utf8.bin").read_bytes() == bytes.fromhex("e4 bd a0 f0 9f 98 80"); print("UTF-8 OK")'
+UTF-8 OK
+mkdir -p build
+gcc -std=c99 -O3 -Wall -Wextra -Werror -c native/profile.c -o build/profile.o
+mkdir -p build
+gcc -std=c99 -O3 -Wall -Wextra -Werror -c native/detail_profile.c -o build/detail_profile.o
+python3 tools/prepare-profile.py
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -ibuild/profile-src -iapp BenchmarkDetail -obuild/benchmark-detail.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/storage.h" -include "/workspace/native/session.h" -include "/workspace/native/kernels.h" -include "/workspace/native/checkpoint.h" -include "/workspace/native/byte_output.h" -include "/workspace/native/profile.h" -include "/workspace/native/detail_profile.h" -c "build/benchmark-detail.c" -o "build/benchmark-detail.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/benchmark-detail.o build/storage.o build/session.o build/kernels.o build/checkpoint.o build/byte_output.o build/profile.o build/detail_profile.o  -lm -pthread  -o "build/benchmark-detail"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -ibuild/profile-src -itests TestKVM2 -obuild/test-profile-kv.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/storage.h" -include "/workspace/native/session.h" -include "/workspace/native/kernels.h" -include "/workspace/native/checkpoint.h" -include "/workspace/native/byte_output.h" -include "/workspace/native/profile.h" -include "/workspace/native/detail_profile.h" -c "build/test-profile-kv.c" -o "build/test-profile-kv.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/test-profile-kv.o build/storage.o build/session.o build/kernels.o build/checkpoint.o build/byte_output.o build/profile.o build/detail_profile.o  -lm -pthread  -o "build/test-profile-kv"
+./build/test-profile-kv
+OK cache prefix/reset/bounds build/m25-1.bin
+OK cache prefix/reset/bounds build/m25-2.bin
+OK cache prefix/reset/bounds build/m25-4.bin
+M2.5 tests passed
+python3 tools/fixture-m25.py
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -itests TestLifecycleM3 -obuild/test-lifecycle-m3.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/storage.h" -include "/workspace/native/session.h" -include "/workspace/native/kernels.h" -include "/workspace/native/checkpoint.h" -include "/workspace/native/byte_output.h" -c "build/test-lifecycle-m3.c" -o "build/test-lifecycle-m3.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/test-lifecycle-m3.o build/storage.o build/session.o build/kernels.o build/checkpoint.o build/byte_output.o  -lm -pthread  -o "build/test-lifecycle-m3"
+timeout 60 ./build/test-lifecycle-m3
+OK lifecycle build/m25-1.bin
+OK lifecycle build/m25-2.bin
+OK lifecycle build/m25-4.bin
+M3 lifecycle tests passed
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -itests TestPlanM31 -obuild/test-plan-m31.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/storage.h" -include "/workspace/native/session.h" -include "/workspace/native/kernels.h" -include "/workspace/native/checkpoint.h" -include "/workspace/native/byte_output.h" -c "build/test-plan-m31.c" -o "build/test-plan-m31.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/test-plan-m31.o build/storage.o build/session.o build/kernels.o build/checkpoint.o build/byte_output.o  -lm -pthread  -o "build/test-plan-m31"
+timeout 60 ./build/test-plan-m31
+OK M3.1 build/m25-1.bin
+OK M3.1 build/m25-2.bin
+OK M3.1 build/m25-4.bin
+M3.1 plan tests passed
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -itests TestSessionM32 -obuild/test-session-m32.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/storage.h" -include "/workspace/native/session.h" -include "/workspace/native/kernels.h" -include "/workspace/native/checkpoint.h" -include "/workspace/native/byte_output.h" -c "build/test-session-m32.c" -o "build/test-session-m32.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/test-session-m32.o build/storage.o build/session.o build/kernels.o build/checkpoint.o build/byte_output.o  -lm -pthread  -o "build/test-session-m32"
+timeout 60 ./build/test-session-m32
+OK M3.2 build/m25-1.bin
+OK M3.2 build/m25-2.bin
+OK M3.2 build/m25-4.bin
+M3.2 session tests passed
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -itests TestDynamicM33 -obuild/test-dynamic-m33.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/storage.h" -include "/workspace/native/session.h" -include "/workspace/native/kernels.h" -include "/workspace/native/checkpoint.h" -include "/workspace/native/byte_output.h" -c "build/test-dynamic-m33.c" -o "build/test-dynamic-m33.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/test-dynamic-m33.o build/storage.o build/session.o build/kernels.o build/checkpoint.o build/byte_output.o  -lm -pthread  -o "build/test-dynamic-m33"
+timeout 60 ./build/test-dynamic-m33
+OK M3.3 build/m25-1.bin
+OK M3.3 build/m25-2.bin
+OK M3.3 build/m25-4.bin
+M3.3 dynamic tests passed
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -itests TestMultiM34 -obuild/test-multi-m34.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/storage.h" -include "/workspace/native/session.h" -include "/workspace/native/kernels.h" -include "/workspace/native/checkpoint.h" -include "/workspace/native/byte_output.h" -c "build/test-multi-m34.c" -o "build/test-multi-m34.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/test-multi-m34.o build/storage.o build/session.o build/kernels.o build/checkpoint.o build/byte_output.o  -lm -pthread  -o "build/test-multi-m34"
+timeout 60 ./build/test-multi-m34
+OK M3.4 build/m25-1.bin
+OK M3.4 build/m25-2.bin
+OK M3.4 build/m25-4.bin
+M3.4 dynamic tests passed
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -itests TestSamplingM35 -obuild/test-sampling-m35.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/storage.h" -include "/workspace/native/session.h" -include "/workspace/native/kernels.h" -include "/workspace/native/checkpoint.h" -include "/workspace/native/byte_output.h" -c "build/test-sampling-m35.c" -o "build/test-sampling-m35.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/test-sampling-m35.o build/storage.o build/session.o build/kernels.o build/checkpoint.o build/byte_output.o  -lm -pthread  -o "build/test-sampling-m35"
+timeout 60 ./build/test-sampling-m35
+OK M3.5 build/m25-1.bin
+OK M3.5 build/m25-2.bin
+OK M3.5 build/m25-4.bin
+M3.5 sampling tests passed
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -itests TestPrefillM361 -obuild/test-prefill-m361.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/storage.h" -include "/workspace/native/session.h" -include "/workspace/native/kernels.h" -include "/workspace/native/checkpoint.h" -include "/workspace/native/byte_output.h" -c "build/test-prefill-m361.c" -o "build/test-prefill-m361.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/test-prefill-m361.o build/storage.o build/session.o build/kernels.o build/checkpoint.o build/byte_output.o  -lm -pthread  -o "build/test-prefill-m361"
+timeout 60 ./build/test-prefill-m361
+OK M3.6.1 build/m25-1.bin
+OK M3.6.1 build/m25-2.bin
+OK M3.6.1 build/m25-4.bin
+M3.6.1 prefill tests passed
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -itests TestBatchM362 -obuild/test-batch-m362.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/storage.h" -include "/workspace/native/session.h" -include "/workspace/native/kernels.h" -include "/workspace/native/checkpoint.h" -include "/workspace/native/byte_output.h" -c "build/test-batch-m362.c" -o "build/test-batch-m362.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/test-batch-m362.o build/storage.o build/session.o build/kernels.o build/checkpoint.o build/byte_output.o  -lm -pthread  -o "build/test-batch-m362"
+timeout 60 ./build/test-batch-m362
+OK M3.6.2 build/m25-1.bin
+OK M3.6.2 build/m25-2.bin
+OK M3.6.2 build/m25-4.bin
+M3.6.2 batch graph tests passed
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -itests TestRopeM363 -obuild/test-rope-m363.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/storage.h" -include "/workspace/native/session.h" -include "/workspace/native/kernels.h" -include "/workspace/native/checkpoint.h" -include "/workspace/native/byte_output.h" -c "build/test-rope-m363.c" -o "build/test-rope-m363.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/test-rope-m363.o build/storage.o build/session.o build/kernels.o build/checkpoint.o build/byte_output.o  -lm -pthread  -o "build/test-rope-m363"
+timeout 60 ./build/test-rope-m363
+OK M3.6.3 build/m25-1.bin
+OK M3.6.3 build/m25-2.bin
+OK M3.6.3 build/m25-4.bin
+M3.6.3 rope tests passed
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -itests TestKVM364 -obuild/test-kv-m364.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/storage.h" -include "/workspace/native/session.h" -include "/workspace/native/kernels.h" -include "/workspace/native/checkpoint.h" -include "/workspace/native/byte_output.h" -c "build/test-kv-m364.c" -o "build/test-kv-m364.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/test-kv-m364.o build/storage.o build/session.o build/kernels.o build/checkpoint.o build/byte_output.o  -lm -pthread  -o "build/test-kv-m364"
+timeout 60 ./build/test-kv-m364
+M3.6.4 KV tests passed
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -itests TestAttentionM365 -obuild/test-attention-m365.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/storage.h" -include "/workspace/native/session.h" -include "/workspace/native/kernels.h" -include "/workspace/native/checkpoint.h" -include "/workspace/native/byte_output.h" -c "build/test-attention-m365.c" -o "build/test-attention-m365.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/test-attention-m365.o build/storage.o build/session.o build/kernels.o build/checkpoint.o build/byte_output.o  -lm -pthread  -o "build/test-attention-m365"
+timeout 60 ./build/test-attention-m365
+M3.6.5 attention tests passed
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -itests TestChunkM366 -obuild/test-chunk-m366.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/storage.h" -include "/workspace/native/session.h" -include "/workspace/native/kernels.h" -include "/workspace/native/checkpoint.h" -include "/workspace/native/byte_output.h" -c "build/test-chunk-m366.c" -o "build/test-chunk-m366.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/test-chunk-m366.o build/storage.o build/session.o build/kernels.o build/checkpoint.o build/byte_output.o  -lm -pthread  -o "build/test-chunk-m366"
+timeout 60 ./build/test-chunk-m366
+OK M3.6.6 build/m25-1.bin
+OK M3.6.6 build/m25-2.bin
+OK M3.6.6 build/m25-4.bin
+M3.6.6 chunk tests passed
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -iapp Generate -obuild/generate.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/storage.h" -include "/workspace/native/session.h" -include "/workspace/native/kernels.h" -include "/workspace/native/checkpoint.h" -include "/workspace/native/byte_output.h" -c "build/generate.c" -o "build/generate.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/generate.o build/storage.o build/session.o build/kernels.o build/checkpoint.o build/byte_output.o  -lm -pthread  -o "build/generate"

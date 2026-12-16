@@ -1,0 +1,33 @@
+mkdir -p build
+gcc -std=c99 -O3 -ffp-contract=off  -c native/storage.c -o build/storage.o
+mkdir -p build
+gcc -std=c99 -O3 -ffp-contract=off  -c native/session.c -o build/session.o
+mkdir -p build
+gcc -std=c99 -O3 -ffp-contract=off  -c native/kernels.c -o build/kernels.o
+mkdir -p build
+gcc -std=c99 -O3 -Wall -Wextra -Werror -c native/checkpoint.c -o build/checkpoint.o
+mkdir -p build
+gcc -O3 -c native/byte_output.c -o build/byte_output.o
+mkdir -p build
+gcc -std=c99 -O3 -Wall -Wextra -Werror -c native/profile.c -o build/profile.o
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -iapp BenchmarkM365 -obuild/benchmark-m365.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/storage.h" -include "/workspace/native/session.h" -include "/workspace/native/kernels.h" -include "/workspace/native/checkpoint.h" -include "/workspace/native/byte_output.h" -include "/workspace/native/profile.h" -c "build/benchmark-m365.c" -o "build/benchmark-m365.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/benchmark-m365.o build/storage.o build/session.o build/kernels.o build/checkpoint.o build/byte_output.o build/profile.o  -lm -pthread  -o "build/benchmark-m365"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -iapp BenchmarkM366 -obuild/benchmark-m366.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/storage.h" -include "/workspace/native/session.h" -include "/workspace/native/kernels.h" -include "/workspace/native/checkpoint.h" -include "/workspace/native/byte_output.h" -include "/workspace/native/profile.h" -c "build/benchmark-m366.c" -o "build/benchmark-m366.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/benchmark-m366.o build/storage.o build/session.o build/kernels.o build/checkpoint.o build/byte_output.o build/profile.o  -lm -pthread  -o "build/benchmark-m366"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -iapp BenchmarkM367 -obuild/benchmark-m367.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/storage.h" -include "/workspace/native/session.h" -include "/workspace/native/kernels.h" -include "/workspace/native/checkpoint.h" -include "/workspace/native/byte_output.h" -include "/workspace/native/profile.h" -c "build/benchmark-m367.c" -o "build/benchmark-m367.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/benchmark-m367.o build/storage.o build/session.o build/kernels.o build/checkpoint.o build/byte_output.o build/profile.o  -lm -pthread  -o "build/benchmark-m367"
