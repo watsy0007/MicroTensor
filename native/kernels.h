@@ -10,3 +10,4 @@ int64_t mt_prefix_values(float *,const float *,const float *,const float *,int64
 
 int64_t mt_argmax(const float *,int64_t);
 int64_t mt_sample(const float *,int64_t,float,int64_t,float,int64_t,int64_t *);
+int64_t mt_batch_attention(float *,const float *,const float *,const float *,float *,int64_t,int64_t,int64_t,int64_t,int64_t,int64_t);

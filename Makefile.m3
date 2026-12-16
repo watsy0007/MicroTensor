@@ -132,3 +132,11 @@ test-kv-m364: $(M24_OBJECTS)
 	timeout $(M3_TEST_TIMEOUT) ./build/test-kv-m364
 benchmark-m364: $(M2_PROFILE_OBJECTS)
 	$(call mhs-build,BenchmarkM364,build/benchmark-m364,-iapp,$(M2_PROFILE_HEADERS),$(M2_PROFILE_OBJECTS))
+
+.PHONY: test-attention-m365 benchmark-m365
+test-m3: test-attention-m365
+test-attention-m365: $(M24_OBJECTS)
+	$(call mhs-build,TestAttentionM365,build/test-attention-m365,-itests,$(M24_HEADERS),$(M24_OBJECTS))
+	timeout $(M3_TEST_TIMEOUT) ./build/test-attention-m365
+benchmark-m365: $(M2_PROFILE_OBJECTS)
+	$(call mhs-build,BenchmarkM365,build/benchmark-m365,-iapp,$(M2_PROFILE_HEADERS),$(M2_PROFILE_OBJECTS))

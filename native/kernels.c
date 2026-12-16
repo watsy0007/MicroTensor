@@ -111,3 +111,27 @@ int64_t mt_sample(const float *x,int64_t n,float temp,int64_t k,float p,int64_t 
     for(int64_t i=0;i<count-1;i++) { if(u<a[i].w) { result=a[i].id; break; } u-=a[i].w; }
     free(a); *next=state; return result;
 }
+
+/* Contiguous causal batch attention. Scratch: cap floats, caller owned. */
+int64_t mt_batch_attention(float *out,const float *q,const float *k,const float *v,float *s,int64_t cap,int64_t batch,int64_t h,int64_t j,int64_t d,int64_t start) {
+    if (!out || !q || !k || !v || !s || cap<=0 || batch<=0 || batch>cap || h<=0 || j<=0 || h%j || d<=0 || start<0 || start>cap-batch) return 0;
+    if (h>INT64_MAX/d || j>INT64_MAX/d || batch>INT64_MAX/(h*d) || cap>INT64_MAX/(j*d)) return 0;
+    float scale=1.0f/sqrtf((float)d);
+    for (int64_t r=0;r<batch;r++) for (int64_t a=0;a<h;a++) {
+        int64_t n=start+r+1, g=a/(h/j);
+        const float *qr=q+(r*h+a)*d;
+        float mx=-INFINITY, sum=0;
+        for (int64_t t=0;t<n;t++) {
+            const float *kr=k+(t*j+g)*d;
+            float z=0; for (int64_t x=0;x<d;x++) z+=qr[x]*kr[x];
+            s[t]=z*scale; if(s[t]>mx) mx=s[t];
+        }
+        for (int64_t t=0;t<n;t++) { s[t]=expf(s[t]-mx); sum+=s[t]; }
+        for (int64_t t=0;t<n;t++) s[t]/=sum;
+        for (int64_t x=0;x<d;x++) {
+            float z=0; for (int64_t t=0;t<n;t++) z+=s[t]*v[(t*j+g)*d+x];
+            out[(r*h+a)*d+x]=z;
+        }
+    }
+    return 1;
+}
