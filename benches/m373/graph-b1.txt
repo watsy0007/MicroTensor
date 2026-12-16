@@ -1,0 +1,46 @@
+batch=1
+init_s=9.176078e-3
+arena_elements=3746
+kernel_count=17
+trial=0
+elapsed_s=2.9343906e-2
+rows_s=8724.12827385693
+trial=1
+elapsed_s=2.8419778e-2
+rows_s=9007.811391067165
+trial=2
+elapsed_s=2.8025443e-2
+rows_s=9134.556766863596
+trial=3
+elapsed_s=2.7790692e-2
+rows_s=9211.71736205777
+peak_rss_bytes=146644992
+         150235 combinator file size
+          27245 cells at start
+        5000000 cells heap size (80000000 bytes)
+        5740952 cells allocated (488.6 Mbyte/s)
+              4 GCs
+          28586 max cells used
+        5975401 reductions (31.8 Mred/s)
+             59 yields (0 resched)
+              0 functions compiled (0 bytes of code)
+              1 array alloc
+              0 array free
+           3738 foreign alloc
+           3738 foreign free
+            376 bytestring alloc (max 375)
+          12314 bytestring alloc bytes (max 12314)
+            376 bytestring free
+              1 thread create
+              1 thread reap
+              0 foreign calls on other OS threads (max 0 threads)
+              0 stableptr alloc
+              0 stableptr free
+              0 weakptr alloc
+              0 weakptr free
+             86 case arity entries (3483 bytes)
+           0.19s total expired time
+           0.00s gc expired time = 1.6% (0.00s mark + 0.00s scan)
+           0.00s jit compiler expired time = 0.0%
+ GC reductions A=1137, K=38, I=52, int=101, flip=54, BI=36, BxI=27, C'BxI=4, CC=27, C'I=0, C'BBCP=0, S'I=0, B'I=0, ZI=0, ZK=0, CI=0, KI=0, BK=1, BB=6, C_C=0
+ special reductions B'=0 K4=0 K3=0 K2=0 C'B=0, Z=0, R=0

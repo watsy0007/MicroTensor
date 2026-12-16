@@ -36,9 +36,44 @@ void mt_fuse_slots(float *out,const float *const *slots,int64_t n,int64_t rank,c
 #define MT_GEMM_MIN_K 64
 #endif
 #ifndef MT_DISABLE_GEMM4
+/* 4x2 register tile: reuse four activation vectors across two outputs.
+ * Keep independent accumulators and the original K reduction order. */
+#if defined(__aarch64__) && defined(__ARM_NEON) && !defined(MT_DISABLE_GEMM42)
+static void mt_gemm42(float *out,const float *a,const float *b,int64_t k,int64_t n,int64_t ar,int64_t bc) {
+    const float *a0=a,*a1=a+ar,*a2=a+2*ar,*a3=a+3*ar;
+    const float *w0=b,*w1=b+bc;
+    float32x4_t z=vdupq_n_f32(0);
+    float32x4_t x0=z,x1=z,x2=z,x3=z,y0=z,y1=z,y2=z,y3=z;
+    int64_t t=0;
+    for(;k-t>=4;t+=4) {
+        float32x4_t u=vld1q_f32(w0+t),v=vld1q_f32(w1+t);
+        float32x4_t r0=vld1q_f32(a0+t),r1=vld1q_f32(a1+t);
+        float32x4_t r2=vld1q_f32(a2+t),r3=vld1q_f32(a3+t);
+        x0=vaddq_f32(x0,vmulq_f32(r0,u)); y0=vaddq_f32(y0,vmulq_f32(r0,v));
+        x1=vaddq_f32(x1,vmulq_f32(r1,u)); y1=vaddq_f32(y1,vmulq_f32(r1,v));
+        x2=vaddq_f32(x2,vmulq_f32(r2,u)); y2=vaddq_f32(y2,vmulq_f32(r2,v));
+        x3=vaddq_f32(x3,vmulq_f32(r3,u)); y3=vaddq_f32(y3,vmulq_f32(r3,v));
+    }
+    float s0=vaddvq_f32(x0),s1=vaddvq_f32(x1),s2=vaddvq_f32(x2),s3=vaddvq_f32(x3);
+    float q0=vaddvq_f32(y0),q1=vaddvq_f32(y1),q2=vaddvq_f32(y2),q3=vaddvq_f32(y3);
+    for(;t<k;t++) {
+        float u=w0[t],v=w1[t];
+        s0+=a0[t]*u; q0+=a0[t]*v;
+        s1+=a1[t]*u; q1+=a1[t]*v;
+        s2+=a2[t]*u; q2+=a2[t]*v;
+        s3+=a3[t]*u; q3+=a3[t]*v;
+    }
+    out[0]=s0; out[1]=q0; out[n]=s1; out[n+1]=q1;
+    out[2*n]=s2; out[2*n+1]=q2; out[3*n]=s3; out[3*n+1]=q3;
+}
+#endif
 static void mt_gemm4(float *out,const float *a,const float *b,int64_t k,int64_t n,int64_t ar,int64_t bc) {
     const float *a0=a,*a1=a+ar,*a2=a+2*ar,*a3=a+3*ar;
-    for(int64_t j=0;j<n;j++) {
+    int64_t j=0;
+#if defined(__aarch64__) && defined(__ARM_NEON) && !defined(MT_DISABLE_GEMM42)
+    for(;n-j>=2;j+=2) mt_gemm42(out+j,a,b+j*bc,k,n,ar,bc);
+#endif
+    for(;j<n;j++) {
         const float *w=b+j*bc;
         float s0=0,s1=0,s2=0,s3=0;
         int64_t t=0;
