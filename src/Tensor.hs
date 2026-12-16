@@ -1,5 +1,5 @@
-module Tensor (Shape, NodeId, StorageId, Unary(..), Binary(..), Op(..), Node(..), Tensor, Graph,
-    prefixScores, prefixSoftmax, prefixValues, shape, nodeId, runGraph, runStorageGraph, validateGraph, numel, validShape, input, external, slice,
+module Tensor (Shape, NodeId, StorageId, Unary(..), Binary(..), Op(..), Node(..), Tensor, cseGraph, Graph,
+    prefixScores, prefixSoftmax, prefixValues, shape, nodeId, runGraph, runStorageGraph, runStorageGraphMany, validateGraph, numel, validShape, input, external, slice,
     fill, scalar, broadcastShape, unary, binary, add, sub, mul, divide, expT, logT, sqrtT, neg,
     reshape, permute, transpose, expand, sumAlong, maxAlong, meanAlong, matmul, failGraph, check) where
 
@@ -16,7 +16,7 @@ data Op = External StorageId | Slice Int Int NodeId | Input [Float] | Fill Float
         | Permute [Int] NodeId | Expand NodeId
         | PrefixScores NodeId NodeId NodeId | PrefixSoftmax NodeId NodeId | PrefixValues NodeId NodeId NodeId
         | Sum Int NodeId | Maximum Int NodeId | MatMul NodeId NodeId
-        deriving (Show)
+        deriving (Eq, Show)
 data Node = Node NodeId Shape Op deriving (Show)
 data Tensor = Tensor NodeId Shape deriving (Eq, Show)
 shape :: Tensor -> Shape
@@ -54,11 +54,16 @@ runGraph g = do
         unsupported _ = False
 
 runStorageGraph :: Graph Tensor -> Either String (Tensor,[Node])
-runStorageGraph (Graph f) = case f 0 [] of
+runStorageGraph g = do
+    (ts,ns) <- runStorageGraphMany (fmap (:[]) g)
+    case ts of [t] -> Right (t,ns); _ -> Left "invalid output"
+
+runStorageGraphMany :: Graph [Tensor] -> Either String ([Tensor],[Node])
+runStorageGraphMany (Graph f) = case f 0 [] of
     Left e -> Left e
-    Right (t,_,ns) -> do
-        validateGraph t (reverse ns)
-        Right (t,reverse ns)
+    Right (ts,_,ns) -> do
+        if null ts then Left "empty outputs" else mapM_ (\t -> validateGraph t (reverse ns)) ts
+        Right (ts,reverse ns)
 
 -- Bound FP32 byte size before conversion to machine Int.
 numel :: Shape -> Int
@@ -242,3 +247,31 @@ validateGraph out ns = do
         x <- get env a
         ensure (axis >= 0 && axis < length x) "invalid reduction axis"
         return (take axis x ++ [1] ++ drop (axis+1) x)
+
+-- CSE only for immutable pure operations; Input and Fill retain identity.
+-- Canonical references are rewritten before comparing structural keys.
+cseGraph :: [Tensor] -> [Node] -> ([Tensor],[Node])
+cseGraph os ns = (map (\t -> find (nodeId t) mapping) os, reverse nodes) where
+    find i env = case lookup i env of Just t -> t; Nothing -> error "invalid CSE reference"
+    (mapping,nodes,_) = foldl' step ([],[],0) ns
+    step (env,acc,next) (Node i sh op) =
+        let r a = nodeId (find a env)
+            op' = case op of
+                Slice ax st a -> Slice ax st (r a)
+                Unary u a -> Unary u (r a)
+                Binary b a c -> Binary b (r a) (r c)
+                Reshape a -> Reshape (r a)
+                Permute ax a -> Permute ax (r a)
+                Expand a -> Expand (r a)
+                Sum ax a -> Sum ax (r a)
+                Maximum ax a -> Maximum ax (r a)
+                MatMul a b -> MatMul (r a) (r b)
+                PrefixScores a b n -> PrefixScores (r a) (r b) (r n)
+                PrefixSoftmax a n -> PrefixSoftmax (r a) (r n)
+                PrefixValues a b n -> PrefixValues (r a) (r b) (r n)
+                _ -> op
+            matches = case op' of Input _ -> []; Fill _ -> []; _ -> [j | Node j s o <- acc, s==sh, o==op']
+            tensor j = Tensor j sh
+        in case matches of
+            j:_ -> ((i,tensor j):env,acc,next)
+            [] -> ((i,tensor next):env,Node next sh op':acc,next+1)

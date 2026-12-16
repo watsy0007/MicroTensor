@@ -1,4 +1,4 @@
-module KVCache (Decoder, withDecoder, withDynamicDecoder, withDecoderCache, decode, reset, position, cacheBytes, PlanStats(..), planStats, SessionStats(..), sessionStats) where
+module KVCache (Decoder, withDecoder, withDynamicDecoder, withMultiDecoder, withDecoderCache, decode, reset, position, cacheBytes, PlanStats(..), planStats, SessionStats(..), sessionStats) where
 import Tensor
 import Llama
 import NN
@@ -12,7 +12,7 @@ import Foreign.Marshal.Array (copyArray, advancePtr)
 
 data PlanStats = PlanStats { planCompileCount :: !Int, planExecuteCount :: !Int, attentionCacheHits :: !Int, attentionCacheMisses :: !Int, cachedPositions :: !Int } deriving (Show, Eq)
 data SessionStats = SessionStats { persistentSessions :: !Int, transientSessions :: !Int, persistentExecutions :: !Int } deriving (Show, Eq)
-data LayerPlan = LayerPlan S.PersistentSession S.PersistentSession
+data LayerPlan = LayerPlan S.PersistentSession S.PersistentSession | MultiLayer S.PersistentSession S.Buffer
 data Decoder = Decoder Config [(StorageId,S.Buffer)] [(S.Buffer,S.Buffer)] S.Buffer S.Buffer [LayerPlan] S.PersistentSession S.Buffer S.Buffer S.Buffer S.Buffer (Maybe (S.Buffer,[S.PersistentSession])) (Int -> Int -> Graph Tensor) Int (IORef SessionStats) (IORef [(Int,[S.Plan])]) (IORef PlanStats) (MVar (Maybe Int))
 
 cacheBytes :: Config -> Integer
@@ -26,27 +26,30 @@ compileTracked stats g = case S.compile g of
         return p
 
 withDecoder :: Config -> Graph ModelWeights -> [(StorageId,S.Buffer)] -> (Decoder -> IO a) -> IO a
-withDecoder = withDynamicDecoder
+withDecoder = withMultiDecoder
 
 withDynamicDecoder :: Config -> Graph ModelWeights -> [(StorageId,S.Buffer)] -> (Decoder -> IO a) -> IO a
-withDynamicDecoder = withDecoderMode True 0
+withDynamicDecoder = withDecoderMode False True 0
+
+withMultiDecoder :: Config -> Graph ModelWeights -> [(StorageId,S.Buffer)] -> (Decoder -> IO a) -> IO a
+withMultiDecoder = withDecoderMode True True 0
 
 -- Capacity is in prefix shapes, not tokens or bytes. Zero disables attention caching.
 withDecoderCache :: Int -> Config -> Graph ModelWeights -> [(StorageId,S.Buffer)] -> (Decoder -> IO a) -> IO a
-withDecoderCache = withDecoderMode False
+withDecoderCache = withDecoderMode False False
 
-withDecoderMode dynamic capacity c wg bs action = do
+withDecoderMode multi dynamic capacity c wg bs action = do
     case runStorageGraph (validateConfig c >> scalar 0) of
         Left e -> error e
         Right _ -> return ()
     unless (capacity >= 0) (error "negative plan cache capacity")
     let sh = [contextLength c,j,d]
-    unless (validShape sh && maximum (0:map fst bs) <= maxBound-6) (error "cache shape or slot overflow")
+    unless (validShape sh && maximum (0:map fst bs) <= maxBound-7) (error "cache shape or slot overflow")
     unless (not dynamic || contextLength c <= 16777216) (error "dynamic context exceeds exact scalar range")
     stats <- newIORef (PlanStats 0 0 0 0 0)
     cache <- newIORef []
-    ss <- newIORef (SessionStats ((if dynamic then 3 else 2)*layerCount c+1) 0 0)
-    plans <- mapM (\i -> do
+    ss <- newIORef (SessionStats ((if multi then 2 else if dynamic then 3 else 2)*layerCount c+1) 0 0)
+    plans <- if multi then return [] else mapM (\i -> do
         k <- compileTracked stats (project i True)
         v <- compileTracked stats (project i False)
         return (k,v)) [0..layerCount c-1]
@@ -59,9 +62,10 @@ withDecoderMode dynamic capacity c wg bs action = do
         S.withBuffer m $ \x -> S.withBuffer m $ \y ->
         S.withBuffer (j*d) $ \kt -> S.withBuffer (j*d) $ \vt ->
         let rotary = [(key+3,cosBuf),(key+4,sinBuf)] in
-        prepareLayers plans ((key,x):rotary++bs) ((key,x):bs) [] $ \sessions ->
+        S.withBuffer m $ \qt ->
+        prepareProjection stats qt plans ((key,x):rotary++bs) ((key,x):bs) $ \sessions ->
         S.withPersistentBindings final ((key,x):bs) $ \finalSession ->
-        prepareDynamic stats cs ((key,x):rotary++bs) $ \dyn ->
+        prepareDynamic stats cs ((key+6,qt):(key,x):rotary++bs) $ \dyn ->
         bracket (newMVar (Just 0)) (\v -> modifyMVar_ v (\_ -> writeIORef cache [] >> return Nothing)) $ \state ->
             action (Decoder c bs cs cosBuf sinBuf sessions finalSession x y kt vt dyn attentionGraph capacity ss cache stats state)
   where
@@ -82,7 +86,7 @@ withDecoderMode dynamic capacity c wg bs action = do
         w <- wg
         let l = layers w !! i
         a <- external [1,m] key
-        q <- rmsnorm (normEps c) (attNorm l) a >>= linear (wq l) >>= reshape [1,h,d] >>= rotate
+        q <- if multi then external [1,h,d] (key+6) else rmsnorm (normEps c) (attNorm l) a >>= linear (wq l) >>= reshape [1,h,d] >>= rotate
         k <- external [pos+1,j,d] (key+1)
         v <- external [pos+1,j,d] (key+2)
         att <- if dyn then external [] (key+5) >>= \n -> dynamicAttention n q k v else attention pos q k v
@@ -90,6 +94,24 @@ withDecoderMode dynamic capacity c wg bs action = do
         r <- add a z
         f <- rmsnorm (normEps c) (ffnNorm l) r >>= swiglu (w1 l) (w2 l) (w3 l)
         add r f
+    projectMany i = do
+        w <- wg
+        let l = layers w !! i
+        a <- external [1,m] key >>= rmsnorm (normEps c) (attNorm l)
+        q <- linear (wq l) a >>= reshape [1,h,d] >>= rotate
+        k <- linear (wk l) a >>= reshape [1,j,d] >>= rotate
+        v <- linear (wv l) a >>= reshape [1,j,d]
+        return [q,k,v]
+    prepareProjection stats qt plans kb vb k
+        | not multi = prepareLayers plans kb vb [] k
+        | otherwise = loop 0 []
+      where
+        loop i acc | i == layerCount c = k (reverse acc)
+        loop i acc = case S.compileMany (projectMany i) of
+            Left e -> error e
+            Right p -> S.forcePlan p `seq` do
+                modifyIORef stats (\s -> s {planCompileCount = planCompileCount s + 1})
+                S.withPersistentBindings p kb $ \session -> loop (i+1) (MultiLayer session qt:acc)
     prepareDynamic stats cs bindings k
         | not dynamic = k Nothing
         | otherwise = S.withBuffer 1 $ \extent ->
@@ -173,9 +195,12 @@ decode (Decoder c bs caches cosBuf sinBuf plans final x y kt vt dyn graph capaci
         modifyIORef stats (\s -> s {planExecuteCount = planExecuteCount s + 1})
         return result
     go _ [] [] [] _ = counted (S.runPersistent final)
-    go pos ((kc,vc):rest) (LayerPlan kp vp:ls) (ap:as) x = do
-        counted (S.runPersistentInto kp kt)
-        counted (S.runPersistentInto vp vt)
+    go pos ((kc,vc):rest) (lp:ls) (ap:as) x = do
+        case lp of
+            LayerPlan kp vp -> do
+                counted (S.runPersistentInto kp kt)
+                counted (S.runPersistentInto vp vt)
+            MultiLayer qp qt -> counted (S.runPersistentManyInto qp [qt,kt,vt])
         append pos kc kt
         append pos vc vt
         case ap of

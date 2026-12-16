@@ -1,5 +1,5 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
-module StorageCPU (withPersistentBindings, PersistentSession, runPersistentInto, runPersistent, forcePlan, Plan, Session, Buffer, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
+module StorageCPU (compileMany, runPersistentManyInto, runManyInto, outputShapes, withPersistentBindings, PersistentSession, runPersistentInto, runPersistent, forcePlan, Plan, Session, Buffer, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
 import Tensor
 import Data.Int (Int64)
 import Data.List (foldl')
@@ -28,10 +28,10 @@ checkedPrefix action = do
 data Expr = Load NodeId | U Unary Expr | B Binary Expr Expr
 data Task = Plain Node | Fused NodeId Shape Expr
 data View = View NodeId Int Shape [Int] deriving (Show)
-data Plan = Plan Int [(Task,Int)] [(NodeId,View)] Tensor [NodeId]
+data Plan = Plan Int [(Task,Int)] [(NodeId,View)] [Tensor] [NodeId]
 -- Force plan structure without serializing it or forcing input float payloads.
 forcePlan :: Plan -> ()
-forcePlan (Plan n ts env out mutable) = n `seq` foldl' (\z (t,o) -> forceTask t `seq` o `seq` z) () ts `seq` foldl' (\z (i,View r o s st) -> i `seq` r `seq` o `seq` ints s `seq` ints st `seq` z) () env `seq` nodeId out `seq` ints (shape out) `seq` ints mutable
+forcePlan (Plan n ts env out mutable) = n `seq` foldl' (\z (t,o) -> forceTask t `seq` o `seq` z) () ts `seq` foldl' (\z (i,View r o s st) -> i `seq` r `seq` o `seq` ints s `seq` ints st `seq` z) () env `seq` foldl' (\z t -> nodeId t `seq` ints (shape t) `seq` z) () out `seq` ints mutable
   where
     ints = foldl' (\z x -> x `seq` z) ()
     forceTask (Plain (Node i s op)) = i `seq` ints s `seq` op `seq` ints (refs op)
@@ -40,7 +40,7 @@ forcePlan (Plan n ts env out mutable) = n `seq` foldl' (\z (t,o) -> forceTask t 
     expr (U u a) = u `seq` expr a
     expr (B b a c) = b `seq` expr a `seq` expr c
 data Buffer = Buffer Int (MVar (Maybe (Ptr Float)))
-data Session = Session Plan (MVar (Maybe ([(NodeId,Ptr Float)], [IO ()], Ptr Float, Ptr Float -> IO ())))
+data Session = Session Plan (MVar (Maybe ([(NodeId,Ptr Float)], [IO ()], Ptr Float, [Ptr Float -> IO ()])))
 withBuffer :: Int -> (Buffer -> IO a) -> IO a
 withBuffer n action
     | n <= 0 || n > (maxBound :: Int) `div` 4 = error "invalid buffer capacity"
@@ -97,9 +97,18 @@ compile = compileWith []
 -- Only explicitly designated input nodes may be updated.
 compileWith :: [NodeId] -> Graph Tensor -> Either String Plan
 compileWith mutable g = do
-    (out,ns) <- runStorageGraph g
+    (out,ns) <- runStorageGraphMany (fmap (:[]) g)
+    compileNodes mutable out ns
+
+compileMany :: Graph [Tensor] -> Either String Plan
+compileMany g = do
+    (out,ns) <- runStorageGraphMany g
+    let (os,nodes) = cseGraph out ns
+    compileNodes [] os nodes
+
+compileNodes mutable out ns = do
     let table = index [(i,(s,op)) | Node i s op <- ns]
-        counts = index [(head xs,length xs) | xs <- group (sort (nodeId out : concat [refs op | Node _ _ op <- ns]))]
+        counts = index [(head xs,length xs) | xs <- group (sort (map nodeId out ++ concat [refs op | Node _ _ op <- ns]))]
         uses a = case findIndex a counts of Just n -> n; Nothing -> 0
         expr depth a = case findIndex a table of
             Just (_,Unary u b) | depth > 0 && uses a == 1 -> U u (expr (depth-1) b)
@@ -110,7 +119,7 @@ compileWith mutable g = do
             Binary b a c -> Fused i s (B b (expr 4 a) (expr 4 c))
             _ -> Plain n
         -- Reverse reachability removes inlined and dead nodes.
-        (_,tasks) = foldl' (\(needed,ts) n@(Node i _ _) -> if i `elem` needed then let t=task n in (deps t ++ needed,t:ts) else (needed,ts)) ([nodeId out],[]) (reverse ns)
+        (_,tasks) = foldl' (\(needed,ts) n@(Node i _ _) -> if i `elem` needed then let t=task n in (deps t ++ needed,t:ts) else (needed,ts)) (map nodeId out,[]) (reverse ns)
         -- Resolve aliases before liveness: every reader extends the root lifetime.
         layout env t = case t of
             Plain (Node _ s (Permute axes a)) -> let View r o _ st = get a env in Just (View r o s (map (st !!) axes))
@@ -120,7 +129,7 @@ compileWith mutable g = do
             _ -> Nothing
         logical = foldl' (\env t -> (tid t,case layout env t of Just v -> v; Nothing -> View (tid t) 0 (tshape t) (strides (tshape t))):env) [] tasks
         root a = let View r _ _ _ = get a logical in r
-        lasts = index [(fst (head xs),maximum (map snd xs)) | xs <- groupByKey (sort ((root (nodeId out),length tasks+1):[(root a,j) | (j,t) <- zip [1..] tasks,a <- deps t]))]
+        lasts = index [(fst (head xs),maximum (map snd xs)) | xs <- groupByKey (sort ([(root (nodeId o),length tasks+1) | o <- out] ++ [(root a,j) | (j,t) <- zip [1..] tasks,a <- deps t]))]
         lastUse a = case findIndex a lasts of Just j -> j; Nothing -> 0
         alloc (total,slots,placed,env) (j,t) =
             let View r delta s st = get (tid t) logical in
@@ -189,16 +198,18 @@ runPersistent (PersistentSession session pins) = withPins pins (runSession sessi
 
 sessionBindings borrow = sessionBindingsMode (if borrow then 1 else 0)
 sessionBindingsMode mode plan@(Plan n ts env out _) bindings action = bracket (mallocArray (max 1 n)) free $ \arena ->
-    bracket (mallocArray (numel (shape out))) free $ \result ->
+    bracket (mallocArray (maximum (map (numel . shape) out))) free $ \result ->
     inputs ts [] $ \roots ->
     let ptr a = let View r o _ _ = get a env in case lookup r roots of Just p -> advancePtr p o; Nothing -> advancePtr arena o
         count = 1 + maximum (map fst env)
         pointers = [case lookup i env of Just _ -> ptr i; Nothing -> arena | i <- [0..count-1]]
-        View _ _ os ost = get (nodeId out) env
-    in withArray pointers $ \table -> withInts os $ \ds -> withInts ost $ \ss ->
-       prepare ptr table ts [] $ \commands -> do
-           let copy dst = cCopy dst (ptr (nodeId out)) (i64 (numel os)) (i64 (length os)) ds ss
-           bracket (newMVar (Just (roots,commands,result,copy))) (\v -> modifyMVar_ v (\_ -> return Nothing)) (action . Session plan)
+        copies [] acc k = k (reverse acc)
+        copies (o:rest) acc k = let View _ _ os ost = get (nodeId o) env in
+            withInts os $ \ds -> withInts ost $ \ss ->
+                copies rest ((\dst -> cCopy dst (ptr (nodeId o)) (i64 (numel os)) (i64 (length os)) ds ss):acc) k
+    in withArray pointers $ \table -> copies out [] $ \cs ->
+       prepare ptr table ts [] $ \commands ->
+           bracket (newMVar (Just (roots,commands,result,cs))) (\v -> modifyMVar_ v (\_ -> return Nothing)) (action . Session plan)
   where
     inputs [] acc k = k acc
     inputs ((Plain (Node i s (Input xs)),_):rest) acc k = bracket (mallocArray (numel s)) free $ \p -> do
@@ -249,18 +260,21 @@ updateSlot session@(Session plan@(Plan _ _ _ _ mutable) _) i off n b = withLive 
             withPtr b n $ \src -> copyArray (advancePtr (get i roots) off) src n
         _ -> error "invalid slot update"
 runInto :: Session -> Buffer -> IO ()
-runInto session@(Session (Plan _ _ _ out _) _) b = withLive session $ \(_,commands,_,copy) ->
+runInto session@(Session (Plan _ _ _ [out] _) _) b = withLive session $ \(_,commands,_,[copy]) ->
     withPtr b (numel (shape out)) $ \dst -> sequence_ commands >> copy dst
+runInto _ _ = error "single output required"
 runSession :: Session -> IO [Float]
-runSession session@(Session (Plan _ _ _ out _) _) = withLive session $ \(_,commands,result,copy) -> do
+runSession session@(Session (Plan _ _ _ [out] _) _) = withLive session $ \(_,commands,result,[copy]) -> do
     sequence_ commands
     copy result
     peekArray (numel (shape out)) result
 
+runSession _ = error "single output required"
+
 -- Updates and execution are serialized as one transaction (not rollback on failure).
 data InputUpdate = InputUpdate NodeId Int Int Buffer
 execute :: Session -> [InputUpdate] -> Buffer -> IO ()
-execute session@(Session plan@(Plan _ _ _ out mutable) _) updates dst = withLive session $ \(roots,commands,_,copy) -> do
+execute session@(Session plan@(Plan _ _ _ [out] mutable) _) updates dst = withLive session $ \(roots,commands,_,[copy]) -> do
     -- Snapshot before mutation; no nested buffer locks, including reused output buffer.
     staged <- mapM (stage plan mutable) updates
     withPtr dst (numel (shape out)) $ \p -> do
@@ -274,11 +288,33 @@ execute session@(Session plan@(Plan _ _ _ out mutable) _) updates dst = withLive
             return (i,off,xs)
         _ -> error "invalid slot update"
 
+execute _ _ _ = error "single output required"
+
 data MemoryStats = MemoryStats { constantBytes :: Integer, mutableBytes :: Integer, temporaryBytes :: Integer, outputBytes :: Integer } deriving (Show)
 memoryStats :: Plan -> MemoryStats
-memoryStats (Plan n ts _ out mutable) = MemoryStats (bytes False) (bytes True) (4 * toInteger n) (4 * toInteger (numel (shape out))) where
+memoryStats (Plan n ts _ out mutable) = MemoryStats (bytes False) (bytes True) (4 * toInteger n) (4 * sum (map (toInteger . numel . shape) out)) where
     bytes m = 4 * sum [toInteger (numel s) | (Plain (Node i s op),_) <- ts, isInput op, (i `elem` mutable) == m]
     isInput (Input _) = True
     isInput (External _) = True
     isInput _ = False
+
+
+outputShapes :: Plan -> [Shape]
+outputShapes (Plan _ _ _ os _) = map shape os
+
+-- Output buffers must be private to the caller during execution.
+runManyInto :: Session -> [Buffer] -> IO ()
+runManyInto session@(Session plan _) bs = do
+    let sizes = map numel (outputShapes plan)
+    unless (length sizes == length bs) (error "output count mismatch")
+    ps <- sequence [withPtr b n return | (b,n) <- zip bs sizes]
+    unless (length (group (sort ps)) == length ps) (error "aliased outputs")
+    withLive session $ \(_,commands,_,copies) -> do
+        sequence_ commands
+        sequence_ [withPtr b n copy | (b,n,copy) <- zip3 bs sizes copies]
+
+runPersistentManyInto :: PersistentSession -> [Buffer] -> IO ()
+runPersistentManyInto (PersistentSession session pins) bs = do
+    mapM_ (\b -> withPtr b 0 $ \p -> unless (all (\(_,_,q) -> p /= q) pins) (error "persistent output aliases input")) bs
+    withPins pins (runManyInto session bs)
 
