@@ -1,8 +1,8 @@
 module GGUF.Reader
     ( Reader, withReader, position, fileSize
-    , readU8, readU16, readU32, readU64, readBytes ) where
+    , readU8, readU16, readU32, readU64, readBytes, skipBytes ) where
 
-import System.IO (Handle, openBinaryFile, IOMode(ReadMode), hClose, hFileSize, hGetBuf)
+import System.IO (Handle, openBinaryFile, IOMode(ReadMode), hClose, hFileSize, hGetBuf, hSeek, SeekMode(RelativeSeek))
 import Control.Exception (bracket)
 import Control.Monad (unless)
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
@@ -59,3 +59,11 @@ readU32 :: Reader -> IO Word32
 readU32 r = fmap fromInteger (readLE r 4)
 readU64 :: Reader -> IO Word64
 readU64 r = fmap fromInteger (readLE r 8)
+
+-- Bounds checked seek; the reader is sequential and owns its handle.
+skipBytes :: Reader -> Integer -> IO ()
+skipBytes (Reader h size pos _) n = do
+    off <- readIORef pos
+    unless (n >= 0 && n <= size - off) (ioError (userError "GGUF: skip out of bounds"))
+    hSeek h RelativeSeek n
+    writeIORef pos (off+n)

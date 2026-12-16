@@ -13,7 +13,7 @@
         let
           pkgs = import nixpkgs { inherit system; };
           mk = source: variant: pkgs.mkShell {
-            packages = with pkgs; [ git gnumake pkg-config zsh neovim ripgrep fd fzf curl cacert patchelf python3 ];
+            packages = with pkgs; [ time git gnumake pkg-config zsh neovim ripgrep fd fzf curl cacert patchelf python3 ];
             MHS_SOURCE = "${source}";
             MHS_VARIANT = variant;
             CC = "gcc";

@@ -48,3 +48,10 @@ test-m411: gguf-fixtures
 	$(MHS) -isrc -itests TestGGUFHeader -obuild/test-m411
 	./build/test-m411
 test-m4: test-m411
+
+# M4.1.2 typed metadata scanner
+.PHONY: test-m412
+test-m412: gguf-fixtures
+	$(MHS) -isrc -itests TestGGUFMetadata -obuild/test-m412
+	./build/test-m412
+test-m4: test-m412
