@@ -36,3 +36,15 @@ test-bpe-native: build/libbpe-test.so
 test-compact: test-m26 $(TOK_OBJ)
 	$(call mhs-build,TestCompactTokenizer,build/test-compact,-itests,$(TOK_HDR),$(TOK_OBJ))
 	./build/test-compact
+
+# M4.1.1 GGUF header and bounded binary reader
+.PHONY: inspect-gguf test-m411 gguf-fixtures
+inspect-gguf:
+	mkdir -p build
+	$(MHS) -isrc -iapp InspectGGUF -obuild/inspect-gguf
+gguf-fixtures:
+	$(PYTHON) tools/generate-gguf-fixtures.py
+test-m411: gguf-fixtures
+	$(MHS) -isrc -itests TestGGUFHeader -obuild/test-m411
+	./build/test-m411
+test-m4: test-m411
