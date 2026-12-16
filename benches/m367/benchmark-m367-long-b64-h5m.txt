@@ -1,0 +1,131 @@
+load_s=9.261328e-3
+decoder_init_s=8.0761442e-2
+initial_plan_stats=PlanStats {planCompileCount = 25, planExecuteCount = 0, attentionCacheHits = 0, attentionCacheMisses = 0, cachedPositions = 0}
+initial_session_stats=SessionStats {persistentSessions = 25, transientSessions = 0, persistentExecutions = 0}
+mode="64"
+trial=0
+prefill_s=0.451285108
+decode_s=6.5603757e-2
+prefill_tok_s=496.36027431244196
+decode_tok_s=487.7769424089538
+scalar_calls=1
+scalar_s=4.021845e-2
+hidden_copy_calls=18
+hidden_copy_s=5.445900000000001e-5
+post_calls=18
+post_s=0.2952026630000001
+attention_calls=18
+attention_s=1.7200985e-2
+kv_write_calls=18
+kv_write_s=2.2291699999999997e-4
+projection_calls=18
+projection_s=9.494287299999998e-2
+embedding_calls=3
+embedding_s=6.8251e-5
+rope_input_calls=3
+rope_input_s=2.814302e-3
+unattributed_prefill_s=5.602079999998955e-4
+plan_stats=PlanStats {planCompileCount = 25, planExecuteCount = 836, attentionCacheHits = 0, attentionCacheMisses = 0, cachedPositions = 0}
+session_stats=SessionStats {persistentSessions = 25, transientSessions = 0, persistentExecutions = 836}
+trial=1
+prefill_s=0.449454892
+decode_s=6.3803834e-2
+prefill_tok_s=498.38149275278107
+decode_tok_s=501.5372587170858
+scalar_calls=1
+scalar_s=3.8014316e-2
+hidden_copy_calls=18
+hidden_copy_s=4.7919e-5
+post_calls=18
+post_s=0.29504695299999995
+attention_calls=18
+attention_s=1.7188611e-2
+kv_write_calls=18
+kv_write_s=1.8321e-4
+projection_calls=18
+projection_s=9.567291800000001e-2
+embedding_calls=3
+embedding_s=5.7292e-5
+rope_input_calls=3
+rope_input_s=2.8307189999999998e-3
+unattributed_prefill_s=4.129540000000764e-4
+plan_stats=PlanStats {planCompileCount = 25, planExecuteCount = 1672, attentionCacheHits = 0, attentionCacheMisses = 0, cachedPositions = 0}
+session_stats=SessionStats {persistentSessions = 25, transientSessions = 0, persistentExecutions = 1672}
+trial=2
+prefill_s=0.448524055
+decode_s=6.3949002e-2
+prefill_tok_s=499.4158005639185
+decode_tok_s=500.3987396081646
+scalar_calls=1
+scalar_s=3.7777398e-2
+hidden_copy_calls=18
+hidden_copy_s=4.571e-5
+post_calls=18
+post_s=0.29550295400000004
+attention_calls=18
+attention_s=1.7151148999999997e-2
+kv_write_calls=18
+kv_write_s=1.7333199999999997e-4
+projection_calls=18
+projection_s=9.4667705e-2
+embedding_calls=3
+embedding_s=5.5333999999999996e-5
+rope_input_calls=3
+rope_input_s=2.745553e-3
+unattributed_prefill_s=4.049199999999198e-4
+plan_stats=PlanStats {planCompileCount = 25, planExecuteCount = 2508, attentionCacheHits = 0, attentionCacheMisses = 0, cachedPositions = 0}
+session_stats=SessionStats {persistentSessions = 25, transientSessions = 0, persistentExecutions = 2508}
+trial=3
+prefill_s=0.449947185
+decode_s=6.4114877e-2
+prefill_tok_s=497.8362071539574
+decode_tok_s=499.10413147950044
+scalar_calls=1
+scalar_s=3.8208484e-2
+hidden_copy_calls=18
+hidden_copy_s=4.5916000000000006e-5
+post_calls=18
+post_s=0.2957061219999999
+attention_calls=18
+attention_s=1.7321818000000003e-2
+kv_write_calls=18
+kv_write_s=1.72168e-4
+projection_calls=18
+projection_s=9.5197166e-2
+embedding_calls=3
+embedding_s=5.3917000000000006e-5
+rope_input_calls=3
+rope_input_s=2.839719e-3
+unattributed_prefill_s=4.01875000000107e-4
+plan_stats=PlanStats {planCompileCount = 25, planExecuteCount = 3344, attentionCacheHits = 0, attentionCacheMisses = 0, cachedPositions = 0}
+session_stats=SessionStats {persistentSessions = 25, transientSessions = 0, persistentExecutions = 3344}
+peak_rss_bytes=159326208
+         199006 combinator file size
+          38529 cells at start
+        5000000 cells heap size (80000000 bytes)
+       42451928 cells allocated (315.3 Mbyte/s)
+             11 GCs
+          88962 max cells used
+       40453998 reductions (18.8 Mred/s)
+            404 yields (0 resched)
+              0 functions compiled (0 bytes of code)
+              5 array alloc
+              4 array free
+          39526 foreign alloc
+          39526 foreign free
+            494 bytestring alloc (max 492)
+          14715 bytestring alloc bytes (max 14715)
+            494 bytestring free
+              1 thread create
+              1 thread reap
+              0 foreign calls on other OS threads (max 0 threads)
+              0 stableptr alloc
+              0 stableptr free
+              0 weakptr alloc
+              0 weakptr free
+             88 case arity entries (3486 bytes)
+           2.15s total expired time
+           0.01s gc expired time = 0.5% (0.01s mark + 0.00s scan)
+           0.00s jit compiler expired time = 0.0%
+ GC reductions A=1214, K=40, I=105, int=4300, flip=195, BI=36, BxI=35, C'BxI=5, CC=132, C'I=0, C'BBCP=0, S'I=0, B'I=0, ZI=0, ZK=0, CI=0, KI=0, BK=1, BB=12, C_C=0
+ special reductions B'=0 K4=0 K3=0 K2=0 C'B=0, Z=0, R=0

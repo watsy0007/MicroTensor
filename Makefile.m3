@@ -148,3 +148,7 @@ test-chunk-m366: $(M24_OBJECTS) fixture-m31
 	timeout $(M3_TEST_TIMEOUT) ./build/test-chunk-m366
 benchmark-m366: $(M2_PROFILE_OBJECTS)
 	$(call mhs-build,BenchmarkM366,build/benchmark-m366,-iapp,$(M2_PROFILE_HEADERS),$(M2_PROFILE_OBJECTS))
+
+.PHONY: benchmark-m367
+benchmark-m367: $(M2_PROFILE_OBJECTS)
+	$(call mhs-build,BenchmarkM367,build/benchmark-m367,-iapp,$(M2_PROFILE_HEADERS),$(M2_PROFILE_OBJECTS))

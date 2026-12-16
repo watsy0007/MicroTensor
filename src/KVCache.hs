@@ -1,4 +1,4 @@
-module KVCache (withChunkedDecoder, Decoder, withDecoder, withDynamicDecoder, withMultiDecoder, withDecoderCache, decode, decodeGreedy, decodeSample, decodeForward, prefillToken, reset, position, cacheBytes, PlanStats(..), planStats, SessionStats(..), sessionStats) where
+module KVCache (withChunkedDecoderTimed, withChunkedDecoder, Decoder, withDecoder, withDynamicDecoder, withMultiDecoder, withDecoderCache, decode, decodeGreedy, decodeSample, decodeForward, prefillToken, reset, position, cacheBytes, PlanStats(..), planStats, SessionStats(..), sessionStats) where
 import Tensor
 import Llama
 import NN
@@ -233,12 +233,15 @@ decodeWith finish (Decoder c bs caches cosBuf sinBuf plans final x y kt vt dyn g
 -- Opt-in fixed-size chunk sessions share the scalar decoder's KV cache and position.
 -- Remainders use the existing scalar no-head path; no padding or recompilation.
 withChunkedDecoder :: Int -> Config -> Graph ModelWeights -> [(StorageId,S.Buffer)] -> (Decoder -> ([Int] -> IO ()) -> IO a) -> IO a
-withChunkedDecoder b c wg bs action = withMultiDecoder c wg bs $ \dec@(Decoder _ _ caches _ _ _ _ _ _ _ _ _ _ _ ss _ stats state) -> do
+withChunkedDecoder = withChunkedDecoderTimed (\_ io -> io)
+
+withChunkedDecoderTimed :: (String -> IO () -> IO ()) -> Int -> Config -> Graph ModelWeights -> [(StorageId,S.Buffer)] -> (Decoder -> ([Int] -> IO ()) -> IO a) -> IO a
+withChunkedDecoderTimed timed b c wg bs action = withMultiDecoder c wg bs $ \dec@(Decoder _ _ caches _ _ _ _ _ _ _ _ _ _ _ ss _ stats state) -> do
     unless (b > 0 && b <= cap) (error "invalid chunk size")
     if b == 1 then action dec (\ids -> do
         start <- position dec
         unless (length ids <= cap-start && all validToken ids) (error "invalid prefill range or token")
-        mapM_ (prefillToken dec) ids) else
+        timed "scalar" (mapM_ (prefillToken dec) ids)) else
         S.withBuffer (b*m) $ \x -> S.withBuffer (b*m) $ \y ->
         S.withBuffer (b*m) $ \q -> S.withBuffer (b*width) $ \k -> S.withBuffer (b*width) $ \v ->
         S.withBuffer (b*m) $ \att -> S.withBuffer (b*d `div` 2) $ \co -> S.withBuffer (b*d `div` 2) $ \si ->
@@ -254,20 +257,20 @@ withChunkedDecoder b c wg bs action = withMultiDecoder c wg bs $ \dec@(Decoder _
                             Nothing -> error "closed decoder"
                             Just start -> do
                                 unless (start <= cap-b && length ids == b && all validToken ids) (error "invalid chunk")
-                                case B.ropeRows c start b of
+                                timed "rope_input" $ case B.ropeRows c start b of
                                     Left e -> error e
                                     Right (cs,sn) -> S.writeBuffer co cs >> S.writeBuffer si sn
                                 e <- case lookup 0 bs of Nothing -> error "missing embedding"; Just buf -> return buf
-                                S.withPtr e (vocabSize c*m) $ \src -> S.withPtr x (b*m) $ \dst ->
+                                timed "embedding" $ S.withPtr e (vocabSize c*m) $ \src -> S.withPtr x (b*m) $ \dst ->
                                     mapM_ (\(r,t) -> copyArray (advancePtr dst (r*m)) (advancePtr src (t*m)) m) (zip [0..] ids)
                                 mapM_ (\((kc,vc),(proj,post)) -> do
-                                    counted (S.runPersistentManyInto proj [q,k,v])
-                                    writeKVRows cap width start b kc vc k v
-                                    runBatchAttention workspace start q kc vc att
-                                    counted (S.runPersistentInto post y)
-                                    S.withPtr y (b*m) $ \src -> S.withPtr x (b*m) $ \dst -> copyArray dst src (b*m)) (zip caches (reverse acc))
+                                    timed "projection" (counted (S.runPersistentManyInto proj [q,k,v]))
+                                    timed "kv_write" (writeKVRows cap width start b kc vc k v)
+                                    timed "attention" (runBatchAttention workspace start q kc vc att)
+                                    timed "post" (counted (S.runPersistentInto post y))
+                                    timed "hidden_copy" $ S.withPtr y (b*m) $ \src -> S.withPtr x (b*m) $ \dst -> copyArray dst src (b*m)) (zip caches (reverse acc))
                                 return (Just (start+b))
-                        loop ids | length ids < b = mapM_ (prefillToken dec) ids
+                        loop ids | length ids < b = timed "scalar" (mapM_ (prefillToken dec) ids)
                                  | otherwise = chunk (take b ids) >> loop (drop b ids)
                         prefill ids = do
                             start <- position dec
