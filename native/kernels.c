@@ -37,6 +37,43 @@ void mt_matmul(float *out,const float *a,const float *b,int64_t m,int64_t k,int6
     for(int64_t i=0;i<m;i++) for(int64_t j=0;j<n;j++) { float acc=0; for(int64_t t=0;t<k;t++) acc+=a[i*k+t]*b[t*n+j]; out[i*n+j]=acc; }
 }
 
+/* M3.7.5: contiguous head kernels; preserve scalar strided fallback. */
+#if defined(__aarch64__) && defined(__ARM_NEON) && !defined(MT_DISABLE_ATTENTION375)
+#include <arm_neon.h>
+#define MT_ATTN_NEON 1
+#endif
+static float attention_dot(const float *q,const float *k,int64_t d) {
+    int64_t x=0; float z=0;
+#ifdef MT_ATTN_NEON
+    float32x4_t a=vdupq_n_f32(0), b=a;
+    for(;x<=d-8;x+=8) {
+        a=vaddq_f32(a,vmulq_f32(vld1q_f32(q+x),vld1q_f32(k+x)));
+        b=vaddq_f32(b,vmulq_f32(vld1q_f32(q+x+4),vld1q_f32(k+x+4)));
+    }
+    z=vaddvq_f32(vaddq_f32(a,b));
+#endif
+    for(;x<d;x++) z+=q[x]*k[x];
+    return z;
+}
+/* Accumulate across contiguous channels, preserving token order per channel. */
+static void attention_values(float *out,const float *p,int64_t ps,const float *v,int64_t vs,int64_t n,int64_t d) {
+    int64_t x=0;
+#ifndef MT_DISABLE_ATTENTION375
+    for(;x<=d-4;x+=4) {
+#ifdef MT_ATTN_NEON
+        float32x4_t a=vdupq_n_f32(0);
+        for(int64_t t=0;t<n;t++) a=vaddq_f32(a,vmulq_n_f32(vld1q_f32(v+t*vs+x),p[t*ps]));
+        vst1q_f32(out+x,a);
+#else
+        float a=0,b=0,c=0,e=0;
+        for(int64_t t=0;t<n;t++) { const float *r=v+t*vs+x; float w=p[t*ps]; a+=w*r[0]; b+=w*r[1]; c+=w*r[2]; e+=w*r[3]; }
+        out[x]=a; out[x+1]=b; out[x+2]=c; out[x+3]=e;
+#endif
+    }
+#endif
+    for(;x<d;x++) { float z=0; for(int64_t t=0;t<n;t++) z+=p[t*ps]*v[t*vs+x]; out[x]=z; }
+}
+
 /* Single-query prefix operators. Capacity strides stay fixed; tails are not read. */
 static int64_t prefix_extent(const float *slot,int64_t cap) {
     float x=*slot;
@@ -47,7 +84,9 @@ int64_t mt_prefix_scores(float *o,const float *q,const float *k,const float *slo
     int64_t n=prefix_extent(slot,cap); if (!n) return 0;
     float scale=1.0f/sqrtf((float)d);
     for(int64_t a=0;a<h;a++) for(int64_t t=0;t<n;t++) {
-        float sum=0; for(int64_t b=0;b<d;b++) sum+=q[a*qs[1]+b*qs[2]]*k[t*ks[0]+(a/(h/j))*ks[1]+b*ks[2]];
+        float sum=0;
+        if(qs[2]==1 && ks[2]==1) sum=attention_dot(q+a*qs[1],k+t*ks[0]+(a/(h/j))*ks[1],d);
+        else for(int64_t b=0;b<d;b++) sum+=q[a*qs[1]+b*qs[2]]*k[t*ks[0]+(a/(h/j))*ks[1]+b*ks[2]];
         o[a*cap+t]=sum*scale;
     }
     return 1;
@@ -65,9 +104,12 @@ int64_t mt_prefix_softmax(float *o,const float *x,const float *slot,int64_t h,in
 int64_t mt_prefix_values(float *o,const float *p,const float *v,const float *slot,int64_t h,int64_t j,int64_t d,int64_t cap,const int64_t *ps,const int64_t *vs) {
     int64_t n=prefix_extent(slot,cap); if (!n) return 0;
     (void)cap;
-    for(int64_t a=0;a<h;a++) for(int64_t b=0;b<d;b++) {
+    for(int64_t a=0;a<h;a++) {
+        if(vs[2]==1) { attention_values(o+a*d,p+a*ps[0],ps[1],v+(a/(h/j))*vs[1],vs[0],n,d); continue; }
+        for(int64_t b=0;b<d;b++) {
         float sum=0; for(int64_t t=0;t<n;t++) sum+=p[a*ps[0]+t*ps[1]]*v[t*vs[0]+(a/(h/j))*vs[1]+b*vs[2]];
         o[a*d+b]=sum;
+        }
     }
     return 1;
 }
@@ -123,15 +165,12 @@ int64_t mt_batch_attention(float *out,const float *q,const float *k,const float 
         float mx=-INFINITY, sum=0;
         for (int64_t t=0;t<n;t++) {
             const float *kr=k+(t*j+g)*d;
-            float z=0; for (int64_t x=0;x<d;x++) z+=qr[x]*kr[x];
+            float z=attention_dot(qr,kr,d);
             s[t]=z*scale; if(s[t]>mx) mx=s[t];
         }
         for (int64_t t=0;t<n;t++) { s[t]=expf(s[t]-mx); sum+=s[t]; }
         for (int64_t t=0;t<n;t++) s[t]/=sum;
-        for (int64_t x=0;x<d;x++) {
-            float z=0; for (int64_t t=0;t<n;t++) z+=s[t]*v[(t*j+g)*d+x];
-            out[(r*h+a)*d+x]=z;
-        }
+        attention_values(out+(r*h+a)*d,s,1,v+g*d,j*d,n,d);
     }
     return 1;
 }
