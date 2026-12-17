@@ -24,3 +24,19 @@ int mt_q8_dequant(const uint8_t *src, int64_t bytes, float *dst, int64_t count) 
     }
     return 0;
 }
+
+#include <string.h>
+_Static_assert(sizeof(float) == 4, "requires binary32 float");
+/* Decode little-endian binary32 without alignment or aliasing assumptions. */
+int mt_f32_read(const uint8_t *src, int64_t bytes, float *dst, int64_t count) {
+    if (count < 0 || bytes < 0 || bytes % 4 || bytes / 4 != count) return -1;
+    if (!count) return 0;
+    if (!src || !dst || (uint64_t)bytes > SIZE_MAX) return -1;
+    for (int64_t i = 0; i < count; ++i) {
+        const uint8_t *p = src + i*4;
+        uint32_t u = (uint32_t)p[0] | ((uint32_t)p[1]<<8) |
+                     ((uint32_t)p[2]<<16) | ((uint32_t)p[3]<<24);
+        memcpy(dst+i, &u, 4);
+    }
+    return 0;
+}

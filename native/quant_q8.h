@@ -3,4 +3,5 @@
 #include <stdint.h>
 float mt_fp16_to_f32(uint16_t h);
 int mt_q8_dequant(const uint8_t *src, int64_t bytes, float *dst, int64_t count);
+int mt_f32_read(const uint8_t *src, int64_t bytes, float *dst, int64_t count);
 #endif

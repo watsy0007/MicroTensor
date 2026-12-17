@@ -93,3 +93,7 @@ qdesc = tensor(b'q8', [64, 2], 8)
 qprefix = header(1) + qdesc
 qpayload = b''.join(struct.pack('<e32b', scale, *range(-16, 16)) for scale in (0.5, -2.0, 0.0, 4.0))
 write('q8-rows.gguf', qprefix + bytes((-len(qprefix)) % 32) + qpayload)
+
+# M4.2.3: mixed storage, matching logical dimensions, nonzero F32 values.
+prefix = header(3) + tensor(b'q8', [64,2], 8) + tensor(b'f32', [64,2], 0, 160) + tensor(b'f16', [64,2], 1, 672)
+write('mixed-rows.gguf', prefix + bytes((-len(prefix)) % 32) + qpayload + bytes(24) + struct.pack('<128f', *[i-64 for i in range(128)]) + bytes(256))

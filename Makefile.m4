@@ -129,3 +129,12 @@ test-m422: gguf-fixtures $(GGUF_OBJ) $(MAP_OBJ) $(Q8_OBJ)
 	$(call mhs-build,TestGGUFStorage,build/test-m422,-itests,$(GGUF_HDR) $(MAP_HDR) $(Q8_HDR),$(GGUF_OBJ) $(MAP_OBJ) $(Q8_OBJ))
 	./build/test-m422
 test-m4: test-m422
+
+# M4.2.3 reusable output workspace and mixed storage reads
+.PHONY: test-m423 test-f32-native
+test-f32-native: build/libq8-test.so
+	$(PYTHON) tests/test-f32-native.py $<
+test-m423: gguf-fixtures test-f32-native $(GGUF_OBJ) $(MAP_OBJ) $(Q8_OBJ)
+	$(call mhs-build,TestGGUFOperations,build/test-m423,-itests,$(GGUF_HDR) $(MAP_HDR) $(Q8_HDR),$(GGUF_OBJ) $(MAP_OBJ) $(Q8_OBJ))
+	./build/test-m423
+test-m4: test-m423
