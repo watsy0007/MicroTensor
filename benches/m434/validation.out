@@ -1,0 +1,29 @@
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -iapp InspectRealGGUF -obuild/inspect-real-gguf.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/gguf_scan.h" -include "/workspace/native/gguf_map.h" -c "build/inspect-real-gguf.c" -o "build/inspect-real-gguf.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/inspect-real-gguf.o build/gguf_scan.o build/gguf_map.o  -lm -pthread  -o "build/inspect-real-gguf"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -iapp ValidateFFN -obuild/validate-ffn.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/gguf_scan.h" -include "/workspace/native/gguf_map.h" -include "/workspace/native/quant_q8.h" -include "/workspace/native/activation_q8.h" -include "/workspace/native/cpu_features.h" -c "build/validate-ffn.c" -o "build/validate-ffn.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/validate-ffn.o build/gguf_scan.o build/gguf_map.o build/quant_q8.o build/activation_q8.o build/cpu_features.o build/quant_q8_special.o build/activation_q8_special.o  -lm -pthread  -o "build/validate-ffn"
+python3 tools/test-m434.py ./build/inspect-real-gguf ./build/validate-ffn
+SMOL
+input relative_l2=4.12642873e-08 max_abs=4.33263776e-08
+gate relative_l2=1.84825464e-07 max_abs=6.22870218e-07
+up relative_l2=2.20852982e-07 max_abs=3.68607108e-07
+hidden relative_l2=1.27414904e-07 max_abs=8.25926281e-07
+down relative_l2=2.0918012e-07 max_abs=4.55460389e-06
+ffn_projection_validation=passed
+QWEN
+input relative_l2=4.87317105e-08 max_abs=2.07548413e-07
+gate relative_l2=1.27790236e-07 max_abs=4.51896744e-07
+up relative_l2=1.29926613e-07 max_abs=2.08980778e-07
+hidden relative_l2=1.93265343e-07 max_abs=3.53906373e-07
+down relative_l2=2.81120869e-07 max_abs=2.16347492e-07
+ffn_projection_validation=passed

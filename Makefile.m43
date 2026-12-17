@@ -24,3 +24,10 @@ validate-attention: $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS)
 test-real-m433: inspect-real-gguf validate-attention
 	@test -f "$$SMOL" && test -f "$$QWEN" || { echo 'Set SMOL and QWEN environment variables'; exit 1; }
 	$(PYTHON) tools/test-m433.py ./build/inspect-real-gguf ./build/validate-attention
+
+.PHONY: validate-ffn test-real-m434
+validate-ffn: $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS)
+	$(call mhs-build,ValidateFFN,build/validate-ffn,-iapp,$(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR),$(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS))
+test-real-m434: inspect-real-gguf validate-ffn
+	@test -f "$$SMOL" && test -f "$$QWEN" || { echo 'Set SMOL and QWEN environment variables'; exit 1; }
+	$(PYTHON) tools/test-m434.py ./build/inspect-real-gguf ./build/validate-ffn
