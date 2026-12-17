@@ -12,4 +12,7 @@ int mt_f32_matvec_scalar(const uint8_t *, int64_t, const float *, int64_t, float
 int mt_scale_hardware_available(void);
 int mt_scale_decode(int, const uint16_t *, float *, int64_t, const float *);
 int mt_q8_matvec_scale(int, const uint8_t *, int64_t, const float *, int64_t, float *, int64_t, const float *);
+/* Experimental kernels: 0 baseline, 1 rows2, 2 rows4, 3 split accumulators, 4 FP16 intermediate. */
+int mt_q8_kernel_available(int mode);
+int mt_q8_matvec_kernel(int mode,const uint8_t *w,int64_t bytes,const float *x,int64_t width,float *y,int64_t rows);
 #endif

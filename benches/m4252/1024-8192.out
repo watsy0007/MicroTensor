@@ -1,0 +1,7 @@
+backend=neon kernels=bitwise,rows2,rows4,split2
+kernel correctness, tails, bounds and production dispatch passed
+bitwise median_ms=0.4940 weight_GB_s=18.041 speedup=1.000 checksum=-89700.779
+rows2 median_ms=0.4882 weight_GB_s=18.255 speedup=1.012 checksum=-89700.779
+rows4 median_ms=0.5182 weight_GB_s=17.199 speedup=0.953 checksum=-89700.779
+split2 median_ms=0.5217 weight_GB_s=17.084 speedup=0.947 checksum=-89700.761
+f32 median_ms=0.5715 weight_GB_s=58.709 speedup=0.864 checksum=-89700.87

@@ -150,7 +150,7 @@ static inline float32x4_t dot16(int8x16_t q, const float *x) {
     return vaddq_f32(a,b);
 }
 #endif
-int mt_q8_matvec(const uint8_t *w, int64_t bytes, const float *x, int64_t width, float *y, int64_t rows) {
+static int matvec_portable(const uint8_t *w, int64_t bytes, const float *x, int64_t width, float *y, int64_t rows) {
 #if MT_NEON
     if (width <= 0 || width % 32 || width / 32 > INT64_MAX / 34) return -1;
     int64_t rb = width / 32 * 34;
@@ -291,7 +291,7 @@ static int matvec_lut(const uint8_t *w, int64_t bytes, const float *x, int64_t w
 }
 int mt_q8_matvec_scale(int mode, const uint8_t *w, int64_t bytes, const float *x, int64_t width, float *y, int64_t rows, const float *lut) {
     switch(mode) {
-    case 0: return mt_q8_matvec(w,bytes,x,width,y,rows);
+    case 0: return matvec_portable(w,bytes,x,width,y,rows);
     case 1: return matvec_bits(w,bytes,x,width,y,rows);
 #if MT_HALF_HW
     case 2: return matvec_hw(w,bytes,x,width,y,rows);
@@ -323,4 +323,96 @@ int mt_f32_matvec(const uint8_t *w, int64_t bytes, const float *x, int64_t width
 #else
     return mt_f32_matvec_scalar(w,bytes,x,width,y,rows);
 #endif
+}
+
+/* Production uses the measured bitwise baseline on every platform. */
+int mt_q8_matvec(const uint8_t *w, int64_t bytes, const float *x, int64_t width, float *y, int64_t rows) {
+    return matvec_bits(w,bytes,x,width,y,rows);
+}
+#if MT_NEON
+static inline void block_pair(const uint8_t *p, const float32x4_t *v, float32x4_t *a, float32x4_t *c) {
+    float d=scale_bits((uint16_t)(p[0]|((unsigned)p[1]<<8)));
+    for(int k=0;k<2;++k) {
+        int8x16_t q=vld1q_s8((const int8_t *)(p+2+16*k));
+        int16x8_t lo=vmovl_s8(vget_low_s8(q)), hi=vmovl_s8(vget_high_s8(q));
+        float32x4_t u=vmulq_f32(vcvtq_f32_s32(vmovl_s16(vget_low_s16(lo))),v[k*4]);
+        float32x4_t t=vmulq_f32(vcvtq_f32_s32(vmovl_s16(vget_high_s16(lo))),v[k*4+1]);
+        u=vfmaq_f32(u,vcvtq_f32_s32(vmovl_s16(vget_low_s16(hi))),v[k*4+2]);
+        t=vfmaq_f32(t,vcvtq_f32_s32(vmovl_s16(vget_high_s16(hi))),v[k*4+3]);
+        if(k==0) *a=vfmaq_n_f32(*a,vaddq_f32(u,t),d);
+        else *c=vfmaq_n_f32(*c,vaddq_f32(u,t),d);
+    }
+}
+#define ROW_KERNEL(N) \
+static int rows##N(const uint8_t *w,int64_t rb,const float *x,int64_t width,float *y,int64_t rows) { \
+    int64_t r=0; \
+    for(;r<=rows-N;r+=N) { \
+        float32x4_t a[N],c[N]; \
+        for(int k=0;k<N;++k) a[k]=c[k]=vdupq_n_f32(0); \
+        for(int64_t b=0;b<width/32;++b) { \
+            float32x4_t v[8]; \
+            for(int j=0;j<8;++j) v[j]=vld1q_f32(x+b*32+j*4); \
+            for(int k=0;k<N;++k) block_pair(w+(r+k)*rb+b*34,v,&a[k],&c[k]); \
+        } \
+        for(int k=0;k<N;++k) y[r+k]=vaddvq_f32(vaddq_f32(a[k],c[k])); \
+    } \
+    return r==rows?0:matvec_bits(w+r*rb,(rows-r)*rb,x,width,y+r,rows-r); \
+}
+ROW_KERNEL(2)
+ROW_KERNEL(4)
+static int unroll2(const uint8_t *w,int64_t rb,const float *x,int64_t width,float *y,int64_t rows) {
+    for(int64_t r=0;r<rows;++r) {
+        float32x4_t a[2]={vdupq_n_f32(0),vdupq_n_f32(0)}, c[2]={a[0],a[1]};
+        for(int64_t b=0;b<width/32;++b) {
+            const uint8_t *p=w+r*rb+b*34; float d=scale_bits((uint16_t)(p[0]|((unsigned)p[1]<<8)));
+            int k=(int)(b&1);
+            a[k]=vfmaq_n_f32(a[k],dot16(vld1q_s8((const int8_t *)(p+2)),x+b*32),d);
+            c[k]=vfmaq_n_f32(c[k],dot16(vld1q_s8((const int8_t *)(p+18)),x+b*32+16),d);
+        }
+        y[r]=vaddvq_f32(vaddq_f32(vaddq_f32(a[0],c[0]),vaddq_f32(a[1],c[1])));
+    } return 0;
+}
+#endif
+#if MT_NEON && defined(__ARM_FEATURE_FP16_VECTOR_ARITHMETIC)
+#define MT_HALF_VECTOR 1
+static inline float32x4_t dot16_half(int8x16_t q,const float *x) {
+    float16x8_t l=vcvtq_f16_s16(vmovl_s8(vget_low_s8(q))), h=vcvtq_f16_s16(vmovl_s8(vget_high_s8(q)));
+    float32x4_t a=vmulq_f32(vcvt_f32_f16(vget_low_f16(l)),vld1q_f32(x));
+    float32x4_t b=vmulq_f32(vcvt_f32_f16(vget_high_f16(l)),vld1q_f32(x+4));
+    a=vfmaq_f32(a,vcvt_f32_f16(vget_low_f16(h)),vld1q_f32(x+8));
+    b=vfmaq_f32(b,vcvt_f32_f16(vget_high_f16(h)),vld1q_f32(x+12));
+    return vaddq_f32(a,b);
+}
+static int halfvec(const uint8_t *w,int64_t rb,const float *x,int64_t width,float *y,int64_t rows) {
+    for(int64_t r=0;r<rows;++r) {
+        float32x4_t a=vdupq_n_f32(0),c=a;
+        for(int64_t b=0;b<width/32;++b) {
+            const uint8_t *p=w+r*rb+b*34; float d=scale_bits((uint16_t)(p[0]|((unsigned)p[1]<<8)));
+            a=vfmaq_n_f32(a,dot16_half(vld1q_s8((const int8_t *)(p+2)),x+b*32),d);
+            c=vfmaq_n_f32(c,dot16_half(vld1q_s8((const int8_t *)(p+18)),x+b*32+16),d);
+        } y[r]=vaddvq_f32(vaddq_f32(a,c));
+    } return 0;
+}
+#else
+#define MT_HALF_VECTOR 0
+#endif
+int mt_q8_kernel_available(int mode) {
+    return mode==0 || (MT_NEON && mode>=1 && mode<=3) || (MT_HALF_VECTOR && mode==4);
+}
+int mt_q8_matvec_kernel(int mode,const uint8_t *w,int64_t bytes,const float *x,int64_t width,float *y,int64_t rows) {
+    if(!mt_q8_kernel_available(mode) || width<=0 || width%32 || width/32>INT64_MAX/34) return -1;
+    int64_t rb=width/32*34;
+    if(!valid_matvec(w,bytes,x,width,y,rows,rb)) return -1;
+    switch(mode) {
+    case 0: return matvec_bits(w,bytes,x,width,y,rows);
+#if MT_NEON
+    case 1: return rows2(w,rb,x,width,y,rows);
+    case 2: return rows4(w,rb,x,width,y,rows);
+    case 3: return unroll2(w,rb,x,width,y,rows);
+#endif
+#if MT_HALF_VECTOR
+    case 4: return halfvec(w,rb,x,width,y,rows);
+#endif
+    default: return -1;
+    }
 }

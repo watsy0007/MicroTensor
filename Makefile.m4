@@ -164,3 +164,11 @@ test-m4251: build/libq8-test.so
 benchmark-m4251: build/libq8-test.so
 	$(PYTHON) tools/benchmark-scale.py $<
 test-m4: test-m4251
+
+# M4.2.5.2 production bitwise and experimental SIMD kernels
+.PHONY: test-m4252 benchmark-m4252
+test-m4252: build/libq8-test.so
+	$(PYTHON) tools/benchmark-kernel.py $< --test
+benchmark-m4252: build/libq8-test.so
+	$(PYTHON) tools/benchmark-kernel.py $<
+test-m4: test-m4252
