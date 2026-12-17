@@ -172,3 +172,21 @@ test-m4252: build/libq8-test.so
 benchmark-m4252: build/libq8-test.so
 	$(PYTHON) tools/benchmark-kernel.py $<
 test-m4: test-m4252
+
+# M4.2.5.3 experimental activation quantization (not production dispatch)
+.PHONY: test-m4253 benchmark-m4253 test-m4253-sdot benchmark-m4253-sdot
+build/libactivation-test.so: native/activation_q8.c native/activation_q8.h native/quant_q8.c $(Q8_HDR)
+	mkdir -p build
+	$(CC) -std=c11 -O3 -Wall -Wextra -Werror -shared -fPIC native/activation_q8.c native/quant_q8.c -lm -o $@
+build/libactivation-sdot.so: native/activation_q8.c native/activation_q8.h native/quant_q8.c $(Q8_HDR)
+	mkdir -p build
+	$(CC) -std=c11 -O3 -Wall -Wextra -Werror -march=armv8.2-a+dotprod+fp16 -shared -fPIC native/activation_q8.c native/quant_q8.c -lm -o $@
+test-m4253: build/libactivation-test.so
+	$(PYTHON) tools/benchmark-activation.py $< --test
+test-m4253-sdot: build/libactivation-sdot.so
+	$(PYTHON) tools/benchmark-activation.py $< --test --require-sdot
+benchmark-m4253: build/libactivation-test.so
+	$(PYTHON) tools/benchmark-activation.py $<
+benchmark-m4253-sdot: build/libactivation-sdot.so
+	$(PYTHON) tools/benchmark-activation.py $< --require-sdot
+test-m4: test-m4253

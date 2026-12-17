@@ -1,0 +1,8 @@
+sdot=1 halfvec=1
+relative_l2=0.00418049 max_abs=7.42259
+bitwise median_ms=9.218200 weight_GB_s=17.933 speedup=1.000
+integer_scalar median_ms=19.087494 weight_GB_s=8.660 speedup=0.483
+quantize median_ms=0.001896 weight_GB_s=0.000 speedup=4863.202
+halfvec median_ms=8.169403 weight_GB_s=20.235 speedup=1.128
+sdot median_ms=5.321694 weight_GB_s=31.063 speedup=1.732
+sdot_total median_ms=5.340381 weight_GB_s=30.954 speedup=1.726
