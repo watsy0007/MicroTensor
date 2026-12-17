@@ -73,3 +73,10 @@ test-m4363c1:
 test-real-m4363c1: inspect-real-gguf validate-sequence
 	@test -f "$$QWEN" || { echo 'Set QWEN environment variable'; exit 1; }
 	$(PYTHON) tools/quant-lab-m4363c1.py ./build/inspect-real-gguf ./build/validate-sequence
+
+.PHONY: test-m4363c2
+build/libactivation-extended.so: native/activation_extended_q8.c native/activation_extended_q8.h
+	mkdir -p build
+	$(CC) -std=c11 -O3 -Wall -Wextra -Werror -fPIC -shared $< -lm -o $@
+test-m4363c2: build/libactivation-extended.so
+	$(PYTHON) tools/test-m4363c2.py ./build/libactivation-extended.so
