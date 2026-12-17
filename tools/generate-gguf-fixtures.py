@@ -87,3 +87,9 @@ layout_fixture('trailing', [a,b],96)
 
 layout_fixture('model', [b,a], 80, [entry('general.architecture',8,string(b'test')),entry('tokens',9,struct.pack('<IQ',8,2)+string(b'a')+string(b'bc'))])
 layout_fixture('model-duplicate', [a,b],80,[entry('key',4,struct.pack('<I',1))]*2)
+
+# M4.2.1: two rows, two blocks per row, different scales.
+qdesc = tensor(b'q8', [64, 2], 8)
+qprefix = header(1) + qdesc
+qpayload = b''.join(struct.pack('<e32b', scale, *range(-16, 16)) for scale in (0.5, -2.0, 0.0, 4.0))
+write('q8-rows.gguf', qprefix + bytes((-len(qprefix)) % 32) + qpayload)

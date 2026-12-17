@@ -105,3 +105,20 @@ test-m416: gguf-fixtures $(GGUF_OBJ) $(MAP_OBJ)
 	$(call mhs-build,TestGGUFMapped,build/test-m416,-itests,$(GGUF_HDR) $(MAP_HDR),$(GGUF_OBJ) $(MAP_OBJ))
 	./build/test-m416
 test-m4: test-m416
+
+# M4.2.1 scalar Q8_0 codec
+Q8_OBJ := build/quant_q8.o
+Q8_HDR := native/quant_q8.h
+$(Q8_OBJ): native/quant_q8.c $(Q8_HDR)
+	mkdir -p build
+	$(CC) -std=c11 -O3 -Wall -Wextra -Werror -c $< -o $@
+build/libq8-test.so: native/quant_q8.c $(Q8_HDR)
+	mkdir -p build
+	$(CC) -std=c11 -O3 -Wall -Wextra -Werror -shared -fPIC $< -lm -o $@
+.PHONY: test-q8-native test-m421
+test-q8-native: build/libq8-test.so
+	$(PYTHON) tests/test-q8-native.py $<
+test-m421: gguf-fixtures test-q8-native $(GGUF_OBJ) $(MAP_OBJ) $(Q8_OBJ)
+	$(call mhs-build,TestGGUFQuant,build/test-m421,-itests,$(GGUF_HDR) $(MAP_HDR) $(Q8_HDR),$(GGUF_OBJ) $(MAP_OBJ) $(Q8_OBJ))
+	./build/test-m421
+test-m4: test-m421
