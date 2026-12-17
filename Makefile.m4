@@ -122,3 +122,10 @@ test-m421: gguf-fixtures test-q8-native $(GGUF_OBJ) $(MAP_OBJ) $(Q8_OBJ)
 	$(call mhs-build,TestGGUFQuant,build/test-m421,-itests,$(GGUF_HDR) $(MAP_HDR) $(Q8_HDR),$(GGUF_OBJ) $(MAP_OBJ) $(Q8_OBJ))
 	./build/test-m421
 test-m4: test-m421
+
+# M4.2.2 zero-copy storage views
+.PHONY: test-m422
+test-m422: gguf-fixtures $(GGUF_OBJ) $(MAP_OBJ) $(Q8_OBJ)
+	$(call mhs-build,TestGGUFStorage,build/test-m422,-itests,$(GGUF_HDR) $(MAP_HDR) $(Q8_HDR),$(GGUF_OBJ) $(MAP_OBJ) $(Q8_OBJ))
+	./build/test-m422
+test-m4: test-m422
