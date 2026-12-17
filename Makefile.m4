@@ -138,3 +138,12 @@ test-m423: gguf-fixtures test-f32-native $(GGUF_OBJ) $(MAP_OBJ) $(Q8_OBJ)
 	$(call mhs-build,TestGGUFOperations,build/test-m423,-itests,$(GGUF_HDR) $(MAP_HDR) $(Q8_HDR),$(GGUF_OBJ) $(MAP_OBJ) $(Q8_OBJ))
 	./build/test-m423
 test-m4: test-m423
+
+# M4.2.4 fused scalar matvec
+.PHONY: test-matvec-native test-m424
+test-matvec-native: build/libq8-test.so
+	$(PYTHON) tests/test-matvec-native.py $<
+test-m424: gguf-fixtures test-matvec-native $(GGUF_OBJ) $(MAP_OBJ) $(Q8_OBJ)
+	$(call mhs-build,TestGGUFMatVec,build/test-m424,-itests,$(GGUF_HDR) $(MAP_HDR) $(Q8_HDR),$(GGUF_OBJ) $(MAP_OBJ) $(Q8_OBJ))
+	./build/test-m424
+test-m4: test-m424
