@@ -7,6 +7,20 @@ test-m431: inspect-real-gguf
 	$(PYTHON) tools/test-m431.py ./build/inspect-real-gguf
 test-m4: test-m431
 test-real-m431: inspect-real-gguf
-	test -n "$(SMOL_MODEL)" && test -n "$(QWEN_MODEL)"
-	./build/inspect-real-gguf "$(SMOL_MODEL)"
-	./build/inspect-real-gguf "$(QWEN_MODEL)"
+	@test -f "$$SMOL" && test -f "$$QWEN" || { echo 'Set SMOL and QWEN environment variables'; exit 1; }
+	./build/inspect-real-gguf "$$SMOL"
+	./build/inspect-real-gguf "$$QWEN"
+
+.PHONY: validate-embedding test-real-m432
+validate-embedding: $(GGUF_OBJ) $(MAP_OBJ) $(Q8_OBJ)
+	$(call mhs-build,ValidateEmbedding,build/validate-embedding,-iapp,$(GGUF_HDR) $(MAP_HDR) $(Q8_HDR),$(GGUF_OBJ) $(MAP_OBJ) $(Q8_OBJ))
+test-real-m432: inspect-real-gguf validate-embedding
+	@test -f "$$SMOL" && test -f "$$QWEN" || { echo 'Set SMOL and QWEN environment variables'; exit 1; }
+	$(PYTHON) tools/test-m432.py ./build/inspect-real-gguf ./build/validate-embedding
+
+.PHONY: validate-attention test-real-m433
+validate-attention: $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS)
+	$(call mhs-build,ValidateAttention,build/validate-attention,-iapp,$(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR),$(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS))
+test-real-m433: inspect-real-gguf validate-attention
+	@test -f "$$SMOL" && test -f "$$QWEN" || { echo 'Set SMOL and QWEN environment variables'; exit 1; }
+	$(PYTHON) tools/test-m433.py ./build/inspect-real-gguf ./build/validate-attention
