@@ -45,3 +45,10 @@ validate-forward: $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS)
 test-real-m436: inspect-real-gguf validate-forward
 	@test -f "$$SMOL" && test -f "$$QWEN" || { echo 'Set SMOL and QWEN environment variables'; exit 1; }
 	$(PYTHON) tools/test-m436.py ./build/inspect-real-gguf ./build/validate-forward
+
+.PHONY: validate-sequence test-real-m4362
+validate-sequence: $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS)
+	$(call mhs-build,ValidateSequence,build/validate-sequence,-iapp,$(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR),$(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS))
+test-real-m4362: inspect-real-gguf validate-sequence
+	@test -f "$$SMOL" && test -f "$$QWEN" || { echo 'Set SMOL and QWEN environment variables'; exit 1; }
+	$(PYTHON) tools/test-m4362.py ./build/inspect-real-gguf ./build/validate-sequence

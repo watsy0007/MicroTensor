@@ -65,10 +65,10 @@ logits=[20.382471,14.606089,19.120152,12.751703,13.429901,13.677404,17.785267,13
          127619 combinator file size
           22526 cells at start
         5000000 cells heap size (80000000 bytes)
-     1388505891 cells allocated (4099.7 Mbyte/s)
+     1388505891 cells allocated (3983.5 Mbyte/s)
             284 GCs
          158331 max cells used
-     1207515652 reductions (222.8 Mred/s)
+     1207515652 reductions (216.5 Mred/s)
           12075 yields (0 resched)
               0 functions compiled (0 bytes of code)
              16 array alloc
@@ -86,8 +86,8 @@ logits=[20.382471,14.606089,19.120152,12.751703,13.429901,13.677404,17.785267,13
               0 weakptr alloc
               0 weakptr free
              49 case arity entries (1767 bytes)
-           5.42s total expired time
-           0.48s gc expired time = 8.9% (0.12s mark + 0.36s scan)
+           5.58s total expired time
+           0.48s gc expired time = 8.6% (0.13s mark + 0.35s scan)
            0.00s jit compiler expired time = 0.0%
  GC reductions A=1053, K=52, I=608, int=8590, flip=118, BI=14, BxI=38, C'BxI=4, CC=8, C'I=0, C'BBCP=0, S'I=0, B'I=0, ZI=0, ZK=0, CI=0, KI=0, BK=0, BB=5, C_C=0
  special reductions B'=0 K4=0 K3=0 K2=0 C'B=0, Z=0, R=0
