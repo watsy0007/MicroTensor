@@ -103,3 +103,11 @@ test-m4363c3-sdot: build/libactivation-fused.so
 	$(PYTHON) tools/benchmark-m4363c3.py $< --test --require-sdot
 benchmark-m4363c3: build/libactivation-fused.so
 	$(PYTHON) tools/benchmark-m4363c3.py $< --require-sdot
+
+.PHONY: test-m4363c3a test-m4363c3a-sdot benchmark-m4363c3a
+test-m4363c3a: build/libactivation-fused.so
+	$(PYTHON) tools/benchmark-m4363c3a.py $< --test
+test-m4363c3a-sdot: build/libactivation-fused.so
+	$(PYTHON) tools/benchmark-m4363c3a.py $< --test --require-sdot
+benchmark-m4363c3a: build/libactivation-fused.so
+	$(PYTHON) tools/benchmark-m4363c3a.py $< --require-sdot

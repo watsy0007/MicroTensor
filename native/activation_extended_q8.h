@@ -13,4 +13,8 @@ int mt_outlier_matvec(const uint8_t *, int64_t, const int8_t *, const float *, c
 int mt_extended_sdot_available(void);
 int mt_dual_sdot(const uint8_t *, int64_t, const int8_t *, const float *, const int8_t *, const float *, int64_t, float *, int64_t);
 int mt_outlier_sdot(const uint8_t *, int64_t, const int8_t *, const float *, const uint8_t *, const float *, int64_t, float *, int64_t);
+int mt_dual_opt1(const uint8_t *, int64_t, const int8_t *, const float *, const int8_t *, const float *, int64_t, float *, int64_t);
+int mt_dual_opt2(const uint8_t *, int64_t, const int8_t *, const float *, const int8_t *, const float *, int64_t, float *, int64_t);
+int mt_dual_opt4(const uint8_t *, int64_t, const int8_t *, const float *, const int8_t *, const float *, int64_t, float *, int64_t);
+int mt_outlier_branchless(const uint8_t *, int64_t, const int8_t *, const float *, const uint8_t *, const float *, int64_t, float *, int64_t);
 #endif

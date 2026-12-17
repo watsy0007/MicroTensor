@@ -1,0 +1,191 @@
+sdot=1
+benchmark width=1024 rows=1024
+dual relative_l2_vs_scalar=1.8904805e-07
+dual_opt1 relative_l2_vs_scalar=1.4445613e-07
+dual_opt2 relative_l2_vs_scalar=1.097456e-07
+dual_opt4 relative_l2_vs_scalar=9.5124661e-08
+outlier relative_l2_vs_scalar=9.3588501e-08
+outlier_branchless relative_l2_vs_scalar=9.3588501e-08
+bitwise relative_l2_vs_float=0
+strict_scalar relative_l2_vs_float=0.0091836994
+halfvec relative_l2_vs_float=0
+strict_sdot relative_l2_vs_float=0.009183697
+dual_scalar relative_l2_vs_float=4.4875625e-05
+dual_sdot relative_l2_vs_float=4.4881104e-05
+dual_opt1 relative_l2_vs_float=4.4874031e-05
+dual_opt2 relative_l2_vs_float=4.4872488e-05
+dual_opt4 relative_l2_vs_float=4.4871071e-05
+outlier_scalar relative_l2_vs_float=7.401941e-05
+outlier_sdot relative_l2_vs_float=7.4019475e-05
+outlier_branchless relative_l2_vs_float=7.4019475e-05
+bitwise median_ms=0.064125 p10_ms=0.064000 p90_ms=0.069625 weight_GB_s=17.374 speedup_vs_halfvec=0.891 speedup_vs_sdot=0.307
+strict_scalar median_ms=0.131834 p10_ms=0.131668 p90_ms=0.139710 weight_GB_s=8.451 speedup_vs_halfvec=0.433 speedup_vs_sdot=0.149
+halfvec median_ms=0.057125 p10_ms=0.056917 p90_ms=0.057417 weight_GB_s=19.503 speedup_vs_halfvec=1.000 speedup_vs_sdot=0.345
+strict_sdot median_ms=0.019709 p10_ms=0.019583 p90_ms=0.020209 weight_GB_s=56.528 speedup_vs_halfvec=2.898 speedup_vs_sdot=1.000
+dual_scalar median_ms=0.198376 p10_ms=0.196543 p90_ms=0.203876 weight_GB_s=5.616 speedup_vs_halfvec=0.288 speedup_vs_sdot=0.099
+dual_sdot median_ms=0.041208 p10_ms=0.041125 p90_ms=0.043834 weight_GB_s=27.036 speedup_vs_halfvec=1.386 speedup_vs_sdot=0.478
+dual_opt1 median_ms=0.028583 p10_ms=0.028500 p90_ms=0.028626 weight_GB_s=38.978 speedup_vs_halfvec=1.999 speedup_vs_sdot=0.690
+dual_opt2 median_ms=0.026833 p10_ms=0.026750 p90_ms=0.026959 weight_GB_s=41.520 speedup_vs_halfvec=2.129 speedup_vs_sdot=0.735
+dual_opt4 median_ms=0.024583 p10_ms=0.024375 p90_ms=0.026709 weight_GB_s=45.320 speedup_vs_halfvec=2.324 speedup_vs_sdot=0.802
+outlier_scalar median_ms=0.410378 p10_ms=0.405628 p90_ms=0.428503 weight_GB_s=2.715 speedup_vs_halfvec=0.139 speedup_vs_sdot=0.048
+outlier_sdot median_ms=0.025542 p10_ms=0.025417 p90_ms=0.031917 weight_GB_s=43.619 speedup_vs_halfvec=2.237 speedup_vs_sdot=0.772
+outlier_branchless median_ms=0.029042 p10_ms=0.028917 p90_ms=0.029167 weight_GB_s=38.362 speedup_vs_halfvec=1.967 speedup_vs_sdot=0.679
+strict_quantize median_ms=0.003042 p10_ms=0.002958 p90_ms=0.003166 weight_GB_s=0.000 speedup_vs_halfvec=18.779 speedup_vs_sdot=6.479
+dual_quantize median_ms=0.004917 p10_ms=0.004833 p90_ms=0.005000 weight_GB_s=0.000 speedup_vs_halfvec=11.618 speedup_vs_sdot=4.008
+outlier_quantize median_ms=0.004209 p10_ms=0.004166 p90_ms=0.004333 weight_GB_s=0.000 speedup_vs_halfvec=13.572 speedup_vs_sdot=4.683
+strict_total median_ms=0.022125 p10_ms=0.022042 p90_ms=0.022250 weight_GB_s=50.355 speedup_vs_halfvec=2.582 speedup_vs_sdot=0.891
+dual_total median_ms=0.045917 p10_ms=0.045750 p90_ms=0.046084 weight_GB_s=24.264 speedup_vs_halfvec=1.244 speedup_vs_sdot=0.429
+outlier_total median_ms=0.029667 p10_ms=0.029542 p90_ms=0.032917 weight_GB_s=37.554 speedup_vs_halfvec=1.926 speedup_vs_sdot=0.664
+width=1024 rows=1024 bytes=1114112 completed
+benchmark width=1024 rows=2048
+dual relative_l2_vs_scalar=1.9211318e-07
+dual_opt1 relative_l2_vs_scalar=1.3889218e-07
+dual_opt2 relative_l2_vs_scalar=1.1001282e-07
+dual_opt4 relative_l2_vs_scalar=9.6983415e-08
+outlier relative_l2_vs_scalar=9.228065e-08
+outlier_branchless relative_l2_vs_scalar=9.228065e-08
+bitwise relative_l2_vs_float=0
+strict_scalar relative_l2_vs_float=0.0091132755
+halfvec relative_l2_vs_float=0
+strict_sdot relative_l2_vs_float=0.0091132796
+dual_scalar relative_l2_vs_float=4.259356e-05
+dual_sdot relative_l2_vs_float=4.2602349e-05
+dual_opt1 relative_l2_vs_float=4.2603034e-05
+dual_opt2 relative_l2_vs_float=4.2594286e-05
+dual_opt4 relative_l2_vs_float=4.2597957e-05
+outlier_scalar relative_l2_vs_float=6.7711223e-05
+outlier_sdot relative_l2_vs_float=6.7708749e-05
+outlier_branchless relative_l2_vs_float=6.7708749e-05
+bitwise median_ms=0.127126 p10_ms=0.126750 p90_ms=0.129584 weight_GB_s=17.528 speedup_vs_halfvec=0.892 speedup_vs_sdot=0.298
+strict_scalar median_ms=0.260585 p10_ms=0.260460 p90_ms=0.268043 weight_GB_s=8.551 speedup_vs_halfvec=0.435 speedup_vs_sdot=0.145
+halfvec median_ms=0.113335 p10_ms=0.112918 p90_ms=0.115792 weight_GB_s=19.661 speedup_vs_halfvec=1.000 speedup_vs_sdot=0.334
+strict_sdot median_ms=0.037833 p10_ms=0.037584 p90_ms=0.039001 weight_GB_s=58.896 speedup_vs_halfvec=2.996 speedup_vs_sdot=1.000
+dual_scalar median_ms=0.394170 p10_ms=0.390336 p90_ms=0.409961 weight_GB_s=5.653 speedup_vs_halfvec=0.288 speedup_vs_sdot=0.096
+dual_sdot median_ms=0.082209 p10_ms=0.082125 p90_ms=0.084959 weight_GB_s=27.104 speedup_vs_halfvec=1.379 speedup_vs_sdot=0.460
+dual_opt1 median_ms=0.057292 p10_ms=0.056083 p90_ms=0.059917 weight_GB_s=38.892 speedup_vs_halfvec=1.978 speedup_vs_sdot=0.660
+dual_opt2 median_ms=0.053876 p10_ms=0.052333 p90_ms=0.054083 weight_GB_s=41.358 speedup_vs_halfvec=2.104 speedup_vs_sdot=0.702
+dual_opt4 median_ms=0.048917 p10_ms=0.047667 p90_ms=0.049084 weight_GB_s=45.551 speedup_vs_halfvec=2.317 speedup_vs_sdot=0.773
+outlier_scalar median_ms=0.826297 p10_ms=0.823422 p90_ms=0.859672 weight_GB_s=2.697 speedup_vs_halfvec=0.137 speedup_vs_sdot=0.046
+outlier_sdot median_ms=0.050500 p10_ms=0.050376 p90_ms=0.053542 weight_GB_s=44.123 speedup_vs_halfvec=2.244 speedup_vs_sdot=0.749
+outlier_branchless median_ms=0.058000 p10_ms=0.056500 p90_ms=0.061917 weight_GB_s=38.418 speedup_vs_halfvec=1.954 speedup_vs_sdot=0.652
+strict_quantize median_ms=0.003375 p10_ms=0.003125 p90_ms=0.007834 weight_GB_s=0.000 speedup_vs_halfvec=33.581 speedup_vs_sdot=11.210
+dual_quantize median_ms=0.005042 p10_ms=0.004958 p90_ms=0.006000 weight_GB_s=0.000 speedup_vs_halfvec=22.478 speedup_vs_sdot=7.504
+outlier_quantize median_ms=0.004291 p10_ms=0.004250 p90_ms=0.005417 weight_GB_s=0.000 speedup_vs_halfvec=26.412 speedup_vs_sdot=8.817
+strict_total median_ms=0.040042 p10_ms=0.039625 p90_ms=0.046001 weight_GB_s=55.647 speedup_vs_halfvec=2.830 speedup_vs_sdot=0.945
+dual_total median_ms=0.087000 p10_ms=0.086792 p90_ms=0.090876 weight_GB_s=25.612 speedup_vs_halfvec=1.303 speedup_vs_sdot=0.435
+outlier_total median_ms=0.054875 p10_ms=0.054625 p90_ms=0.061208 weight_GB_s=40.605 speedup_vs_halfvec=2.065 speedup_vs_sdot=0.689
+width=1024 rows=2048 bytes=2228224 completed
+benchmark width=1024 rows=3072
+dual relative_l2_vs_scalar=1.8485398e-07
+dual_opt1 relative_l2_vs_scalar=1.3886927e-07
+dual_opt2 relative_l2_vs_scalar=1.0696146e-07
+dual_opt4 relative_l2_vs_scalar=9.759403e-08
+outlier relative_l2_vs_scalar=9.1770168e-08
+outlier_branchless relative_l2_vs_scalar=9.1770168e-08
+bitwise relative_l2_vs_float=0
+strict_scalar relative_l2_vs_float=0.0089013046
+halfvec relative_l2_vs_float=0
+strict_sdot relative_l2_vs_float=0.0089013036
+dual_scalar relative_l2_vs_float=4.4415398e-05
+dual_sdot relative_l2_vs_float=4.4412681e-05
+dual_opt1 relative_l2_vs_float=4.4412726e-05
+dual_opt2 relative_l2_vs_float=4.4412932e-05
+dual_opt4 relative_l2_vs_float=4.4413031e-05
+outlier_scalar relative_l2_vs_float=6.7114918e-05
+outlier_sdot relative_l2_vs_float=6.7115085e-05
+outlier_branchless relative_l2_vs_float=6.7115085e-05
+bitwise median_ms=0.187210 p10_ms=0.186751 p90_ms=0.191127 weight_GB_s=17.853 speedup_vs_halfvec=0.889 speedup_vs_sdot=0.277
+strict_scalar median_ms=0.396377 p10_ms=0.389252 p90_ms=0.399878 weight_GB_s=8.432 speedup_vs_halfvec=0.420 speedup_vs_sdot=0.131
+halfvec median_ms=0.166376 p10_ms=0.165418 p90_ms=0.171168 weight_GB_s=20.089 speedup_vs_halfvec=1.000 speedup_vs_sdot=0.312
+strict_sdot median_ms=0.051917 p10_ms=0.051500 p90_ms=0.052209 weight_GB_s=64.378 speedup_vs_halfvec=3.205 speedup_vs_sdot=1.000
+dual_scalar median_ms=0.597837 p10_ms=0.587546 p90_ms=0.616045 weight_GB_s=5.591 speedup_vs_halfvec=0.278 speedup_vs_sdot=0.087
+dual_sdot median_ms=0.118959 p10_ms=0.118834 p90_ms=0.126209 weight_GB_s=28.097 speedup_vs_halfvec=1.399 speedup_vs_sdot=0.436
+dual_opt1 median_ms=0.081292 p10_ms=0.081042 p90_ms=0.084250 weight_GB_s=41.115 speedup_vs_halfvec=2.047 speedup_vs_sdot=0.639
+dual_opt2 median_ms=0.077667 p10_ms=0.077334 p90_ms=0.080375 weight_GB_s=43.034 speedup_vs_halfvec=2.142 speedup_vs_sdot=0.668
+dual_opt4 median_ms=0.070584 p10_ms=0.070334 p90_ms=0.073626 weight_GB_s=47.353 speedup_vs_halfvec=2.357 speedup_vs_sdot=0.736
+outlier_scalar median_ms=1.233133 p10_ms=1.221842 p90_ms=1.239758 weight_GB_s=2.710 speedup_vs_halfvec=0.135 speedup_vs_sdot=0.042
+outlier_sdot median_ms=0.072792 p10_ms=0.072626 p90_ms=0.073001 weight_GB_s=45.916 speedup_vs_halfvec=2.286 speedup_vs_sdot=0.713
+outlier_branchless median_ms=0.083667 p10_ms=0.083542 p90_ms=0.088125 weight_GB_s=39.948 speedup_vs_halfvec=1.989 speedup_vs_sdot=0.621
+strict_quantize median_ms=0.003292 p10_ms=0.003042 p90_ms=0.003792 weight_GB_s=0.000 speedup_vs_halfvec=50.539 speedup_vs_sdot=15.771
+dual_quantize median_ms=0.005083 p10_ms=0.004958 p90_ms=0.005208 weight_GB_s=0.000 speedup_vs_halfvec=32.732 speedup_vs_sdot=10.214
+outlier_quantize median_ms=0.004375 p10_ms=0.004291 p90_ms=0.004666 weight_GB_s=0.000 speedup_vs_halfvec=38.029 speedup_vs_sdot=11.867
+strict_total median_ms=0.054000 p10_ms=0.053875 p90_ms=0.054583 weight_GB_s=61.895 speedup_vs_halfvec=3.081 speedup_vs_sdot=0.961
+dual_total median_ms=0.123584 p10_ms=0.123293 p90_ms=0.129459 weight_GB_s=27.045 speedup_vs_halfvec=1.346 speedup_vs_sdot=0.420
+outlier_total median_ms=0.077668 p10_ms=0.076875 p90_ms=0.085376 weight_GB_s=43.034 speedup_vs_halfvec=2.142 speedup_vs_sdot=0.668
+width=1024 rows=3072 bytes=3342336 completed
+benchmark width=3072 rows=1024
+dual relative_l2_vs_scalar=2.9517727e-07
+dual_opt1 relative_l2_vs_scalar=2.1605963e-07
+dual_opt2 relative_l2_vs_scalar=1.6116544e-07
+dual_opt4 relative_l2_vs_scalar=1.2351246e-07
+outlier relative_l2_vs_scalar=1.3787208e-07
+outlier_branchless relative_l2_vs_scalar=1.3787208e-07
+bitwise relative_l2_vs_float=0
+strict_scalar relative_l2_vs_float=0.0089197146
+halfvec relative_l2_vs_float=0
+strict_sdot relative_l2_vs_float=0.0089197306
+dual_scalar relative_l2_vs_float=4.2872767e-05
+dual_sdot relative_l2_vs_float=4.2874557e-05
+dual_opt1 relative_l2_vs_float=4.2877098e-05
+dual_opt2 relative_l2_vs_float=4.2871156e-05
+dual_opt4 relative_l2_vs_float=4.2875025e-05
+outlier_scalar relative_l2_vs_float=7.5301608e-05
+outlier_sdot relative_l2_vs_float=7.5303649e-05
+outlier_branchless relative_l2_vs_float=7.5303649e-05
+bitwise median_ms=0.185627 p10_ms=0.184085 p90_ms=0.194834 weight_GB_s=18.006 speedup_vs_halfvec=0.886 speedup_vs_sdot=0.273
+strict_scalar median_ms=0.391795 p10_ms=0.389211 p90_ms=0.403544 weight_GB_s=8.531 speedup_vs_halfvec=0.420 speedup_vs_sdot=0.129
+halfvec median_ms=0.164543 p10_ms=0.162584 p90_ms=0.169709 weight_GB_s=20.313 speedup_vs_halfvec=1.000 speedup_vs_sdot=0.308
+strict_sdot median_ms=0.050626 p10_ms=0.050251 p90_ms=0.053751 weight_GB_s=66.020 speedup_vs_halfvec=3.250 speedup_vs_sdot=1.000
+dual_scalar median_ms=0.593004 p10_ms=0.586588 p90_ms=0.607379 weight_GB_s=5.636 speedup_vs_halfvec=0.277 speedup_vs_sdot=0.085
+dual_sdot median_ms=0.144334 p10_ms=0.142501 p90_ms=0.154585 weight_GB_s=23.157 speedup_vs_halfvec=1.140 speedup_vs_sdot=0.351
+dual_opt1 median_ms=0.085167 p10_ms=0.084376 p90_ms=0.089709 weight_GB_s=39.244 speedup_vs_halfvec=1.932 speedup_vs_sdot=0.594
+dual_opt2 median_ms=0.077375 p10_ms=0.077208 p90_ms=0.083543 weight_GB_s=43.197 speedup_vs_halfvec=2.127 speedup_vs_sdot=0.654
+dual_opt4 median_ms=0.069209 p10_ms=0.069083 p90_ms=0.073251 weight_GB_s=48.293 speedup_vs_halfvec=2.377 speedup_vs_sdot=0.731
+outlier_scalar median_ms=1.222717 p10_ms=1.212842 p90_ms=1.233342 weight_GB_s=2.734 speedup_vs_halfvec=0.135 speedup_vs_sdot=0.041
+outlier_sdot median_ms=0.074626 p10_ms=0.074251 p90_ms=0.074792 weight_GB_s=44.788 speedup_vs_halfvec=2.205 speedup_vs_sdot=0.678
+outlier_branchless median_ms=0.082792 p10_ms=0.082667 p90_ms=0.082959 weight_GB_s=40.370 speedup_vs_halfvec=1.987 speedup_vs_sdot=0.611
+strict_quantize median_ms=0.004000 p10_ms=0.003792 p90_ms=0.005458 weight_GB_s=0.000 speedup_vs_halfvec=41.136 speedup_vs_sdot=12.656
+dual_quantize median_ms=0.007875 p10_ms=0.007751 p90_ms=0.008166 weight_GB_s=0.000 speedup_vs_halfvec=20.894 speedup_vs_sdot=6.429
+outlier_quantize median_ms=0.006250 p10_ms=0.006000 p90_ms=0.007375 weight_GB_s=0.000 speedup_vs_halfvec=26.327 speedup_vs_sdot=8.100
+strict_total median_ms=0.053834 p10_ms=0.053333 p90_ms=0.054000 weight_GB_s=62.086 speedup_vs_halfvec=3.056 speedup_vs_sdot=0.940
+dual_total median_ms=0.152876 p10_ms=0.151751 p90_ms=0.155085 weight_GB_s=21.863 speedup_vs_halfvec=1.076 speedup_vs_sdot=0.331
+outlier_total median_ms=0.080584 p10_ms=0.080375 p90_ms=0.081292 weight_GB_s=41.476 speedup_vs_halfvec=2.042 speedup_vs_sdot=0.628
+width=3072 rows=1024 bytes=3342336 completed
+benchmark width=2048 rows=1024
+dual relative_l2_vs_scalar=2.512761e-07
+dual_opt1 relative_l2_vs_scalar=1.9298021e-07
+dual_opt2 relative_l2_vs_scalar=1.3602831e-07
+dual_opt4 relative_l2_vs_scalar=1.1488727e-07
+outlier relative_l2_vs_scalar=1.1978858e-07
+outlier_branchless relative_l2_vs_scalar=1.1978858e-07
+bitwise relative_l2_vs_float=0
+strict_scalar relative_l2_vs_float=0.0088502168
+halfvec relative_l2_vs_float=0
+strict_sdot relative_l2_vs_float=0.0088502158
+dual_scalar relative_l2_vs_float=4.1152355e-05
+dual_sdot relative_l2_vs_float=4.1154542e-05
+dual_opt1 relative_l2_vs_float=4.1162341e-05
+dual_opt2 relative_l2_vs_float=4.1159719e-05
+dual_opt4 relative_l2_vs_float=4.1147961e-05
+outlier_scalar relative_l2_vs_float=7.5135031e-05
+outlier_sdot relative_l2_vs_float=7.5134364e-05
+outlier_branchless relative_l2_vs_float=7.5134364e-05
+bitwise median_ms=0.124501 p10_ms=0.124418 p90_ms=0.130042 weight_GB_s=17.897 speedup_vs_halfvec=0.888 speedup_vs_sdot=0.278
+strict_scalar median_ms=0.263294 p10_ms=0.260335 p90_ms=0.270210 weight_GB_s=8.463 speedup_vs_halfvec=0.420 speedup_vs_sdot=0.131
+halfvec median_ms=0.110501 p10_ms=0.110126 p90_ms=0.113084 weight_GB_s=20.165 speedup_vs_halfvec=1.000 speedup_vs_sdot=0.313
+strict_sdot median_ms=0.034583 p10_ms=0.034417 p90_ms=0.034750 weight_GB_s=64.431 speedup_vs_halfvec=3.195 speedup_vs_sdot=1.000
+dual_scalar median_ms=0.394045 p10_ms=0.391336 p90_ms=0.399836 weight_GB_s=5.655 speedup_vs_halfvec=0.280 speedup_vs_sdot=0.088
+dual_sdot median_ms=0.084168 p10_ms=0.083667 p90_ms=0.085709 weight_GB_s=26.474 speedup_vs_halfvec=1.313 speedup_vs_sdot=0.411
+dual_opt1 median_ms=0.054501 p10_ms=0.054375 p90_ms=0.057459 weight_GB_s=40.884 speedup_vs_halfvec=2.028 speedup_vs_sdot=0.635
+dual_opt2 median_ms=0.051292 p10_ms=0.051083 p90_ms=0.054125 weight_GB_s=43.442 speedup_vs_halfvec=2.154 speedup_vs_sdot=0.674
+dual_opt4 median_ms=0.046126 p10_ms=0.046042 p90_ms=0.046209 weight_GB_s=48.307 speedup_vs_halfvec=2.396 speedup_vs_sdot=0.750
+outlier_scalar median_ms=0.815672 p10_ms=0.808172 p90_ms=0.827964 weight_GB_s=2.732 speedup_vs_halfvec=0.135 speedup_vs_sdot=0.042
+outlier_sdot median_ms=0.048083 p10_ms=0.048042 p90_ms=0.050792 weight_GB_s=46.341 speedup_vs_halfvec=2.298 speedup_vs_sdot=0.719
+outlier_branchless median_ms=0.055209 p10_ms=0.055042 p90_ms=0.058167 weight_GB_s=40.360 speedup_vs_halfvec=2.002 speedup_vs_sdot=0.626
+strict_quantize median_ms=0.003541 p10_ms=0.003458 p90_ms=0.003625 weight_GB_s=0.000 speedup_vs_halfvec=31.206 speedup_vs_sdot=9.766
+dual_quantize median_ms=0.006417 p10_ms=0.006333 p90_ms=0.006709 weight_GB_s=0.000 speedup_vs_halfvec=17.220 speedup_vs_sdot=5.389
+outlier_quantize median_ms=0.005250 p10_ms=0.005125 p90_ms=0.005459 weight_GB_s=0.000 speedup_vs_halfvec=21.048 speedup_vs_sdot=6.587
+strict_total median_ms=0.037292 p10_ms=0.037208 p90_ms=0.038000 weight_GB_s=59.751 speedup_vs_halfvec=2.963 speedup_vs_sdot=0.927
+dual_total median_ms=0.090084 p10_ms=0.089875 p90_ms=0.091959 weight_GB_s=24.735 speedup_vs_halfvec=1.227 speedup_vs_sdot=0.384
+outlier_total median_ms=0.053292 p10_ms=0.053125 p90_ms=0.056084 weight_GB_s=41.812 speedup_vs_halfvec=2.074 speedup_vs_sdot=0.649
+width=2048 rows=1024 bytes=2228224 completed
