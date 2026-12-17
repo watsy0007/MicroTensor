@@ -1,3 +1,4 @@
+{-# LANGUAGE ForeignFunctionInterface #-}
 module GGUF.Forward (forwardSingle, forwardSequence) where
 import GGUF.Architecture
 import GGUF.Mapped (MappedModel, mappedDescriptor)
@@ -7,6 +8,8 @@ import GGUF.Operations
 import GGUF.Activation (floatMatVecInto)
 import GGUF.Backend
 import Control.Monad (forM_, unless)
+import Data.Int (Int64)
+import Foreign.Ptr (Ptr)
 import Foreign.Storable (peekElemOff, pokeElemOff)
 
 -- Position zero, one token, no cache. Softmax of a single score is one.
@@ -129,12 +132,7 @@ forwardSequence m tokens emit = do
                     normalize "ffn_norm"
                     project "ffn_gate" z g
                     project "ffn_up" z u
-                    withBufferPtr g $ \gp -> withBufferPtr u $ \up ->
-                        forM_ [0..fromInteger f-1] $ \j -> do
-                            a <- peekElemOff gp j
-                            b <- peekElemOff up j
-                            let e = exp (negate (abs a)); h = if a >= 0 then a/(1+e) else a*e/(1+e)
-                            pokeElemOff gp j (h*b)
+                    withBufferPtr g $ \gp -> withBufferPtr u $ \up -> fwGate (fromInteger f) gp up
                     project "ffn_down" g y
                     add d y x
                     emit (show pos ++ "_layer_" ++ show i) d x
@@ -144,60 +142,24 @@ forwardSequence m tokens emit = do
                 floatMatVecInto backend out x logits
                 emit (show pos ++ "_logits") (vocabulary s) logits
 
+foreign import ccall "mt_fw_copy" fwCopy :: Int64 -> Ptr Float -> Ptr Float -> IO ()
+foreign import ccall "mt_fw_add" fwAdd :: Int64 -> Ptr Float -> Ptr Float -> IO ()
+foreign import ccall "mt_fw_norm" fwNorm :: Int64 -> Int64 -> Double -> Ptr Float -> Ptr Float -> IO ()
+foreign import ccall "mt_fw_gate" fwGate :: Int64 -> Ptr Float -> Ptr Float -> IO ()
+foreign import ccall "mt_fw_rope" fwRope :: Int64 -> Int64 -> Int64 -> Double -> Int64 -> Ptr Float -> IO ()
+foreign import ccall "mt_fw_attend" fwAttend :: Int64 -> Int64 -> Int64 -> Int64 -> Int64 -> Int64 -> Ptr Float -> Ptr Float -> Ptr Float -> Ptr Float -> Ptr Float -> Ptr Float -> Ptr Float -> IO ()
 copy :: Integer -> FloatBuffer -> FloatBuffer -> IO ()
-copy n a b = withBufferPtr a $ \p -> withBufferPtr b $ \q ->
-    forM_ [0..fromInteger n-1] $ \i -> peekElemOff p i >>= pokeElemOff q i
+copy n a b = withBufferPtr a $ \p -> withBufferPtr b $ \q -> fwCopy (fromInteger n) p q
 add :: Integer -> FloatBuffer -> FloatBuffer -> IO ()
-add n a b = withBufferPtr a $ \p -> withBufferPtr b $ \q ->
-    forM_ [0..fromInteger n-1] $ \i -> do
-        x <- peekElemOff p i; y <- peekElemOff q i; pokeElemOff q i (x+y)
+add n a b = withBufferPtr a $ \p -> withBufferPtr b $ \q -> fwAdd (fromInteger n) p q
 rms :: Integer -> Double -> FloatBuffer -> FloatBuffer -> IO ()
-rms n eps w x = withBufferPtr w $ \wp -> withBufferPtr x $ \p -> do
-    xs <- mapM (peekElemOff p) [0..fromInteger n-1]
-    let scale = realToFrac (1 / sqrt (sum (map (\a -> let z = realToFrac a :: Double in z*z) xs) / fromInteger n + eps)) :: Float
-    forM_ [0..fromInteger n-1] $ \i -> do
-        a <- peekElemOff p i; b <- peekElemOff wp i; pokeElemOff p i (a*scale*b)
-
+rms n = headNorm n 1
 headNorm :: Integer -> Integer -> Double -> FloatBuffer -> FloatBuffer -> IO ()
-headNorm width count eps weights x = withBufferPtr weights $ \w -> withBufferPtr x $ \p ->
-    forM_ [0..fromInteger count-1] $ \h -> do
-        let n = fromInteger width; base = h*n
-        xs <- mapM (peekElemOff p) [base..base+n-1]
-        let scale = realToFrac (1 / sqrt (sum (map (\a -> let z = realToFrac a :: Double in z*z) xs) / fromInteger width + eps)) :: Float
-        forM_ [0..n-1] $ \j -> do
-            a <- peekElemOff p (base+j); b <- peekElemOff w j
-            pokeElemOff p (base+j) (a*scale*b)
-
+headNorm width count eps weights x = withBufferPtr weights $ \w -> withBufferPtr x $ \p -> fwNorm (fromInteger width) (fromInteger count) eps w p
 rotate :: ModelSpec -> Integer -> Integer -> FloatBuffer -> IO ()
-rotate s pos nh x = withBufferPtr x $ \p ->
-    forM_ [0..nh-1] $ \h -> forM_ [0..headDim s `div` 2-1] $ \j -> do
-        let k = headDim s; base = h*k
-            (a,b) = if architecture s == Qwen3 then (base+j,base+j+k `div` 2) else (base+2*j,base+2*j+1)
-            angle = fromInteger pos / (ropeTheta s ** (fromInteger (2*j) / fromInteger k))
-            c = realToFrac (cos angle); t = realToFrac (sin angle)
-        u <- peekElemOff p (fromInteger a); v <- peekElemOff p (fromInteger b)
-        pokeElemOff p (fromInteger a) (u*c-v*t)
-        pokeElemOff p (fromInteger b) (u*t+v*c)
-
--- Only initialized positions 0..pos are read. Cache is scoped to this sequence.
+rotate s pos nh x = withBufferPtr x $ \p -> fwRope (fromInteger (headDim s)) (fromInteger nh) (fromInteger pos) (ropeTheta s) (if architecture s == Qwen3 then 1 else 0) p
 attend :: ModelSpec -> Integer -> Integer -> Integer -> FloatBuffer -> FloatBuffer -> FloatBuffer -> FloatBuffer -> FloatBuffer -> FloatBuffer -> FloatBuffer -> IO ()
 attend s count layer pos qb kb vb kc vc scores ab =
     withBufferPtr qb $ \qp -> withBufferPtr kb $ \kp -> withBufferPtr vb $ \vp ->
-    withBufferPtr kc $ \ck -> withBufferPtr vc $ \cv -> withBufferPtr scores $ \sp -> withBufferPtr ab $ \ap -> do
-        let k = headDim s; width = kvHeads s*k; group = heads s `div` kvHeads s
-            ix t j = fromInteger ((layer*count+t)*width+j)
-        forM_ [0..width-1] $ \j -> do
-            a <- peekElemOff kp (fromInteger j); b <- peekElemOff vp (fromInteger j)
-            pokeElemOff ck (ix pos j) a; pokeElemOff cv (ix pos j) b
-        forM_ [0..heads s-1] $ \h -> do
-            let base = (h `div` group)*k
-            forM_ [0..pos] $ \t -> do
-                products <- mapM (\j -> do
-                    a <- peekElemOff qp (fromInteger (h*k+j)); b <- peekElemOff ck (ix t (base+j))
-                    return (realToFrac a * realToFrac b :: Double)) [0..k-1]
-                pokeElemOff sp (fromInteger t) (realToFrac (sum products / sqrt (fromInteger k)))
-            raw <- mapM (peekElemOff sp . fromInteger) [0..pos]
-            let top = maximum raw; es = map (\a -> exp (realToFrac (a-top) :: Double)) raw; total = sum es
-            forM_ [0..k-1] $ \j -> do
-                vals <- mapM (\t -> peekElemOff cv (ix t (base+j))) [0..pos]
-                pokeElemOff ap (fromInteger (h*k+j)) (realToFrac (sum (zipWith (\a b -> a*realToFrac b) es vals) / total))
+    withBufferPtr kc $ \ck -> withBufferPtr vc $ \cv -> withBufferPtr scores $ \sp -> withBufferPtr ab $ \ap ->
+        fwAttend (fromInteger (headDim s)) (fromInteger (heads s)) (fromInteger (kvHeads s)) (fromInteger count) (fromInteger layer) (fromInteger pos) qp kp vp ck cv sp ap

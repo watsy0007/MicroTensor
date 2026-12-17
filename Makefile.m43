@@ -40,15 +40,19 @@ test-real-m435: validate-quant-accuracy
 	$(PYTHON) tools/test-m435.py ./build/validate-quant-accuracy
 
 .PHONY: validate-forward test-real-m436
-validate-forward: $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS)
-	$(call mhs-build,ValidateForward,build/validate-forward,-iapp,$(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR),$(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS))
+validate-forward: $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o
+	$(call mhs-build,ValidateForward,build/validate-forward,-iapp,$(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR) native/forward_ops.h,$(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o)
 test-real-m436: inspect-real-gguf validate-forward
 	@test -f "$$SMOL" && test -f "$$QWEN" || { echo 'Set SMOL and QWEN environment variables'; exit 1; }
 	$(PYTHON) tools/test-m436.py ./build/inspect-real-gguf ./build/validate-forward
 
 .PHONY: validate-sequence test-real-m4362
-validate-sequence: $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS)
-	$(call mhs-build,ValidateSequence,build/validate-sequence,-iapp,$(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR),$(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS))
+validate-sequence: $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o
+	$(call mhs-build,ValidateSequence,build/validate-sequence,-iapp,$(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR) native/forward_ops.h,$(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o)
 test-real-m4362: inspect-real-gguf validate-sequence
 	@test -f "$$SMOL" && test -f "$$QWEN" || { echo 'Set SMOL and QWEN environment variables'; exit 1; }
 	$(PYTHON) tools/test-m4362.py ./build/inspect-real-gguf ./build/validate-sequence
+
+build/forward_ops.o: native/forward_ops.c native/forward_ops.h
+	mkdir -p build
+	$(CC) -std=c11 -O3 -Wall -Wextra -Werror -c $< -o $@
