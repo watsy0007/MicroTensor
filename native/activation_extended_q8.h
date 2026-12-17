@@ -9,4 +9,8 @@ int mt_dual_quantize(const float *, int64_t, int8_t *, float *, int8_t *, float 
 int mt_outlier_quantize(const float *, int64_t, int8_t *, float *, uint8_t *, float *);
 int mt_dual_matvec(const uint8_t *, int64_t, const int8_t *, const float *, const int8_t *, const float *, int64_t, float *, int64_t);
 int mt_outlier_matvec(const uint8_t *, int64_t, const int8_t *, const float *, const uint8_t *, const float *, int64_t, float *, int64_t);
+/* Explicit SDOT entry points: return -2 if unavailable, -1 invalid arguments. */
+int mt_extended_sdot_available(void);
+int mt_dual_sdot(const uint8_t *, int64_t, const int8_t *, const float *, const int8_t *, const float *, int64_t, float *, int64_t);
+int mt_outlier_sdot(const uint8_t *, int64_t, const int8_t *, const float *, const uint8_t *, const float *, int64_t, float *, int64_t);
 #endif

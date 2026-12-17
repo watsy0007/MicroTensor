@@ -80,3 +80,26 @@ build/libactivation-extended.so: native/activation_extended_q8.c native/activati
 	$(CC) -std=c11 -O3 -Wall -Wextra -Werror -fPIC -shared $< -lm -o $@
 test-m4363c2: build/libactivation-extended.so
 	$(PYTHON) tools/test-m4363c2.py ./build/libactivation-extended.so
+
+# M4.3.6.3c.3: isolated experimental shared library, baseline-safe dispatch.
+EXT_FLAGS := -std=c11 -O3 -Wall -Wextra -Werror -fPIC
+EXT_SRCS := native/activation_extended_q8.c native/activation_extended_dispatch.c native/activation_q8.c native/quant_q8.c native/cpu_features.c
+EXT_PIC := $(patsubst native/%.c,build/ext-%.o,$(EXT_SRCS))
+ifneq ($(MT_SPECIAL_OBJS),)
+EXT_PIC += build/ext-quant_q8_special.o build/ext-activation_q8_special.o build/ext-activation_extended_sdot.o
+endif
+build/ext-%.o: native/%.c $(MT_RUNTIME_HDR) native/activation_extended_q8.h
+	mkdir -p build
+	$(CC) $(EXT_FLAGS) $(MT_RUNTIME_FLAGS) -c $< -o $@
+build/ext-quant_q8_special.o: native/quant_q8.c
+build/ext-activation_q8_special.o: native/activation_q8.c
+build/ext-quant_q8_special.o build/ext-activation_q8_special.o build/ext-activation_extended_sdot.o: EXT_FLAGS += -march=armv8.2-a+dotprod+fp16
+build/libactivation-fused.so: $(EXT_PIC)
+	$(CC) -shared $^ -lm -o $@
+.PHONY: test-m4363c3 test-m4363c3-sdot benchmark-m4363c3
+test-m4363c3: build/libactivation-fused.so
+	$(PYTHON) tools/benchmark-m4363c3.py $< --test
+test-m4363c3-sdot: build/libactivation-fused.so
+	$(PYTHON) tools/benchmark-m4363c3.py $< --test --require-sdot
+benchmark-m4363c3: build/libactivation-fused.so
+	$(PYTHON) tools/benchmark-m4363c3.py $< --require-sdot
