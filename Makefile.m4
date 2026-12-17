@@ -147,3 +147,20 @@ test-m424: gguf-fixtures test-matvec-native $(GGUF_OBJ) $(MAP_OBJ) $(Q8_OBJ)
 	$(call mhs-build,TestGGUFMatVec,build/test-m424,-itests,$(GGUF_HDR) $(MAP_HDR) $(Q8_HDR),$(GGUF_OBJ) $(MAP_OBJ) $(Q8_OBJ))
 	./build/test-m424
 test-m4: test-m424
+
+# M4.2.5 compile-time ARM64 NEON dispatch
+.PHONY: test-neon-native test-m425 benchmark-m425
+test-neon-native: build/libq8-test.so
+	$(PYTHON) tests/test-neon-native.py $<
+test-m425: test-neon-native test-m424
+test-m4: test-m425
+benchmark-m425: build/libq8-test.so
+	$(PYTHON) tools/benchmark-matvec.py $<
+
+# M4.2.5.1 experimental scale backends (production dispatch unchanged)
+.PHONY: test-m4251 benchmark-m4251
+test-m4251: build/libq8-test.so
+	$(PYTHON) tools/benchmark-scale.py $< --test --width 64 --rows 17
+benchmark-m4251: build/libq8-test.so
+	$(PYTHON) tools/benchmark-scale.py $<
+test-m4: test-m4251

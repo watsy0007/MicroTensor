@@ -1,0 +1,7 @@
+backend=neon
+q8_scalar median_ms=0.2348 weight_GB_s=4.744 checksum=-8192
+q8_dispatch median_ms=0.1257 weight_GB_s=8.864 checksum=-8192
+q8 speedup=1.868
+f32_scalar median_ms=0.4386 weight_GB_s=9.563 checksum=-8192
+f32_dispatch median_ms=0.0695 weight_GB_s=60.313 checksum=-8192
+f32 speedup=6.307

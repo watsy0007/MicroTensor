@@ -1,0 +1,10 @@
+backend=neon hardware=1
+all 65536 scale patterns and matvec outputs passed
+scale portable ns_per_scale=2.671
+scale bitwise ns_per_scale=0.649
+scale hardware ns_per_scale=0.055
+scale lut ns_per_scale=0.235
+matvec portable median_ms=0.3756 weight_GB_s=8.900 speedup=1.000 checksum=-74430.551
+matvec bitwise median_ms=0.1872 weight_GB_s=17.856 speedup=2.006 checksum=-74430.551
+matvec hardware median_ms=0.1896 weight_GB_s=17.626 speedup=1.981 checksum=-74430.551
+matvec lut median_ms=0.1825 weight_GB_s=18.316 speedup=2.058 checksum=-74430.551
