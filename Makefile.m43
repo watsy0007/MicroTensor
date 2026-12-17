@@ -38,3 +38,10 @@ validate-quant-accuracy: $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS)
 test-real-m435: validate-quant-accuracy
 	@test -f "$$QWEN" || { echo 'Set QWEN environment variable'; exit 1; }
 	$(PYTHON) tools/test-m435.py ./build/validate-quant-accuracy
+
+.PHONY: validate-forward test-real-m436
+validate-forward: $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS)
+	$(call mhs-build,ValidateForward,build/validate-forward,-iapp,$(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR),$(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS))
+test-real-m436: inspect-real-gguf validate-forward
+	@test -f "$$SMOL" && test -f "$$QWEN" || { echo 'Set SMOL and QWEN environment variables'; exit 1; }
+	$(PYTHON) tools/test-m436.py ./build/inspect-real-gguf ./build/validate-forward
