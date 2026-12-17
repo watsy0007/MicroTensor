@@ -1,5 +1,6 @@
 module ValidateSequence where
-import GGUF.Forward (forwardSequence)
+import GGUF.Forward (forwardSequenceMode, forwardSequenceExperiment, PrecisionPolicy(..))
+import GGUF.Backend (ComputeMode(..))
 import GGUF.Mapped (withMappedModel)
 import GGUF.Operations
 import Control.Monad (unless)
@@ -9,11 +10,23 @@ main :: IO ()
 main = do
     args <- getArgs
     case args of
-        [path] -> withMappedModel path $ \m -> forwardSequence m [0,1,17] emit
-        [path,"--quiet"] -> withMappedModel path $ \m -> do
-            forwardSequence m [0,1,17] (\_ _ _ -> return ())
-            putStrLn "quiet_forward=completed"
-        _ -> ioError (userError "usage: validate-sequence MODEL [--quiet]")
+        [path] -> run path FloatActivation False
+        [path,"--quiet"] -> run path FloatActivation True
+        [path,"--int8"] -> run path Int8Activation False
+        [path,"--int8","--quiet"] -> run path Int8Activation True
+        [path,"--probe"] -> experiment path FloatActivation StrictPrecision True
+        [path,"--ablate-gate"] -> experiment path Int8Activation LastGateUpFloat False
+        [path,"--ablate-down"] -> experiment path Int8Activation LastDownFloat False
+        [path,"--ablate-ffn"] -> experiment path Int8Activation LastFFNFloat False
+        [path,"--ablate-ffn-output"] -> experiment path Int8Activation LastFFNOutputFloat False
+        _ -> ioError (userError "usage: validate-sequence MODEL [--int8] [--quiet]")
+  where
+    experiment path mode policy probe = withMappedModel path $ \m -> do
+        forwardSequenceExperiment mode policy probe m [0,1,17] emit
+        putStrLn "sequence_forward=completed"
+    run path mode quiet = withMappedModel path $ \m -> do
+        forwardSequenceMode mode m [0,1,17] (if quiet then \_ _ _ -> return () else emit)
+        putStrLn "sequence_forward=completed"
 emit :: String -> Integer -> FloatBuffer -> IO ()
 emit name n b = withBufferPtr b $ \p -> do
     xs <- mapM (peekElemOff p) [0..fromInteger n-1]

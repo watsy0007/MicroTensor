@@ -1,0 +1,40 @@
+0_attn_27 rel=0.0013679546 cosine=0.99999908 norm_fp32=5766.9583 norm_int8=5767.9986 max_fp32=5701.1577 max_int8=5702.543
+0_ffn27_input rel=0.0087066404 cosine=0.99999991 norm_fp32=583.40002 norm_int8=578.32675 max_fp32=583.3047 max_int8=578.22925
+  fp32 max_block_peak_rms=5.65615 estimated_nonzero_round_to_zero=43/1024
+  int8 max_block_peak_rms=5.65613 estimated_nonzero_round_to_zero=48/1024
+0_ffn27_gate rel=0.013597291 cosine=0.99997644 norm_fp32=634.19447 norm_int8=626.73548 max_fp32=316.2904 max_int8=311.9312
+0_ffn27_up rel=0.013097946 cosine=0.99997057 norm_fp32=527.43808 norm_int8=521.82325 max_fp32=237.82066 max_int8=235.66652
+0_ffn27_hidden rel=0.16908145 cosine=0.98642591 norm_fp32=2822.1823 norm_int8=2897.626 max_fp32=1268.1178 max_int8=1188.5118
+  fp32 max_block_peak_rms=5.6568 estimated_nonzero_round_to_zero=682/3072
+  int8 max_block_peak_rms=5.65679 estimated_nonzero_round_to_zero=665/3072
+0_ffn27_down rel=0.093791196 cosine=0.99721905 norm_fp32=4825.2387 norm_int8=5086.5889 max_fp32=4708.1543 max_int8=4972.8867
+0_layer_27 rel=0.35406906 cosine=0.94702806 norm_fp32=1276.9909 norm_int8=1018.963 max_fp32=993.0034 max_int8=729.65625
+0_final_norm rel=0.49661576 cosine=0.88339666 norm_fp32=112.23636 norm_int8=117.5973 max_fp32=54.669373 max_int8=43.151524
+0_logits rel=0.39767507 cosine=0.93039124 norm_fp32=1745.9417 norm_int8=1893.6086 max_fp32=14.990963 max_int8=16.840906
+1_attn_27 rel=0.01042494 cosine=0.9999458 norm_fp32=587.60069 norm_int8=587.25195 max_fp32=366.1714 max_int8=365.54285
+1_ffn27_input rel=0.017745771 cosine=0.9998443 norm_fp32=94.384749 norm_int8=94.192335 max_fp32=56.444107 max_int8=56.302853
+  fp32 max_block_peak_rms=5.14124 estimated_nonzero_round_to_zero=17/1024
+  int8 max_block_peak_rms=5.14614 estimated_nonzero_round_to_zero=13/1024
+1_ffn27_gate rel=0.010338342 cosine=0.99994675 norm_fp32=219.12646 norm_int8=218.98004 max_fp32=71.54012 max_int8=71.92548
+1_ffn27_up rel=0.015092176 cosine=0.99988812 norm_fp32=160.20982 norm_int8=160.51346 max_fp32=61.358658 max_int8=61.650757
+1_ffn27_hidden rel=0.0096174984 cosine=0.99995654 norm_fp32=445.54044 norm_int8=444.4685 max_fp32=225.3211 max_int8=223.20213
+  fp32 max_block_peak_rms=5.63493 estimated_nonzero_round_to_zero=227/3072
+  int8 max_block_peak_rms=5.63443 estimated_nonzero_round_to_zero=218/3072
+1_ffn27_down rel=0.012932379 cosine=0.99991964 norm_fp32=270.9473 norm_int8=271.61857 max_fp32=70.339066 max_int8=71.17011
+1_layer_27 rel=0.010388159 cosine=0.99994619 norm_fp32=696.67911 norm_int8=697.02126 max_fp32=396.30536 max_int8=395.83862
+1_final_norm rel=0.019929444 cosine=0.99980202 norm_fp32=79.104896 norm_int8=79.1778 max_fp32=25.52805 max_int8=25.545935
+1_logits rel=0.020321006 cosine=0.99979442 norm_fp32=988.37476 norm_int8=989.50917 max_fp32=12.930443 max_int8=12.944647
+2_attn_27 rel=0.01044568 cosine=0.9999475 norm_fp32=617.84375 norm_int8=619.06409 max_fp32=374.30414 max_int8=374.4624
+2_ffn27_input rel=0.014653891 cosine=0.99989394 norm_fp32=103.55513 norm_int8=103.37625 max_fp32=74.48967 max_int8=74.224815
+  fp32 max_block_peak_rms=4.97441 estimated_nonzero_round_to_zero=9/1024
+  int8 max_block_peak_rms=4.95629 estimated_nonzero_round_to_zero=9/1024
+2_ffn27_gate rel=0.014190211 cosine=0.99991766 norm_fp32=220.74291 norm_int8=219.38765 max_fp32=79.92977 max_int8=79.99268
+2_ffn27_up rel=0.016271303 cosine=0.99987992 norm_fp32=189.35933 norm_int8=188.39719 max_fp32=65.182014 max_int8=65.15927
+2_ffn27_hidden rel=0.01110692 cosine=0.99995943 norm_fp32=571.79476 norm_int8=568.05605 max_fp32=271.74573 max_int8=269.01764
+  fp32 max_block_peak_rms=5.63182 estimated_nonzero_round_to_zero=196/3072
+  int8 max_block_peak_rms=5.63045 estimated_nonzero_round_to_zero=198/3072
+2_ffn27_down rel=0.016856557 cosine=0.99991072 norm_fp32=389.84305 norm_int8=385.80214 max_fp32=126.70978 max_int8=123.68657
+2_layer_27 rel=0.010480218 cosine=0.99995271 norm_fp32=871.57412 norm_int8=868.12863 max_fp32=501.01392 max_int8=498.149
+2_final_norm rel=0.018094157 cosine=0.99984041 norm_fp32=75.186166 norm_int8=75.389955 max_fp32=26.966545 max_int8=27.083952
+2_logits rel=0.018403275 cosine=0.99983623 norm_fp32=947.82636 norm_int8=950.83933 max_fp32=16.0648 max_int8=16.148499
+diagnostic_completed (not an accuracy pass)

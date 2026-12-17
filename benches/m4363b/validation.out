@@ -1,0 +1,172 @@
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -iapp ValidateSequence -obuild/validate-sequence.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/gguf_scan.h" -include "/workspace/native/gguf_map.h" -include "/workspace/native/quant_q8.h" -include "/workspace/native/activation_q8.h" -include "/workspace/native/cpu_features.h" -include "/workspace/native/forward_ops.h" -c "build/validate-sequence.c" -o "build/validate-sequence.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/validate-sequence.o build/gguf_scan.o build/gguf_map.o build/quant_q8.o build/activation_q8.o build/cpu_features.o build/quant_q8_special.o build/activation_q8_special.o build/forward_ops.o  -lm -pthread  -o "build/validate-sequence"
+python3 tools/test-m4363b.py ./build/validate-sequence
+0_ffn_gate float_scalar=0.0079375398 float_sdot=0.0079375561 scalar_sdot=1.410595e-07 cosine=1
+0_ffn_up float_scalar=0.0080438441 float_sdot=0.0080438575 scalar_sdot=1.4281682e-07 cosine=1
+0_ffn_down float_scalar=0.0026700854 float_sdot=0.002670072 scalar_sdot=9.7390769e-08 cosine=1
+0_output float_scalar=0.0082651878 float_sdot=0.0082651831 scalar_sdot=1.8623985e-07 cosine=1
+1_ffn_gate float_scalar=0.0048629902 float_sdot=0.0048629595 scalar_sdot=1.5077767e-07 cosine=1
+1_ffn_up float_scalar=0.0072081123 float_sdot=0.0072080988 scalar_sdot=1.4156818e-07 cosine=1
+1_ffn_down float_scalar=0.0099453911 float_sdot=0.0099453766 scalar_sdot=2.9462752e-07 cosine=1
+1_output float_scalar=0.0079729394 float_sdot=0.0079729389 scalar_sdot=1.9276103e-07 cosine=1
+2_ffn_gate float_scalar=0.0081796388 float_sdot=0.0081796221 scalar_sdot=1.4652517e-07 cosine=1
+2_ffn_up float_scalar=0.0086950281 float_sdot=0.0086950219 scalar_sdot=1.2808866e-07 cosine=1
+2_ffn_down float_scalar=0.0084115065 float_sdot=0.0084115304 scalar_sdot=3.2596102e-07 cosine=1
+2_output float_scalar=0.0082628477 float_sdot=0.008262847 scalar_sdot=2.5095392e-07 cosine=1
+same_input_kernel_check=passed
+A 0_ffn27_input rel=0 cosine=1
+A 0_ffn27_gate rel=0 cosine=1
+A 0_ffn27_up rel=0 cosine=1
+A 0_ffn27_hidden rel=0 cosine=1
+A 0_ffn27_down rel=0 cosine=1
+A 0_layer_27 rel=0 cosine=1
+A 0_final_norm rel=0 cosine=1
+A 0_logits rel=0 cosine=1
+A 1_ffn27_input rel=0 cosine=1
+A 1_ffn27_gate rel=0 cosine=1
+A 1_ffn27_up rel=0 cosine=1
+A 1_ffn27_hidden rel=0 cosine=1
+A 1_ffn27_down rel=0 cosine=1
+A 1_layer_27 rel=0 cosine=1
+A 1_final_norm rel=0 cosine=1
+A 1_logits rel=0 cosine=1
+A 2_ffn27_input rel=0 cosine=1
+A 2_ffn27_gate rel=0 cosine=1
+A 2_ffn27_up rel=0 cosine=1
+A 2_ffn27_hidden rel=0 cosine=1
+A 2_ffn27_down rel=0 cosine=1
+A 2_layer_27 rel=0 cosine=1
+A 2_final_norm rel=0 cosine=1
+A 2_logits rel=0 cosine=1
+A logits_screen=passed
+B 0_ffn27_input rel=0.0087066404 cosine=0.99999991
+B 0_ffn27_gate rel=0.013597291 cosine=0.99997644
+B 0_ffn27_up rel=0.013097946 cosine=0.99997057
+B 0_ffn27_hidden rel=0.16908145 cosine=0.98642591
+B 0_ffn27_down rel=0.093791196 cosine=0.99721905
+B 0_layer_27 rel=0.35406906 cosine=0.94702806
+B 0_final_norm rel=0.49661576 cosine=0.88339666
+B 0_logits rel=0.39767507 cosine=0.93039124
+B 1_ffn27_input rel=0.017745771 cosine=0.9998443
+B 1_ffn27_gate rel=0.010338342 cosine=0.99994675
+B 1_ffn27_up rel=0.015092176 cosine=0.99988812
+B 1_ffn27_hidden rel=0.0096174984 cosine=0.99995654
+B 1_ffn27_down rel=0.012932379 cosine=0.99991964
+B 1_layer_27 rel=0.010388159 cosine=0.99994619
+B 1_final_norm rel=0.019929444 cosine=0.99980202
+B 1_logits rel=0.020321006 cosine=0.99979442
+B 2_ffn27_input rel=0.014653891 cosine=0.99989394
+B 2_ffn27_gate rel=0.014190211 cosine=0.99991766
+B 2_ffn27_up rel=0.016271303 cosine=0.99987992
+B 2_ffn27_hidden rel=0.01110692 cosine=0.99995943
+B 2_ffn27_down rel=0.016856557 cosine=0.99991072
+B 2_layer_27 rel=0.010480218 cosine=0.99995271
+B 2_final_norm rel=0.018094157 cosine=0.99984041
+B 2_logits rel=0.018403275 cosine=0.99983623
+B logits_screen=failed
+C 0_ffn27_input rel=0.0087066404 cosine=0.99999991
+C 0_ffn27_gate rel=0.0076752521 cosine=0.9999992
+C 0_ffn27_up rel=0.0082961991 cosine=0.99999937
+C 0_ffn27_hidden rel=0.021402238 cosine=0.9997731
+C 0_ffn27_down rel=0.010385433 cosine=0.99995396
+C 0_layer_27 rel=0.039525819 cosine=0.99925692
+C 0_final_norm rel=0.052526766 cosine=0.99863323
+C 0_logits rel=0.040045056 cosine=0.99920707
+C 1_ffn27_input rel=0.017745771 cosine=0.9998443
+C 1_ffn27_gate rel=0.010272371 cosine=0.99995317
+C 1_ffn27_up rel=0.013325515 cosine=0.99991135
+C 1_ffn27_hidden rel=0.0091239256 cosine=0.99996607
+C 1_ffn27_down rel=0.014480045 cosine=0.99989521
+C 1_layer_27 rel=0.010731009 cosine=0.99994362
+C 1_final_norm rel=0.020663523 cosine=0.99978971
+C 1_logits rel=0.021785919 cosine=0.99977376
+C 2_ffn27_input rel=0.014653891 cosine=0.99989394
+C 2_ffn27_gate rel=0.012000026 cosine=0.99994613
+C 2_ffn27_up rel=0.012263463 cosine=0.99993297
+C 2_ffn27_hidden rel=0.0089077648 cosine=0.99996764
+C 2_ffn27_down rel=0.014001185 cosine=0.99992267
+C 2_layer_27 rel=0.009649198 cosine=0.9999565
+C 2_final_norm rel=0.017409983 cosine=0.99985772
+C 2_logits rel=0.018115352 cosine=0.99984974
+C logits_screen=passed
+D 0_ffn27_input rel=0.0087066404 cosine=0.99999991
+D 0_ffn27_gate rel=0.013597291 cosine=0.99997644
+D 0_ffn27_up rel=0.013097946 cosine=0.99997057
+D 0_ffn27_hidden rel=0.16908145 cosine=0.98642591
+D 0_ffn27_down rel=0.093762466 cosine=0.99722011
+D 0_layer_27 rel=0.353959 cosine=0.94706865
+D 0_final_norm rel=0.49783317 cosine=0.88281441
+D 0_logits rel=0.39801026 cosine=0.93055328
+D 1_ffn27_input rel=0.017745771 cosine=0.9998443
+D 1_ffn27_gate rel=0.010338342 cosine=0.99994675
+D 1_ffn27_up rel=0.015092176 cosine=0.99988812
+D 1_ffn27_hidden rel=0.0096174984 cosine=0.99995654
+D 1_ffn27_down rel=0.0093930966 cosine=0.99995865
+D 1_layer_27 rel=0.0097990698 cosine=0.99995246
+D 1_final_norm rel=0.01808632 cosine=0.99983696
+D 1_logits rel=0.018955639 cosine=0.99982221
+D 2_ffn27_input rel=0.014653891 cosine=0.99989394
+D 2_ffn27_gate rel=0.014190211 cosine=0.99991766
+D 2_ffn27_up rel=0.016271303 cosine=0.99987992
+D 2_ffn27_hidden rel=0.01110692 cosine=0.99995943
+D 2_ffn27_down rel=0.014358999 cosine=0.99994558
+D 2_layer_27 rel=0.0097569788 cosine=0.99995915
+D 2_final_norm rel=0.017750216 cosine=0.99984468
+D 2_logits rel=0.017405127 cosine=0.99985044
+D logits_screen=failed
+E 0_ffn27_input rel=0.0087066404 cosine=0.99999991
+E 0_ffn27_gate rel=0.0076752521 cosine=0.9999992
+E 0_ffn27_up rel=0.0082961991 cosine=0.99999937
+E 0_ffn27_hidden rel=0.021402238 cosine=0.9997731
+E 0_ffn27_down rel=0.010052662 cosine=0.99995569
+E 0_layer_27 rel=0.038215418 cosine=0.99930679
+E 0_final_norm rel=0.051333834 cosine=0.99870738
+E 0_logits rel=0.040382828 cosine=0.99920022
+E 1_ffn27_input rel=0.017745771 cosine=0.9998443
+E 1_ffn27_gate rel=0.010272371 cosine=0.99995317
+E 1_ffn27_up rel=0.013325515 cosine=0.99991135
+E 1_ffn27_hidden rel=0.0091239256 cosine=0.99996607
+E 1_ffn27_down rel=0.0090023099 cosine=0.99995949
+E 1_layer_27 rel=0.009804201 cosine=0.99995243
+E 1_final_norm rel=0.018238231 cosine=0.99983425
+E 1_logits rel=0.018638696 cosine=0.9998269
+E 2_ffn27_input rel=0.014653891 cosine=0.99989394
+E 2_ffn27_gate rel=0.012000026 cosine=0.99994613
+E 2_ffn27_up rel=0.012263463 cosine=0.99993297
+E 2_ffn27_hidden rel=0.0089077648 cosine=0.99996764
+E 2_ffn27_down rel=0.011637017 cosine=0.99995373
+E 2_layer_27 rel=0.008990809 cosine=0.99996289
+E 2_final_norm rel=0.017082665 cosine=0.9998609
+E 2_logits rel=0.019390551 cosine=0.9998362
+E logits_screen=passed
+F 0_ffn27_input rel=0.0087066404 cosine=0.99999991
+F 0_ffn27_gate rel=0.0076752521 cosine=0.9999992
+F 0_ffn27_up rel=0.0082961991 cosine=0.99999937
+F 0_ffn27_hidden rel=0.021402238 cosine=0.9997731
+F 0_ffn27_down rel=0.010052662 cosine=0.99995569
+F 0_layer_27 rel=0.038215418 cosine=0.99930679
+F 0_final_norm rel=0.051333834 cosine=0.99870738
+F 0_logits rel=0.040438108 cosine=0.99920807
+F 1_ffn27_input rel=0.017745771 cosine=0.9998443
+F 1_ffn27_gate rel=0.010272371 cosine=0.99995317
+F 1_ffn27_up rel=0.013325515 cosine=0.99991135
+F 1_ffn27_hidden rel=0.0091239256 cosine=0.99996607
+F 1_ffn27_down rel=0.0090023099 cosine=0.99995949
+F 1_layer_27 rel=0.009804201 cosine=0.99995243
+F 1_final_norm rel=0.018238231 cosine=0.99983425
+F 1_logits rel=0.016956573 cosine=0.99985764
+F 2_ffn27_input rel=0.014653891 cosine=0.99989394
+F 2_ffn27_gate rel=0.012000026 cosine=0.99994613
+F 2_ffn27_up rel=0.012263463 cosine=0.99993297
+F 2_ffn27_hidden rel=0.0089077648 cosine=0.99996764
+F 2_ffn27_down rel=0.011637017 cosine=0.99995373
+F 2_layer_27 rel=0.008990809 cosine=0.99996289
+F 2_final_norm rel=0.017082665 cosine=0.9998609
+F 2_logits rel=0.017692977 cosine=0.99987139
+F logits_screen=passed
+ablation_completed (not strict INT8 acceptance)

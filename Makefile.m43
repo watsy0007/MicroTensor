@@ -56,3 +56,20 @@ test-real-m4362: inspect-real-gguf validate-sequence
 build/forward_ops.o: native/forward_ops.c native/forward_ops.h
 	mkdir -p build
 	$(CC) -std=c11 -O3 -Wall -Wextra -Werror -c $< -o $@
+
+.PHONY: test-real-m4363
+test-real-m4363: validate-sequence
+	@test -f "$$SMOL" && test -f "$$QWEN" || { echo 'Set SMOL and QWEN environment variables'; exit 1; }
+	$(PYTHON) tools/test-m4363.py ./build/validate-sequence
+
+.PHONY: test-real-m4363b
+test-real-m4363b: validate-sequence
+	@test -f "$$QWEN" || { echo 'Set QWEN environment variable'; exit 1; }
+	$(PYTHON) tools/test-m4363b.py ./build/validate-sequence
+
+.PHONY: test-m4363c1 test-real-m4363c1
+test-m4363c1:
+	$(PYTHON) tools/quant-lab-m4363c1.py --self-test
+test-real-m4363c1: inspect-real-gguf validate-sequence
+	@test -f "$$QWEN" || { echo 'Set QWEN environment variable'; exit 1; }
+	$(PYTHON) tools/quant-lab-m4363c1.py ./build/inspect-real-gguf ./build/validate-sequence

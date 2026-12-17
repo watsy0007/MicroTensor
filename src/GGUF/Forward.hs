@@ -1,11 +1,12 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
-module GGUF.Forward (forwardSingle, forwardSequence) where
+module GGUF.Forward (forwardSingle, forwardSequence, forwardSequenceMode, forwardSequenceExperiment, PrecisionPolicy(..)) where
 import GGUF.Architecture
 import GGUF.Mapped (MappedModel, mappedDescriptor)
 import GGUF.Model (lookupTensor)
-import GGUF.Storage (StorageView, openStorageView)
+import GGUF.Storage (StorageView, openStorageView, viewLayout, storageType, rowWidth, rowCount)
+import GGUF.Tensor (GGMLType(Q8_0))
 import GGUF.Operations
-import GGUF.Activation (floatMatVecInto)
+import GGUF.Activation (floatMatVecInto, withActivationWorkspace, quantizeInto, quantizedMatVecInto)
 import GGUF.Backend
 import Control.Monad (forM_, unless)
 import Data.Int (Int64)
@@ -76,7 +77,15 @@ forwardSingle m token emit = do
             emit "logits" (vocabulary s) logits
 
 forwardSequence :: MappedModel -> [Integer] -> (String -> Integer -> FloatBuffer -> IO ()) -> IO ()
-forwardSequence m tokens emit = do
+forwardSequence = forwardSequenceMode FloatActivation
+
+forwardSequenceMode :: ComputeMode -> MappedModel -> [Integer] -> (String -> Integer -> FloatBuffer -> IO ()) -> IO ()
+forwardSequenceMode mode = forwardSequenceExperiment mode StrictPrecision False
+
+data PrecisionPolicy = StrictPrecision | LastGateUpFloat | LastDownFloat | LastFFNFloat | LastFFNOutputFloat deriving (Eq, Show)
+
+forwardSequenceExperiment :: ComputeMode -> PrecisionPolicy -> Bool -> MappedModel -> [Integer] -> (String -> Integer -> FloatBuffer -> IO ()) -> IO ()
+forwardSequenceExperiment mode policy probe m tokens emit = do
     let desc = mappedDescriptor m
         tied = case lookupTensor "output.weight" desc of Nothing -> True; Just _ -> False
     s <- readSpec desc
@@ -89,58 +98,104 @@ forwardSequence m tokens emit = do
     emb <- open "token_embd.weight"
     out <- if tied then return emb else open "output.weight"
     finalNorm <- open "output_norm.weight"
-    backend <- selectBackend FloatActivation
+    backend <- selectBackend mode
     putStrLn ("backend=" ++ backendName backend)
-    withFloatBuffer d $ \x -> withFloatBuffer d $ \z -> withFloatBuffer d $ \w ->
-        withFloatBuffer v $ \vb -> withFloatBuffer q $ \ab ->
-        withFloatBuffer q $ \qb -> withFloatBuffer v $ \kb ->
-        withFloatBuffer (blocks s*count*v) $ \kc -> withFloatBuffer (blocks s*count*v) $ \vc ->
-        withFloatBuffer count $ \scores ->
-        withFloatBuffer d $ \y -> withFloatBuffer f $ \g -> withFloatBuffer f $ \u ->
-        withFloatBuffer (vocabulary s) $ \logits -> do
-            forM_ (zip [0..] tokens) $ \(pos,token) -> do
-                embeddingLookup emb token x
-                emit (show pos ++ "_embedding") d x
-                forM_ [0..blocks s-1] $ \i -> do
-                    let layer name = open ("blk." ++ show i ++ "." ++ name ++ ".weight")
-                        normalize name = do
-                            nw <- layer name
-                            readRowInto nw 0 w
-                            copy d x z
-                            rms d (epsilon s) w z
-                        project name inp dst = do
-                            weight <- layer name
-                            floatMatVecInto backend weight inp dst
-                    normalize "attn_norm"
-                    project "attn_q" z qb
-                    project "attn_k" z kb
-                    project "attn_v" z vb
-                    if architecture s == Qwen3 then do
-                        qn <- layer "attn_q_norm"
-                        kn <- layer "attn_k_norm"
-                        readRowInto qn 0 w
-                        headNorm k (heads s) (epsilon s) w qb
-                        readRowInto kn 0 w
-                        headNorm k (kvHeads s) (epsilon s) w kb
-                    else return ()
-                    rotate s pos (heads s) qb
-                    rotate s pos (kvHeads s) kb
-                    attend s count i pos qb kb vb kc vc scores ab
-                    project "attn_output" ab y
-                    add d y x
-                    emit (show pos ++ "_attn_" ++ show i) d x
-                    normalize "ffn_norm"
-                    project "ffn_gate" z g
-                    project "ffn_up" z u
-                    withBufferPtr g $ \gp -> withBufferPtr u $ \up -> fwGate (fromInteger f) gp up
-                    project "ffn_down" g y
-                    add d y x
-                    emit (show pos ++ "_layer_" ++ show i) d x
-                readRowInto finalNorm 0 w
-                rms d (epsilon s) w x
-                emit (show pos ++ "_final_norm") d x
-                floatMatVecInto backend out x logits
-                emit (show pos ++ "_logits") (vocabulary s) logits
+    fb <- selectBackend FloatActivation
+    unless (mode == Int8Activation || policy == StrictPrecision) (ioError (userError "ablation requires INT8"))
+    unless (not probe || (mode == FloatActivation && backendMode backend == FloatActivation)) (ioError (userError "probe requires FP32"))
+    let run prepare multiply check =
+            withFloatBuffer d $ \x -> withFloatBuffer d $ \z -> withFloatBuffer d $ \w ->
+                withFloatBuffer v $ \vb -> withFloatBuffer q $ \ab ->
+                withFloatBuffer q $ \qb -> withFloatBuffer v $ \kb ->
+                withFloatBuffer (blocks s*count*v) $ \kc -> withFloatBuffer (blocks s*count*v) $ \vc ->
+                withFloatBuffer count $ \scores ->
+                withFloatBuffer d $ \y -> withFloatBuffer f $ \g -> withFloatBuffer f $ \u ->
+                withFloatBuffer (vocabulary s) $ \logits -> do
+                    forM_ (zip [0..] tokens) $ \(pos,token) -> do
+                        embeddingLookup emb token x
+                        emit (show pos ++ "_embedding") d x
+                        forM_ [0..blocks s-1] $ \i -> do
+                            let layer name = open ("blk." ++ show i ++ "." ++ name ++ ".weight")
+                                normalize name = do
+                                    nw <- layer name
+                                    readRowInto nw 0 w
+                                    copy d x z
+                                    rms d (epsilon s) w z
+                                project name inp dst = do
+                                    weight <- layer name
+                                    let lastLayer = i == blocks s-1
+                                        gateFloat = policy == LastGateUpFloat || policy == LastFFNFloat || policy == LastFFNOutputFloat
+                                        downFloat = policy == LastDownFloat || policy == LastFFNFloat || policy == LastFFNOutputFloat
+                                        useFloat = lastLayer && ((gateFloat && (name == "ffn_gate" || name == "ffn_up")) || (downFloat && name == "ffn_down"))
+                                    if useFloat then floatMatVecInto fb weight inp dst else multiply weight inp dst
+                                    if lastLayer && (name == "ffn_gate" || name == "ffn_up" || name == "ffn_down") then
+                                        check (show pos ++ "_" ++ name) weight inp dst
+                                    else return ()
+                            normalize "attn_norm"
+                            prepare d z
+                            project "attn_q" z qb
+                            project "attn_k" z kb
+                            project "attn_v" z vb
+                            if architecture s == Qwen3 then do
+                                qn <- layer "attn_q_norm"
+                                kn <- layer "attn_k_norm"
+                                readRowInto qn 0 w
+                                headNorm k (heads s) (epsilon s) w qb
+                                readRowInto kn 0 w
+                                headNorm k (kvHeads s) (epsilon s) w kb
+                            else return ()
+                            rotate s pos (heads s) qb
+                            rotate s pos (kvHeads s) kb
+                            attend s count i pos qb kb vb kc vc scores ab
+                            prepare q ab
+                            project "attn_output" ab y
+                            add d y x
+                            emit (show pos ++ "_attn_" ++ show i) d x
+                            let traceFF name n buf = if i == blocks s-1 then emit (show pos ++ "_ffn27_" ++ name) n buf else return ()
+                            normalize "ffn_norm"
+                            traceFF "input" d z
+                            prepare d z
+                            project "ffn_gate" z g
+                            project "ffn_up" z u
+                            traceFF "gate" f g
+                            traceFF "up" f u
+                            withBufferPtr g $ \gp -> withBufferPtr u $ \up -> fwGate (fromInteger f) gp up
+                            traceFF "hidden" f g
+                            prepare f g
+                            project "ffn_down" g y
+                            traceFF "down" d y
+                            add d y x
+                            emit (show pos ++ "_layer_" ++ show i) d x
+                        readRowInto finalNorm 0 w
+                        rms d (epsilon s) w x
+                        emit (show pos ++ "_final_norm") d x
+                        prepare d x
+                        if policy == LastFFNOutputFloat then floatMatVecInto fb out x logits else multiply out x logits
+                        check (show pos ++ "_output") out x logits
+                        emit (show pos ++ "_logits") (vocabulary s) logits
+    case mode of
+        FloatActivation -> if probe then do
+            ib <- selectBackend Int8Activation
+            unless (backendCode ib == 5) (ioError (userError "SDOT backend required for probe"))
+            withActivationWorkspace (maximum [d,f,q]) $ \ws ->
+                run (\_ _ -> return ()) (floatMatVecInto backend) (\name weight inp dst -> do
+                    let l = viewLayout weight; n = rowWidth l; rows = rowCount l
+                    emit (name ++ "_float") rows dst
+                    quantizeInto n inp ws
+                    withFloatBuffer rows $ \tmp -> do
+                        quantizedMatVecInto scalarIntBackend weight ws tmp
+                        emit (name ++ "_scalar") rows tmp
+                        quantizedMatVecInto ib weight ws tmp
+                        emit (name ++ "_sdot") rows tmp)
+            else run (\_ _ -> return ()) (floatMatVecInto backend) (\_ _ _ _ -> return ())
+        Int8Activation -> do
+            -- Strict mode: reject mixed/F32 matrix storage, never silently fallback.
+            let matrices = [name | WeightSpec name dims _ <- expectedWeights s tied, length dims == 2]
+            forM_ matrices $ \name -> do
+                weight <- open name
+                unless (storageType (viewLayout weight) == Q8_0) (ioError (userError "INT8 requires Q8_0 matrices"))
+            withActivationWorkspace (maximum [d,f,q]) $ \ws ->
+                run (\n x -> quantizeInto n x ws) (\weight _ dst -> quantizedMatVecInto backend weight ws dst) (\_ _ _ _ -> return ())
 
 foreign import ccall "mt_fw_copy" fwCopy :: Int64 -> Ptr Float -> Ptr Float -> IO ()
 foreign import ccall "mt_fw_add" fwAdd :: Int64 -> Ptr Float -> Ptr Float -> IO ()

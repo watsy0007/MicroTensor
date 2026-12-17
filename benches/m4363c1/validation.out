@@ -1,0 +1,191 @@
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -iapp InspectRealGGUF -obuild/inspect-real-gguf.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/gguf_scan.h" -include "/workspace/native/gguf_map.h" -c "build/inspect-real-gguf.c" -o "build/inspect-real-gguf.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/inspect-real-gguf.o build/gguf_scan.o build/gguf_map.o  -lm -pthread  -o "build/inspect-real-gguf"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/mhsffi.h"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c"
+test -f "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o"
+mkdir -p "build/"
+mhs -isrc -iapp ValidateSequence -obuild/validate-sequence.c
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread -include "/workspace/native/gguf_scan.h" -include "/workspace/native/gguf_map.h" -include "/workspace/native/quant_q8.h" -include "/workspace/native/activation_q8.h" -include "/workspace/native/cpu_features.h" -include "/workspace/native/forward_ops.h" -c "build/validate-sequence.c" -o "build/validate-sequence.o"
+gcc -O3  -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime" -I"/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/unix" -D__MHS__ -pthread "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/main.c" "/root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval.o" /root/.mcabal/mhs-0.18.0.1/packages/MicroHs-0.18.0.1/data/src/runtime/eval_asm.S build/validate-sequence.o build/gguf_scan.o build/gguf_map.o build/quant_q8.o build/activation_q8.o build/cpu_features.o build/quant_q8_special.o build/activation_q8_special.o build/forward_ops.o  -lm -pthread  -o "build/validate-sequence"
+python3 tools/quant-lab-m4363c1.py ./build/inspect-real-gguf ./build/validate-sequence
+synthetic_validation=passed
+0 float Q0 input act_rel=0.0072603766 nonpeak_rel=0.44350963 zeros=43/1024 outliers=0
+0 float Q0 hidden act_rel=0.0060508923 nonpeak_rel=0.026068155 zeros=682/3072 outliers=0
+0 float Q0 output act_rel=0.0090363158 nonpeak_rel=0.012240848 zeros=11/1024 outliers=0
+0 float Q1-r4 input act_rel=0.00013088966 nonpeak_rel=0.0079955666 zeros=15/1024 outliers=2
+0 float Q1-r4 hidden act_rel=0.0028265265 nonpeak_rel=0.012177102 zeros=279/3072 outliers=24
+0 float Q1-r4 output act_rel=0.0084665447 nonpeak_rel=0.011469019 zeros=10/1024 outliers=1
+0 float Q1-r8 input act_rel=0.00013088966 nonpeak_rel=0.0079955666 zeros=15/1024 outliers=2
+0 float Q1-r8 hidden act_rel=0.0028295507 nonpeak_rel=0.012190131 zeros=287/3072 outliers=20
+0 float Q1-r8 output act_rel=0.0090363158 nonpeak_rel=0.012240848 zeros=11/1024 outliers=0
+0 float Q1-r16 input act_rel=0.00013088966 nonpeak_rel=0.0079955666 zeros=15/1024 outliers=2
+0 float Q1-r16 hidden act_rel=0.004200598 nonpeak_rel=0.018096809 zeros=344/3072 outliers=15
+0 float Q1-r16 output act_rel=0.0090363158 nonpeak_rel=0.012240848 zeros=11/1024 outliers=0
+0 float Q2 input act_rel=3.5726031e-05 nonpeak_rel=0.0021823715 zeros=3/1024 outliers=0
+0 float Q2 hidden act_rel=3.5669482e-05 nonpeak_rel=0.0001536695 zeros=15/3072 outliers=0
+0 float Q2 output act_rel=3.5756105e-05 nonpeak_rel=4.8436226e-05 zeros=0/1024 outliers=0
+0 float Q3a input act_rel=0.0060369548 nonpeak_rel=0.3687753 zeros=26/1024 outliers=0
+0 float Q3a hidden act_rel=0.0040379918 nonpeak_rel=0.017396277 zeros=432/3072 outliers=0
+0 float Q3a output act_rel=0.0070580355 nonpeak_rel=0.0095610133 zeros=8/1024 outliers=0
+0 float Q3b input act_rel=0.0048277556 nonpeak_rel=0.29490978 zeros=17/1024 outliers=0
+0 float Q3b hidden act_rel=0.0027794914 nonpeak_rel=0.011974468 zeros=270/3072 outliers=0
+0 float Q3b output act_rel=0.0051589181 nonpeak_rel=0.0069884155 zeros=5/1024 outliers=0
+0 float output_rows=2096 vocab=151936
+0 float Q0 gate_rel=0.0079376167 up_rel=0.008043829 swiglu_rel=0.17203387 down_same_rel=0.0026700859 ffn_joint_rel=0.099414202 residual_rel=0.37564642 output_rel=0.0078230217 output_cos=0.99997525
+0 float Q1-r4 gate_rel=0.00017115528 up_rel=0.00020648943 swiglu_rel=0.0021573045 down_same_rel=0.0011345164 ffn_joint_rel=0.0019043203 residual_rel=0.0071956632 output_rel=0.0071920487 output_cos=0.999979
+0 float Q1-r8 gate_rel=0.00017115528 up_rel=0.00020648943 swiglu_rel=0.0021573045 down_same_rel=0.0011369808 ffn_joint_rel=0.0019068537 residual_rel=0.0072052357 output_rel=0.0078230217 output_cos=0.99997525
+0 float Q1-r16 gate_rel=0.00017115528 up_rel=0.00020648943 swiglu_rel=0.0021573045 down_same_rel=0.0015784565 ffn_joint_rel=0.0021942255 residual_rel=0.0082910986 output_rel=0.0078230217 output_cos=0.99997525
+0 float Q2 gate_rel=4.812958e-05 up_rel=5.0853456e-05 swiglu_rel=0.00075494929 down_same_rel=1.7743018e-05 ffn_joint_rel=0.00040056404 residual_rel=0.0015135709 output_rel=3.2043878e-05 output_cos=1
+0 float Q3a gate_rel=0.0063383771 up_rel=0.0064293614 swiglu_rel=0.14817405 down_same_rel=0.0016375562 ffn_joint_rel=0.085892145 residual_rel=0.32455199 output_rel=0.0047049899 output_cos=0.99998894
+0 float Q3b gate_rel=0.005652681 up_rel=0.0048409543 swiglu_rel=0.08012684 down_same_rel=0.0011224126 ffn_joint_rel=0.043794558 residual_rel=0.16548208 output_rel=0.0036249295 output_cos=0.99999372
+0 int8 Q0 input act_rel=0.0072367574 nonpeak_rel=0.43591166 zeros=48/1024 outliers=0
+0 int8 Q0 hidden act_rel=0.005696355 nonpeak_rel=0.024051432 zeros=665/3072 outliers=0
+0 int8 Q0 output act_rel=0.0083047493 nonpeak_rel=0.010917483 zeros=14/1024 outliers=0
+0 int8 Q1-r4 input act_rel=0.00013673832 nonpeak_rel=0.0082365378 zeros=20/1024 outliers=2
+0 int8 Q1-r4 hidden act_rel=0.0023516697 nonpeak_rel=0.0099293365 zeros=281/3072 outliers=24
+0 int8 Q1-r4 output act_rel=0.0068089602 nonpeak_rel=0.0089511079 zeros=12/1024 outliers=1
+0 int8 Q1-r8 input act_rel=0.00013673832 nonpeak_rel=0.0082365378 zeros=20/1024 outliers=2
+0 int8 Q1-r8 hidden act_rel=0.0025780486 nonpeak_rel=0.010885165 zeros=297/3072 outliers=19
+0 int8 Q1-r8 output act_rel=0.0068089602 nonpeak_rel=0.0089511079 zeros=12/1024 outliers=1
+0 int8 Q1-r16 input act_rel=0.00013673832 nonpeak_rel=0.0082365378 zeros=20/1024 outliers=2
+0 int8 Q1-r16 hidden act_rel=0.0039713316 nonpeak_rel=0.016767953 zeros=346/3072 outliers=14
+0 int8 Q1-r16 output act_rel=0.0083047493 nonpeak_rel=0.010917483 zeros=14/1024 outliers=0
+0 int8 Q2 input act_rel=3.7719192e-05 nonpeak_rel=0.0022720446 zeros=5/1024 outliers=0
+0 int8 Q2 hidden act_rel=3.290211e-05 nonpeak_rel=0.00013892092 zeros=26/3072 outliers=0
+0 int8 Q2 output act_rel=2.8666139e-05 nonpeak_rel=3.7684712e-05 zeros=0/1024 outliers=0
+0 int8 Q3a input act_rel=0.0060410585 nonpeak_rel=0.36388781 zeros=28/1024 outliers=0
+0 int8 Q3a hidden act_rel=0.003690515 nonpeak_rel=0.015582275 zeros=426/3072 outliers=0
+0 int8 Q3a output act_rel=0.0063731705 nonpeak_rel=0.0083782156 zeros=10/1024 outliers=0
+0 int8 Q3b input act_rel=0.0048221717 nonpeak_rel=0.29046723 zeros=21/1024 outliers=0
+0 int8 Q3b hidden act_rel=0.0023885805 nonpeak_rel=0.010085183 zeros=266/3072 outliers=0
+0 int8 Q3b output act_rel=0.0047935354 nonpeak_rel=0.006301616 zeros=8/1024 outliers=0
+0 int8 output_rows=2096 vocab=151936
+0 int8 Q0 gate_rel=0.0086304963 up_rel=0.0083027847 swiglu_rel=0.16835926 down_same_rel=0.0024483179 ffn_joint_rel=0.092472968 residual_rel=0.35393511 output_rel=0.0056613882 output_cos=0.99998477
+0 int8 Q1-r4 gate_rel=0.00021600177 up_rel=0.00023313685 swiglu_rel=0.0040982172 down_same_rel=0.00099977985 ffn_joint_rel=0.0033458315 residual_rel=0.012805983 output_rel=0.0045520453 output_cos=0.9999901
+0 int8 Q1-r8 gate_rel=0.00021600177 up_rel=0.00023313685 swiglu_rel=0.0040982172 down_same_rel=0.0011864359 ffn_joint_rel=0.0033457045 residual_rel=0.012805496 output_rel=0.0045520453 output_cos=0.9999901
+0 int8 Q1-r16 gate_rel=0.00021600177 up_rel=0.00023313685 swiglu_rel=0.0040982172 down_same_rel=0.0015991045 ffn_joint_rel=0.0035516912 residual_rel=0.013593899 output_rel=0.0056613882 output_cos=0.99998477
+0 int8 Q2 gate_rel=5.2264269e-05 up_rel=6.6292833e-05 swiglu_rel=0.0011085007 down_same_rel=1.5538239e-05 ffn_joint_rel=0.00056180657 residual_rel=0.0021502832 output_rel=2.0788248e-05 output_cos=1
+0 int8 Q3a gate_rel=0.0068220505 up_rel=0.0065714512 swiglu_rel=0.14518027 down_same_rel=0.0015166893 ffn_joint_rel=0.081655633 residual_rel=0.31253236 output_rel=0.0042390885 output_cos=0.99999105
+0 int8 Q3b gate_rel=0.0059333631 up_rel=0.0049685947 swiglu_rel=0.082219998 down_same_rel=0.001026018 ffn_joint_rel=0.044500304 residual_rel=0.17032242 output_rel=0.0031103118 output_cos=0.99999518
+1 float Q0 input act_rel=0.0079596619 nonpeak_rel=0.01085569 zeros=17/1024 outliers=0
+1 float Q0 hidden act_rel=0.0090360801 nonpeak_rel=0.018974076 zeros=227/3072 outliers=0
+1 float Q0 output act_rel=0.0084678157 nonpeak_rel=0.011580404 zeros=10/1024 outliers=0
+1 float Q1-r4 input act_rel=0.0077664558 nonpeak_rel=0.010592188 zeros=15/1024 outliers=1
+1 float Q1-r4 hidden act_rel=0.0057876713 nonpeak_rel=0.012153026 zeros=163/3072 outliers=12
+1 float Q1-r4 output act_rel=0.0076021006 nonpeak_rel=0.010396471 zeros=8/1024 outliers=1
+1 float Q1-r8 input act_rel=0.0079596619 nonpeak_rel=0.01085569 zeros=17/1024 outliers=0
+1 float Q1-r8 hidden act_rel=0.0071044648 nonpeak_rel=0.014918046 zeros=186/3072 outliers=6
+1 float Q1-r8 output act_rel=0.0076021006 nonpeak_rel=0.010396471 zeros=8/1024 outliers=1
+1 float Q1-r16 input act_rel=0.0079596619 nonpeak_rel=0.01085569 zeros=17/1024 outliers=0
+1 float Q1-r16 hidden act_rel=0.0089730793 nonpeak_rel=0.018841786 zeros=215/3072 outliers=1
+1 float Q1-r16 output act_rel=0.0084678157 nonpeak_rel=0.011580404 zeros=10/1024 outliers=0
+1 float Q2 input act_rel=2.989543e-05 nonpeak_rel=4.0772526e-05 zeros=0/1024 outliers=0
+1 float Q2 hidden act_rel=4.2243257e-05 nonpeak_rel=8.8702931e-05 zeros=18/3072 outliers=0
+1 float Q2 output act_rel=3.2214246e-05 nonpeak_rel=4.4055517e-05 zeros=0/1024 outliers=0
+1 float Q3a input act_rel=0.0060060743 nonpeak_rel=0.0081913131 zeros=14/1024 outliers=0
+1 float Q3a hidden act_rel=0.0069752902 nonpeak_rel=0.014646803 zeros=168/3072 outliers=0
+1 float Q3a output act_rel=0.0065569881 nonpeak_rel=0.0089671973 zeros=8/1024 outliers=0
+1 float Q3b input act_rel=0.005570582 nonpeak_rel=0.0075973721 zeros=13/1024 outliers=0
+1 float Q3b hidden act_rel=0.0049521659 nonpeak_rel=0.010398621 zeros=121/3072 outliers=0
+1 float Q3b output act_rel=0.0050216054 nonpeak_rel=0.0068674407 zeros=7/1024 outliers=0
+1 float output_rows=2081 vocab=151936
+1 float Q0 gate_rel=0.0048629485 up_rel=0.0072081264 swiglu_rel=0.0045656088 down_same_rel=0.0099453819 ffn_joint_rel=0.010279197 residual_rel=0.0039977093 output_rel=0.0069946472 output_cos=0.99997594
+1 float Q1-r4 gate_rel=0.0047101872 up_rel=0.0070890316 swiglu_rel=0.0043784617 down_same_rel=0.0054411373 ffn_joint_rel=0.0066496593 residual_rel=0.0025861364 output_rel=0.0064757564 output_cos=0.99997928
+1 float Q1-r8 gate_rel=0.0048629485 up_rel=0.0072081264 swiglu_rel=0.0045656088 down_same_rel=0.0073867286 ffn_joint_rel=0.008317249 residual_rel=0.0032346831 output_rel=0.0064757564 output_cos=0.99997928
+1 float Q1-r16 gate_rel=0.0048629485 up_rel=0.0072081264 swiglu_rel=0.0045656088 down_same_rel=0.010004818 ffn_joint_rel=0.010234087 residual_rel=0.0039801656 output_rel=0.0069946472 output_cos=0.99997594
+1 float Q2 gate_rel=1.84325e-05 up_rel=2.8635733e-05 swiglu_rel=1.7146444e-05 down_same_rel=5.1676921e-05 ffn_joint_rel=5.9791988e-05 residual_rel=2.3253858e-05 output_rel=2.4434492e-05 output_cos=1
+1 float Q3a gate_rel=0.0046844918 up_rel=0.0060941923 swiglu_rel=0.0035721296 down_same_rel=0.0073504142 ffn_joint_rel=0.0079353671 residual_rel=0.0030861644 output_rel=0.0053696757 output_cos=0.99998567
+1 float Q3b gate_rel=0.0034446457 up_rel=0.0045301245 swiglu_rel=0.0024147532 down_same_rel=0.0054838641 ffn_joint_rel=0.0061840524 residual_rel=0.002405056 output_rel=0.0039550813 output_cos=0.99999227
+1 int8 Q0 input act_rel=0.0086785384 nonpeak_rel=0.01182895 zeros=13/1024 outliers=0
+1 int8 Q0 hidden act_rel=0.0089287318 nonpeak_rel=0.018732631 zeros=218/3072 outliers=0
+1 int8 Q0 output act_rel=0.0088302102 nonpeak_rel=0.012102826 zeros=10/1024 outliers=0
+1 int8 Q1-r4 input act_rel=0.0084863806 nonpeak_rel=0.011567037 zeros=11/1024 outliers=1
+1 int8 Q1-r4 hidden act_rel=0.0053665181 nonpeak_rel=0.011259046 zeros=150/3072 outliers=14
+1 int8 Q1-r4 output act_rel=0.0079225488 nonpeak_rel=0.010858771 zeros=9/1024 outliers=1
+1 int8 Q1-r8 input act_rel=0.0086785384 nonpeak_rel=0.01182895 zeros=13/1024 outliers=0
+1 int8 Q1-r8 hidden act_rel=0.0069120239 nonpeak_rel=0.014501544 zeros=179/3072 outliers=5
+1 int8 Q1-r8 output act_rel=0.0079225488 nonpeak_rel=0.010858771 zeros=9/1024 outliers=1
+1 int8 Q1-r16 input act_rel=0.0086785384 nonpeak_rel=0.01182895 zeros=13/1024 outliers=0
+1 int8 Q1-r16 hidden act_rel=0.0088583142 nonpeak_rel=0.018584894 zeros=207/3072 outliers=1
+1 int8 Q1-r16 output act_rel=0.0088302102 nonpeak_rel=0.012102826 zeros=10/1024 outliers=0
+1 int8 Q2 input act_rel=3.2980391e-05 nonpeak_rel=4.4952662e-05 zeros=0/1024 outliers=0
+1 int8 Q2 hidden act_rel=4.0196445e-05 nonpeak_rel=8.4332825e-05 zeros=18/3072 outliers=0
+1 int8 Q2 output act_rel=3.1906542e-05 nonpeak_rel=4.3731613e-05 zeros=0/1024 outliers=0
+1 int8 Q3a input act_rel=0.0068820926 nonpeak_rel=0.0093803733 zeros=9/1024 outliers=0
+1 int8 Q3a hidden act_rel=0.0063522204 nonpeak_rel=0.013327066 zeros=161/3072 outliers=0
+1 int8 Q3a output act_rel=0.0067113475 nonpeak_rel=0.0091986795 zeros=8/1024 outliers=0
+1 int8 Q3b input act_rel=0.0052915566 nonpeak_rel=0.007212454 zeros=8/1024 outliers=0
+1 int8 Q3b hidden act_rel=0.0045411329 nonpeak_rel=0.009527374 zeros=114/3072 outliers=0
+1 int8 Q3b output act_rel=0.0053258987 nonpeak_rel=0.0072997614 zeros=5/1024 outliers=0
+1 int8 output_rows=2081 vocab=151936
+1 int8 Q0 gate_rel=0.0058529657 up_rel=0.0073146442 swiglu_rel=0.0047115452 down_same_rel=0.0095089781 ffn_joint_rel=0.01069975 residual_rel=0.0041564544 output_rel=0.0082063565 output_cos=0.99996749
+1 int8 Q1-r4 gate_rel=0.005651023 up_rel=0.0068900218 swiglu_rel=0.0044474826 down_same_rel=0.0053283332 ffn_joint_rel=0.0073314721 residual_rel=0.0028480038 output_rel=0.007197661 output_cos=0.99997523
+1 int8 Q1-r8 gate_rel=0.0058529657 up_rel=0.0073146442 swiglu_rel=0.0047115452 down_same_rel=0.0071034854 ffn_joint_rel=0.0094695373 residual_rel=0.0036785625 output_rel=0.007197661 output_cos=0.99997523
+1 int8 Q1-r16 gate_rel=0.0058529657 up_rel=0.0073146442 swiglu_rel=0.0047115452 down_same_rel=0.0095272377 ffn_joint_rel=0.010673473 residual_rel=0.0041462467 output_rel=0.0082063565 output_cos=0.99996749
+1 int8 Q2 gate_rel=2.3085162e-05 up_rel=2.9181397e-05 swiglu_rel=2.8438131e-05 down_same_rel=4.9903654e-05 ffn_joint_rel=5.3825768e-05 residual_rel=2.0909306e-05 output_rel=2.8766815e-05 output_cos=1
+1 int8 Q3a gate_rel=0.0050864345 up_rel=0.0058213146 swiglu_rel=0.0028066478 down_same_rel=0.0070872125 ffn_joint_rel=0.0078481049 residual_rel=0.0030486964 output_rel=0.0053077326 output_cos=0.99998595
+1 int8 Q3b gate_rel=0.0032910671 up_rel=0.0046546779 swiglu_rel=0.0025591748 down_same_rel=0.0052355882 ffn_joint_rel=0.0055687213 residual_rel=0.0021632408 output_rel=0.0042138405 output_cos=0.99999115
+2 float Q0 input act_rel=0.010048041 nonpeak_rel=0.016810531 zeros=9/1024 outliers=0
+2 float Q0 hidden act_rel=0.0088958275 nonpeak_rel=0.01906504 zeros=196/3072 outliers=0
+2 float Q0 output act_rel=0.008149701 nonpeak_rel=0.010931511 zeros=18/1024 outliers=0
+2 float Q1-r4 input act_rel=0.0099501156 nonpeak_rel=0.0166467 zeros=9/1024 outliers=1
+2 float Q1-r4 hidden act_rel=0.0065645336 nonpeak_rel=0.014068741 zeros=158/3072 outliers=6
+2 float Q1-r4 output act_rel=0.0072919162 nonpeak_rel=0.0097809306 zeros=15/1024 outliers=2
+2 float Q1-r8 input act_rel=0.010048041 nonpeak_rel=0.016810531 zeros=9/1024 outliers=0
+2 float Q1-r8 hidden act_rel=0.0066573276 nonpeak_rel=0.014267612 zeros=166/3072 outliers=3
+2 float Q1-r8 output act_rel=0.0076957154 nonpeak_rel=0.010322562 zeros=17/1024 outliers=1
+2 float Q1-r16 input act_rel=0.010048041 nonpeak_rel=0.016810531 zeros=9/1024 outliers=0
+2 float Q1-r16 hidden act_rel=0.0088958275 nonpeak_rel=0.01906504 zeros=196/3072 outliers=0
+2 float Q1-r16 output act_rel=0.008149701 nonpeak_rel=0.010931511 zeros=18/1024 outliers=0
+2 float Q2 input act_rel=4.598938e-05 nonpeak_rel=7.6940955e-05 zeros=0/1024 outliers=0
+2 float Q2 hidden act_rel=4.1188854e-05 nonpeak_rel=8.8273646e-05 zeros=22/3072 outliers=0
+2 float Q2 output act_rel=3.0425028e-05 nonpeak_rel=4.0810273e-05 zeros=0/1024 outliers=0
+2 float Q3a input act_rel=0.0079319314 nonpeak_rel=0.013270246 zeros=7/1024 outliers=0
+2 float Q3a hidden act_rel=0.0058992852 nonpeak_rel=0.012643018 zeros=153/3072 outliers=0
+2 float Q3a output act_rel=0.0065740032 nonpeak_rel=0.008817966 zeros=13/1024 outliers=0
+2 float Q3b input act_rel=0.0057480262 nonpeak_rel=0.009616538 zeros=7/1024 outliers=0
+2 float Q3b hidden act_rel=0.0045108181 nonpeak_rel=0.0096673331 zeros=120/3072 outliers=0
+2 float Q3b output act_rel=0.0048106376 nonpeak_rel=0.0064526951 zeros=8/1024 outliers=0
+2 float output_rows=2080 vocab=151936
+2 float Q0 gate_rel=0.0081796287 up_rel=0.0086950091 swiglu_rel=0.004610737 down_same_rel=0.0084115365 ffn_joint_rel=0.0099475503 residual_rel=0.0044494017 output_rel=0.0069511658 output_cos=0.99997631
+2 float Q1-r4 gate_rel=0.0079563656 up_rel=0.0085652991 swiglu_rel=0.0043873074 down_same_rel=0.0052335211 ffn_joint_rel=0.0072968015 residual_rel=0.0032637584 output_rel=0.0056120314 output_cos=0.9999843
+2 float Q1-r8 gate_rel=0.0081796287 up_rel=0.0086950091 swiglu_rel=0.004610737 down_same_rel=0.0053566489 ffn_joint_rel=0.0072900437 residual_rel=0.0032607357 output_rel=0.0062078268 output_cos=0.99998097
+2 float Q1-r16 gate_rel=0.0081796287 up_rel=0.0086950091 swiglu_rel=0.004610737 down_same_rel=0.0084115365 ffn_joint_rel=0.0099475503 residual_rel=0.0044494017 output_rel=0.0069511658 output_cos=0.99997631
+2 float Q2 gate_rel=2.8693446e-05 up_rel=3.5136861e-05 swiglu_rel=1.9283823e-05 down_same_rel=4.4520652e-05 ffn_joint_rel=4.9774725e-05 residual_rel=2.2263546e-05 output_rel=3.0013992e-05 output_cos=1
+2 float Q3a gate_rel=0.0065962369 up_rel=0.0069105631 swiglu_rel=0.0037528799 down_same_rel=0.0057902317 ffn_joint_rel=0.0067365482 residual_rel=0.0030131649 output_rel=0.0047645123 output_cos=0.99998867
+2 float Q3b gate_rel=0.0043282503 up_rel=0.0052015135 swiglu_rel=0.0026914471 down_same_rel=0.0047056761 ffn_joint_rel=0.0052604467 residual_rel=0.0023529251 output_rel=0.0034271099 output_cos=0.99999416
+2 int8 Q0 input act_rel=0.0095690936 nonpeak_rel=0.015963008 zeros=9/1024 outliers=0
+2 int8 Q0 hidden act_rel=0.0088731472 nonpeak_rel=0.019096733 zeros=198/3072 outliers=0
+2 int8 Q0 output act_rel=0.0083356821 nonpeak_rel=0.011169798 zeros=13/1024 outliers=0
+2 int8 Q1-r4 input act_rel=0.0094830708 nonpeak_rel=0.015819506 zeros=8/1024 outliers=1
+2 int8 Q1-r4 hidden act_rel=0.0064631426 nonpeak_rel=0.013909936 zeros=157/3072 outliers=6
+2 int8 Q1-r4 output act_rel=0.0072939324 nonpeak_rel=0.0097738554 zeros=11/1024 outliers=2
+2 int8 Q1-r8 input act_rel=0.0095690936 nonpeak_rel=0.015963008 zeros=9/1024 outliers=0
+2 int8 Q1-r8 hidden act_rel=0.0065495326 nonpeak_rel=0.014095864 zeros=165/3072 outliers=3
+2 int8 Q1-r8 output act_rel=0.0083356821 nonpeak_rel=0.011169798 zeros=13/1024 outliers=0
+2 int8 Q1-r16 input act_rel=0.0095690936 nonpeak_rel=0.015963008 zeros=9/1024 outliers=0
+2 int8 Q1-r16 hidden act_rel=0.0088731472 nonpeak_rel=0.019096733 zeros=198/3072 outliers=0
+2 int8 Q1-r16 output act_rel=0.0083356821 nonpeak_rel=0.011169798 zeros=13/1024 outliers=0
+2 int8 Q2 input act_rel=3.9648779e-05 nonpeak_rel=6.6141456e-05 zeros=0/1024 outliers=0
+2 int8 Q2 hidden act_rel=4.0202316e-05 nonpeak_rel=8.652318e-05 zeros=27/3072 outliers=0
+2 int8 Q2 output act_rel=3.2097339e-05 nonpeak_rel=4.3010373e-05 zeros=0/1024 outliers=0
+2 int8 Q3a input act_rel=0.0075442835 nonpeak_rel=0.012585253 zeros=8/1024 outliers=0
+2 int8 Q3a hidden act_rel=0.0059354472 nonpeak_rel=0.012774233 zeros=158/3072 outliers=0
+2 int8 Q3a output act_rel=0.006781108 nonpeak_rel=0.0090866717 zeros=11/1024 outliers=0
+2 int8 Q3b input act_rel=0.0056990201 nonpeak_rel=0.0095070138 zeros=7/1024 outliers=0
+2 int8 Q3b hidden act_rel=0.0043747606 nonpeak_rel=0.0094153332 zeros=127/3072 outliers=0
+2 int8 Q3b output act_rel=0.0049376121 nonpeak_rel=0.0066163907 zeros=9/1024 outliers=0
+2 int8 output_rows=2080 vocab=151936
+2 int8 Q0 gate_rel=0.0065027467 up_rel=0.0089247511 swiglu_rel=0.0049943252 down_same_rel=0.0084847368 ffn_joint_rel=0.0099379826 residual_rel=0.0044273647 output_rel=0.0065878742 output_cos=0.99997831
+2 int8 Q1-r4 gate_rel=0.0064731358 up_rel=0.0088755976 swiglu_rel=0.0048483209 down_same_rel=0.0051201331 ffn_joint_rel=0.0066864993 residual_rel=0.002978831 output_rel=0.0060208104 output_cos=0.99998203
+2 int8 Q1-r8 gate_rel=0.0065027467 up_rel=0.0089247511 swiglu_rel=0.0049943252 down_same_rel=0.0053021969 ffn_joint_rel=0.0069972686 residual_rel=0.0031172785 output_rel=0.0065878742 output_cos=0.99997831
+2 int8 Q1-r16 gate_rel=0.0065027467 up_rel=0.0089247511 swiglu_rel=0.0049943252 down_same_rel=0.0084847368 ffn_joint_rel=0.0099379826 residual_rel=0.0044273647 output_rel=0.0065878742 output_cos=0.99997831
+2 int8 Q2 gate_rel=4.8347471e-05 up_rel=3.4733421e-05 swiglu_rel=3.2419683e-05 down_same_rel=4.7034517e-05 ffn_joint_rel=5.3167998e-05 residual_rel=2.3686308e-05 output_rel=2.4359517e-05 output_cos=1
+2 int8 Q3a gate_rel=0.0054281375 up_rel=0.006695801 swiglu_rel=0.0034989737 down_same_rel=0.0058842023 ffn_joint_rel=0.0065862618 residual_rel=0.0029341753 output_rel=0.0085475412 output_cos=0.99996539
+2 int8 Q3b gate_rel=0.0039670293 up_rel=0.0052191369 swiglu_rel=0.0029273671 down_same_rel=0.0043765821 ffn_joint_rel=0.0055556606 residual_rel=0.0024750431 output_rel=0.0050239166 output_cos=0.99998836
+quant_lab_completed (local FP64 experiments, not full forward acceptance)

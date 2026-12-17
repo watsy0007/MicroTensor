@@ -1,5 +1,5 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
-module GGUF.Backend (ComputeMode(..), Backend, selectBackend, backendMode, backendName, backendCode) where
+module GGUF.Backend (ComputeMode(..), Backend, selectBackend, scalarIntBackend, backendMode, backendName, backendCode) where
 import Foreign.C.Types (CInt)
 foreign import ccall "mt_runtime_float_backend" floatBackend :: IO CInt
 foreign import ccall "mt_runtime_int_backend" intBackend :: IO CInt
@@ -20,3 +20,6 @@ selectBackend m = do
         FloatActivation -> floatBackend
         Int8Activation -> intBackend
     return (Backend m c)
+
+scalarIntBackend :: Backend
+scalarIntBackend = Backend Int8Activation 0

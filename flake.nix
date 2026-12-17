@@ -12,8 +12,11 @@
       devShells = each (system:
         let
           pkgs = import nixpkgs { inherit system; };
+          pythonEnv = pkgs.python3.withPackages (ps: with ps; [
+              numpy
+            ]);
           mk = source: variant: pkgs.mkShell {
-            packages = with pkgs; [ git gnumake pkg-config zsh neovim ripgrep fd fzf curl cacert patchelf python3 bash time ];
+            packages = with pkgs; [ git gnumake pkg-config zsh neovim ripgrep fd fzf curl cacert patchelf pythonEnv bash time ];
             MHS_SOURCE = "${source}";
             MHS_VARIANT = variant;
             CC = "gcc";
