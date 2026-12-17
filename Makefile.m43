@@ -1,0 +1,12 @@
+include Makefile.m4
+.DEFAULT_GOAL := inspect-real-gguf
+.PHONY: inspect-real-gguf test-m431 test-real-m431
+inspect-real-gguf: $(GGUF_OBJ) $(MAP_OBJ)
+	$(call mhs-build,InspectRealGGUF,build/inspect-real-gguf,-iapp,$(GGUF_HDR) $(MAP_HDR),$(GGUF_OBJ) $(MAP_OBJ))
+test-m431: inspect-real-gguf
+	$(PYTHON) tools/test-m431.py ./build/inspect-real-gguf
+test-m4: test-m431
+test-real-m431: inspect-real-gguf
+	test -n "$(SMOL_MODEL)" && test -n "$(QWEN_MODEL)"
+	./build/inspect-real-gguf "$(SMOL_MODEL)"
+	./build/inspect-real-gguf "$(QWEN_MODEL)"
