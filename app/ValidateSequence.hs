@@ -14,12 +14,16 @@ main = do
         [path,"--quiet"] -> run path FloatActivation True
         [path,"--int8"] -> run path Int8Activation False
         [path,"--int8","--quiet"] -> run path Int8Activation True
+        [path,"--dual-int8"] -> run path DualInt8Activation False
+        [path,"--dual-int8","--quiet"] -> run path DualInt8Activation True
+        [path,"--outlier-int8"] -> run path OutlierInt8Activation False
+        [path,"--outlier-int8","--quiet"] -> run path OutlierInt8Activation True
         [path,"--probe"] -> experiment path FloatActivation StrictPrecision True
         [path,"--ablate-gate"] -> experiment path Int8Activation LastGateUpFloat False
         [path,"--ablate-down"] -> experiment path Int8Activation LastDownFloat False
         [path,"--ablate-ffn"] -> experiment path Int8Activation LastFFNFloat False
         [path,"--ablate-ffn-output"] -> experiment path Int8Activation LastFFNOutputFloat False
-        _ -> ioError (userError "usage: validate-sequence MODEL [--int8] [--quiet]")
+        _ -> ioError (userError "usage: validate-sequence MODEL [--int8|--dual-int8|--outlier-int8] [--quiet]")
   where
     experiment path mode policy probe = withMappedModel path $ \m -> do
         forwardSequenceExperiment mode policy probe m [0,1,17] emit

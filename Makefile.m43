@@ -111,3 +111,12 @@ test-m4363c3a-sdot: build/libactivation-fused.so
 	$(PYTHON) tools/benchmark-m4363c3a.py $< --test --require-sdot
 benchmark-m4363c3a: build/libactivation-fused.so
 	$(PYTHON) tools/benchmark-m4363c3a.py $< --require-sdot
+
+.PHONY: test-m4363c4a test-real-m4363c4a
+test-m4363c4a: test-m4255 test-m4363c2 test-m4363c3 test-m4363c3a
+test-real-m4363c4a: validate-sequence
+	@test -f "$$QWEN" && test -f "$$SMOL" || { echo 'Set QWEN and SMOL'; exit 1; }
+	./build/validate-sequence "$$QWEN" --dual-int8 --quiet
+	./build/validate-sequence "$$QWEN" --outlier-int8 --quiet
+	./build/validate-sequence "$$QWEN" --int8 --quiet
+	./build/validate-sequence "$$SMOL" --quiet

@@ -1,5 +1,5 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
-module GGUF.Activation (ActivationWorkspace, withActivationWorkspace, quantizeInto, quantizedMatVecInto, floatMatVecInto) where
+module GGUF.Activation (ActivationWorkspace, withActivationWorkspace, withActivationWorkspaceMode, quantizeInto, quantizedMatVecInto, floatMatVecInto) where
 import GGUF.Backend
 import GGUF.Storage
 import GGUF.Operations
@@ -10,47 +10,80 @@ import Control.Monad (unless)
 import Data.IORef
 import Data.Int (Int64, Int8)
 import Data.Word (Word8)
-import Foreign.Ptr (Ptr, nullPtr)
+import Foreign.Ptr (Ptr, nullPtr, castPtr)
 import Foreign.Marshal.Alloc (mallocBytes, free)
 import Foreign.C.Types (CInt)
 foreign import ccall "mt_activation_quantize" quant :: Ptr Float -> Int64 -> Ptr Int8 -> Ptr Float -> IO CInt
 foreign import ccall "mt_runtime_int_matvec" imv :: CInt -> Ptr Word8 -> Int64 -> Ptr Int8 -> Ptr Float -> Int64 -> Ptr Float -> Int64 -> IO CInt
 foreign import ccall "mt_runtime_float_matvec" fmv :: CInt -> Ptr Word8 -> Int64 -> Ptr Float -> Int64 -> Ptr Float -> Int64 -> IO CInt
+foreign import ccall "mt_dual_quantize" dualQuant :: Ptr Float -> Int64 -> Ptr Int8 -> Ptr Float -> Ptr Int8 -> Ptr Float -> IO CInt
+foreign import ccall "mt_outlier_quantize" outlierQuant :: Ptr Float -> Int64 -> Ptr Int8 -> Ptr Float -> Ptr Word8 -> Ptr Float -> IO CInt
+foreign import ccall "mt_dual_matvec" dualScalar :: ExtendedMatVec
+foreign import ccall "mt_dual_opt4" dualD4 :: ExtendedMatVec
+foreign import ccall "mt_outlier_matvec" outlierScalar :: OutlierMatVec
+foreign import ccall "mt_outlier_sdot" outlierO0 :: OutlierMatVec
+type ExtendedMatVec = Ptr Word8 -> Int64 -> Ptr Int8 -> Ptr Float -> Ptr Int8 -> Ptr Float -> Int64 -> Ptr Float -> Int64 -> IO CInt
+type OutlierMatVec = Ptr Word8 -> Int64 -> Ptr Int8 -> Ptr Float -> Ptr Word8 -> Ptr Float -> Int64 -> Ptr Float -> Int64 -> IO CInt
 -- Fixed capacity, current valid width (zero means uninitialized), live flag.
-data ActivationWorkspace = Workspace Integer (Ptr Int8) (Ptr Float) (IORef Integer) (IORef Bool)
+data ActivationWorkspace = Workspace ComputeMode Integer (Ptr Int8) (Ptr Float) (Ptr Int8) (Ptr Float) (IORef Integer) (IORef Bool)
 bad :: String -> IO a
 bad s = ioError (userError ("GGUF activation: " ++ s))
 limit :: Integer
 limit = toInteger (maxBound :: Int64)
 withActivationWorkspace :: Integer -> (ActivationWorkspace -> IO a) -> IO a
-withActivationWorkspace n action = do
+withActivationWorkspace = withActivationWorkspaceMode Int8Activation
+withActivationWorkspaceMode :: ComputeMode -> Integer -> (ActivationWorkspace -> IO a) -> IO a
+withActivationWorkspaceMode mode n action = do
+    unless (mode /= FloatActivation) (bad "float workspace not required")
     unless (n > 0 && n `mod` 32 == 0 && n*4 <= toInteger (maxBound :: Int) && n <= limit) (bad "invalid capacity")
     bracket (mallocBytes (fromInteger n)) free $ \q ->
         bracket (mallocBytes (fromInteger (n `div` 8))) free $ \d -> do
             unless (q /= nullPtr && d /= nullPtr) (bad "allocation failed")
-            valid <- newIORef 0
-            bracket (newIORef True) (\r -> writeIORef r False) $ \live ->
-                action (Workspace n q d valid live)
+            let extra = case mode of
+                    DualInt8Activation -> n
+                    OutlierInt8Activation -> n `div` 32
+                    _ -> 0
+                allocate size = if size == 0 then return nullPtr else mallocBytes (fromInteger size)
+                release p = unless (p == nullPtr) (free p)
+            bracket (allocate extra) release $ \q2 ->
+                bracket (allocate (if extra == 0 then 0 else n `div` 8)) release $ \d2 -> do
+                    unless (extra == 0 || (q2 /= nullPtr && d2 /= nullPtr)) (bad "allocation failed")
+                    valid <- newIORef 0
+                    bracket (newIORef True) (\r -> writeIORef r False) $ \live ->
+                        action (Workspace mode n q d q2 d2 valid live)
 -- Single-threaded. Invalidate before any attempt, including failed quantization.
 quantizeInto :: Integer -> FloatBuffer -> ActivationWorkspace -> IO ()
-quantizeInto n x (Workspace cap q d valid live) = do
+quantizeInto n x (Workspace mode cap q d q2 d2 valid live) = do
     active <- readIORef live
     unless active (bad "workspace closed")
     writeIORef valid 0
     unless (n > 0 && n `mod` 32 == 0 && n <= cap && n <= bufferCapacity x) (bad "invalid width")
     withBufferPtr x $ \p -> do
-        rc <- quant p (fromInteger n) q d
+        rc <- case mode of
+            Int8Activation -> quant p (fromInteger n) q d
+            DualInt8Activation -> dualQuant p (fromInteger n) q d q2 d2
+            OutlierInt8Activation -> outlierQuant p (fromInteger n) q d (castPtr q2) d2
+            _ -> bad "invalid workspace mode"
         unless (rc == 0) (bad "quantization failed")
         writeIORef valid n
 quantizedMatVecInto :: Backend -> StorageView -> ActivationWorkspace -> FloatBuffer -> IO ()
-quantizedMatVecInto backend v (Workspace _ q d valid live) y = do
+quantizedMatVecInto backend v (Workspace mode _ q d q2 d2 valid live) y = do
     active <- readIORef live
     unless active (bad "workspace closed")
     n <- readIORef valid
     let l = viewLayout v; rows = rowCount l; bytes = storageBytes l
-    unless (backendMode backend == Int8Activation && storageType l == Q8_0 && n > 0 && n == rowWidth l && rows <= bufferCapacity y && all (<=limit) [n,rows,bytes]) (bad "invalid integer matvec")
+    unless (backendMode backend == mode && mode /= FloatActivation && storageType l == Q8_0 && n > 0 && n == rowWidth l && rows <= bufferCapacity y && all (<=limit) [n,rows,bytes]) (bad "invalid integer matvec")
     withBufferPtr y $ \out -> withStorageBytes v $ \_ w -> do
-        rc <- imv (backendCode backend) w (fromInteger bytes) q d (fromInteger n) out (fromInteger rows)
+        let extended kernel extra = kernel w (fromInteger bytes) q d extra d2 (fromInteger n) out (fromInteger rows)
+            dispatch scalar hw extra = case backendCode backend of
+                0 -> extended scalar extra
+                5 -> extended hw extra
+                _ -> bad "invalid backend code"
+        rc <- case mode of
+            Int8Activation -> imv (backendCode backend) w (fromInteger bytes) q d (fromInteger n) out (fromInteger rows)
+            DualInt8Activation -> dispatch dualScalar dualD4 q2
+            OutlierInt8Activation -> dispatch outlierScalar outlierO0 (castPtr q2)
+            _ -> bad "invalid workspace mode"
         unless (rc == 0) (bad "integer matvec failed")
 floatMatVecInto :: Backend -> StorageView -> FloatBuffer -> FloatBuffer -> IO ()
 floatMatVecInto backend v x y = do

@@ -211,6 +211,18 @@ MT_SPECIAL_OBJS := build/quant_q8_special.o build/activation_q8_special.o
 endif
 MT_RUNTIME_OBJS := $(Q8_OBJ) build/activation_q8.o build/cpu_features.o $(MT_SPECIAL_OBJS)
 MT_RUNTIME_HDR := $(Q8_HDR) native/activation_q8.h native/cpu_features.h
+# M4.3.6.3c.4a: production extended activation objects, baseline-safe.
+MT_RUNTIME_OBJS += build/activation_extended_q8.o build/activation_extended_dispatch.o
+MT_RUNTIME_HDR += native/activation_extended_q8.h
+ifneq ($(MT_SPECIAL_OBJS),)
+MT_RUNTIME_OBJS += build/activation_extended_sdot.o
+endif
+build/activation_extended_q8.o build/activation_extended_dispatch.o: build/%.o: native/%.c $(MT_RUNTIME_HDR)
+	mkdir -p build
+	$(CC) -std=c11 -O3 -Wall -Wextra -Werror $(MT_RUNTIME_FLAGS) -c $< -o $@
+build/activation_extended_sdot.o: native/activation_extended_sdot.c native/activation_extended_q8.h
+	mkdir -p build
+	$(CC) -std=c11 -O3 -Wall -Wextra -Werror -march=armv8.2-a+dotprod+fp16 -c $< -o $@
 build/activation_q8.o: native/activation_q8.c native/activation_q8.h
 	mkdir -p build
 	$(CC) -std=c11 -O3 -Wall -Wextra -Werror -c $< -o $@

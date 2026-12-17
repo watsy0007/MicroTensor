@@ -6,7 +6,7 @@ import GGUF.Model (lookupTensor)
 import GGUF.Storage (StorageView, openStorageView, viewLayout, storageType, rowWidth, rowCount)
 import GGUF.Tensor (GGMLType(Q8_0))
 import GGUF.Operations
-import GGUF.Activation (floatMatVecInto, withActivationWorkspace, quantizeInto, quantizedMatVecInto)
+import GGUF.Activation (floatMatVecInto, withActivationWorkspace, withActivationWorkspaceMode, quantizeInto, quantizedMatVecInto)
 import GGUF.Backend
 import Control.Monad (forM_, unless)
 import Data.Int (Int64)
@@ -177,7 +177,7 @@ forwardSequenceExperiment mode policy probe m tokens emit = do
         FloatActivation -> if probe then do
             ib <- selectBackend Int8Activation
             unless (backendCode ib == 5) (ioError (userError "SDOT backend required for probe"))
-            withActivationWorkspace (maximum [d,f,q]) $ \ws ->
+            withActivationWorkspaceMode mode (maximum [d,f,q]) $ \ws ->
                 run (\_ _ -> return ()) (floatMatVecInto backend) (\name weight inp dst -> do
                     let l = viewLayout weight; n = rowWidth l; rows = rowCount l
                     emit (name ++ "_float") rows dst
@@ -188,13 +188,13 @@ forwardSequenceExperiment mode policy probe m tokens emit = do
                         quantizedMatVecInto ib weight ws tmp
                         emit (name ++ "_sdot") rows tmp)
             else run (\_ _ -> return ()) (floatMatVecInto backend) (\_ _ _ _ -> return ())
-        Int8Activation -> do
+        _ -> do
             -- Strict mode: reject mixed/F32 matrix storage, never silently fallback.
             let matrices = [name | WeightSpec name dims _ <- expectedWeights s tied, length dims == 2]
             forM_ matrices $ \name -> do
                 weight <- open name
                 unless (storageType (viewLayout weight) == Q8_0) (ioError (userError "INT8 requires Q8_0 matrices"))
-            withActivationWorkspace (maximum [d,f,q]) $ \ws ->
+            withActivationWorkspaceMode mode (maximum [d,f,q]) $ \ws ->
                 run (\n x -> quantizeInto n x ws) (\weight _ dst -> quantizedMatVecInto backend weight ws dst) (\_ _ _ _ -> return ())
 
 foreign import ccall "mt_fw_copy" fwCopy :: Int64 -> Ptr Float -> Ptr Float -> IO ()
