@@ -91,3 +91,17 @@ test-m415: gguf-fixtures $(GGUF_OBJ)
 	$(call mhs-build,TestGGUFModel,build/test-m415,-itests,$(GGUF_HDR),$(GGUF_OBJ))
 	./build/test-m415
 test-m4: test-m415
+
+# M4.1.6 scoped POSIX mapping
+MAP_OBJ := build/gguf_map.o
+MAP_HDR := native/gguf_map.h
+$(MAP_OBJ): native/gguf_map.c $(MAP_HDR)
+	mkdir -p build
+	$(CC) -std=c11 -O3 -Wall -Wextra -Werror -c $< -o $@
+.PHONY: inspect-mapped test-m416
+inspect-mapped: $(GGUF_OBJ) $(MAP_OBJ)
+	$(call mhs-build,InspectMapped,build/inspect-mapped,-iapp,$(GGUF_HDR) $(MAP_HDR),$(GGUF_OBJ) $(MAP_OBJ))
+test-m416: gguf-fixtures $(GGUF_OBJ) $(MAP_OBJ)
+	$(call mhs-build,TestGGUFMapped,build/test-m416,-itests,$(GGUF_HDR) $(MAP_HDR),$(GGUF_OBJ) $(MAP_OBJ))
+	./build/test-m416
+test-m4: test-m416

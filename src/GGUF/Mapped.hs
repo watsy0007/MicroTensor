@@ -1,0 +1,47 @@
+{-# LANGUAGE ForeignFunctionInterface #-}
+module GGUF.Mapped (MappedModel, mappedDescriptor, withMappedModel, withTensorView, tensorChecksum) where
+import GGUF.Reader
+import GGUF.Model
+import GGUF.Layout
+import Control.Exception (bracket)
+import Control.Monad (unless)
+import Data.Int (Int64)
+import Data.Word (Word8, Word64)
+import Foreign.Ptr (Ptr, nullPtr, plusPtr)
+import Foreign.C.String (CString, withCString)
+import Data.IORef
+
+foreign import ccall "mt_gguf_map_open" openMap :: CString -> IO (Ptr ())
+foreign import ccall "mt_gguf_map_size" mapSize :: Ptr () -> IO Int64
+foreign import ccall "mt_gguf_map_data" mapData :: Ptr () -> IO (Ptr Word8)
+foreign import ccall "mt_gguf_map_close" closeMap :: Ptr () -> IO ()
+foreign import ccall "mt_gguf_map_checksum" checksum :: Ptr Word8 -> Int64 -> IO Word64
+
+data MappedModel = MappedModel ModelDescriptor (Ptr Word8) (IORef Bool)
+mappedDescriptor :: MappedModel -> ModelDescriptor
+mappedDescriptor (MappedModel m _ _) = m
+
+-- Single-threaded scoped API. File must remain immutable throughout mapping.
+withMappedModel :: FilePath -> (MappedModel -> IO a) -> IO a
+withMappedModel path action = bracket acquire closeMap $ \h -> do
+    n <- mapSize h
+    p <- mapData h
+    unless (n > 0 && toInteger n <= toInteger (maxBound :: Int)) (ioError (userError "GGUF: mapping too large"))
+    m <- withMappedReader p (toInteger n) readModel
+    bracket (newIORef True) (\live -> writeIORef live False) $ \live -> action (MappedModel m p live)
+  where
+    acquire = withCString path $ \s -> do
+        h <- openMap s
+        if h == nullPtr then ioError (userError "GGUF: mmap open failed") else return h
+
+-- Borrowed pointer: do not return, retain, mutate or use concurrently with close.
+withTensorView :: MappedModel -> String -> (TensorRange -> Ptr Word8 -> IO a) -> IO a
+withTensorView (MappedModel m p live) name action = do
+    active <- readIORef live
+    unless active (ioError (userError "GGUF: mapping closed"))
+    case lookupTensor name m of
+        Nothing -> ioError (userError ("GGUF: tensor not found: " ++ name))
+        Just r -> action r (p `plusPtr` fromInteger (rangeStart r))
+
+tensorChecksum :: MappedModel -> String -> IO Word64
+tensorChecksum m name = withTensorView m name $ \r p -> checksum p (fromInteger (rangeBytes r))

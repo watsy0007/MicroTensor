@@ -1,5 +1,5 @@
 module GGUF.Reader
-    ( Reader, ReaderMode(..), withReader, withReaderMode, position, fileSize
+    ( Reader, ReaderMode(..), withReader, withReaderMode, withMappedReader, position, fileSize
     , readU8, readU16, readU32, readU64, readBytes, skipBytes, skipStringArray ) where
 
 import System.IO (Handle, openBinaryFile, IOMode(ReadMode), hClose, hFileSize, hGetBuf, hSeek, SeekMode(AbsoluteSeek))
@@ -16,7 +16,7 @@ import Data.List (foldl')
 
 data ReaderMode = Reference | FixedWidth | Buffered | Native deriving (Eq, Show)
 -- Window start and valid byte count; logical cursor is independent of Handle.
-data Reader = Reader Handle Integer (IORef Integer) (Ptr Word8) ReaderMode (IORef (Integer, Int))
+data Reader = Reader (Maybe Handle) Integer (IORef Integer) (Ptr Word8) ReaderMode (IORef (Integer, Int))
 
 isBuffered :: ReaderMode -> Bool
 isBuffered mode = mode == Buffered || mode == Native
@@ -29,7 +29,14 @@ withReaderMode mode path action = bracket (openBinaryFile path ReadMode) hClose 
     size <- hFileSize h
     pos <- newIORef 0
     win <- newIORef (0,0)
-    bracket (mallocBytes (if isBuffered mode then 65536 else 8)) free $ \p -> action (Reader h size pos p mode win)
+    bracket (mallocBytes (if isBuffered mode then 65536 else 8)) free $ \p -> action (Reader (Just h) size pos p mode win)
+
+-- Borrowed mapping: caller owns its lifetime; never let Reader escape.
+withMappedReader :: Ptr Word8 -> Integer -> (Reader -> IO a) -> IO a
+withMappedReader p size action = do
+    pos <- newIORef 0
+    win <- newIORef (0,0)
+    action (Reader Nothing size pos p Native win)
 
 position :: Reader -> IO Integer
 position (Reader _ _ pos _ _ _) = readIORef pos
@@ -39,7 +46,13 @@ fileSize (Reader _ size _ _ _ _) = size
 
 -- A failed operation is terminal. Pointer is valid only until the next read.
 takeSmall :: Reader -> Int -> IO (Ptr Word8)
-takeSmall (Reader h size pos p mode win) n = do
+takeSmall (Reader Nothing size pos p _ win) n = do
+    off <- readIORef pos
+    unless (n >= 0 && n <= 8 && toInteger n <= size-off) (ioError (userError "GGUF: mapped read out of bounds"))
+    writeIORef win (off,fromInteger (min 65536 (size-off)))
+    writeIORef pos (off+toInteger n)
+    return (p `plusPtr` fromInteger off)
+takeSmall (Reader (Just h) size pos p mode win) n = do
     off <- readIORef pos
     unless (n >= 0 && n <= 8 && toInteger n <= size-off) (ioError (userError "GGUF: small read out of bounds"))
     (start, valid) <- readIORef win
@@ -92,7 +105,9 @@ skipBytes (Reader h size pos _ mode _) n = do
     off <- readIORef pos
     unless (n >= 0 && n <= size-off) (ioError (userError "GGUF: skip out of bounds"))
     -- Non-buffered modes retain physical seek; buffered mode defers it.
-    if isBuffered mode then return () else hSeek h AbsoluteSeek (off+n)
+    case h of
+        Just handle | not (isBuffered mode) -> hSeek handle AbsoluteSeek (off+n)
+        _ -> return ()
     writeIORef pos (off+n)
 
 -- Only complete strings are committed by the native window scanner.
