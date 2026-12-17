@@ -190,3 +190,13 @@ benchmark-m4253: build/libactivation-test.so
 benchmark-m4253-sdot: build/libactivation-sdot.so
 	$(PYTHON) tools/benchmark-activation.py $< --require-sdot
 test-m4: test-m4253
+
+# M4.2.5.4 experimental vector accumulation and streaming reference
+.PHONY: test-m4254 test-m4254-sdot benchmark-m4254-sdot
+test-m4254: build/libactivation-test.so
+	$(PYTHON) tools/benchmark-sdot.py $< --test
+test-m4254-sdot: build/libactivation-sdot.so
+	$(PYTHON) tools/benchmark-sdot.py $< --test --require-sdot
+benchmark-m4254-sdot: build/libactivation-sdot.so
+	$(PYTHON) tools/benchmark-sdot.py $< --require-sdot
+test-m4: test-m4254

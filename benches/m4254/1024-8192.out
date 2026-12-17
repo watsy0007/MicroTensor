@@ -1,0 +1,17 @@
+sdot=1 halfvec=1
+relative_l2=0.00417979 max_abs=7.42259
+bitwise median_ms=0.498542 weight_GB_s=17.878 speedup=1.000 p10_ms=0.485583 p90_ms=0.510208
+integer_scalar median_ms=1.028228 weight_GB_s=8.668 speedup=0.485 p10_ms=1.008165 p90_ms=1.048748
+quantize median_ms=0.001125 weight_GB_s=0.000 speedup=443.148 p10_ms=0.001083 p90_ms=0.001625
+halfvec median_ms=0.442229 weight_GB_s=20.155 speedup=1.127 p10_ms=0.436707 p90_ms=0.451874
+sdot median_ms=0.286896 weight_GB_s=31.067 speedup=1.738 p10_ms=0.282416 p90_ms=0.297874
+sdot_total median_ms=0.289687 weight_GB_s=30.767 speedup=1.721 p10_ms=0.283375 p90_ms=0.295000
+vec1 median_ms=0.267041 weight_GB_s=33.376 speedup=1.867 p10_ms=0.262417 p90_ms=0.274583
+vec1_total median_ms=0.269187 weight_GB_s=33.110 speedup=1.852 p10_ms=0.261167 p90_ms=0.276749
+vec2 median_ms=0.269458 weight_GB_s=33.077 speedup=1.850 p10_ms=0.265208 p90_ms=0.280957
+vec2_total median_ms=0.270896 weight_GB_s=32.902 speedup=1.840 p10_ms=0.264375 p90_ms=0.281041
+vec4 median_ms=0.348145 weight_GB_s=25.601 speedup=1.432 p10_ms=0.337833 p90_ms=0.353292
+vec4_total median_ms=0.344853 weight_GB_s=25.845 speedup=1.446 p10_ms=0.339374 p90_ms=0.354750
+vec2_hw median_ms=0.130042 weight_GB_s=68.539 speedup=3.834 p10_ms=0.127374 p90_ms=0.133083
+vec2_hw_total median_ms=0.131833 weight_GB_s=67.607 speedup=3.782 p10_ms=0.127042 p90_ms=0.135916
+stream median_ms=0.172875 weight_GB_s=51.557 speedup=2.884 p10_ms=0.168583 p90_ms=0.180125
