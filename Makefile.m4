@@ -200,3 +200,34 @@ test-m4254-sdot: build/libactivation-sdot.so
 benchmark-m4254-sdot: build/libactivation-sdot.so
 	$(PYTHON) tools/benchmark-sdot.py $< --require-sdot
 test-m4: test-m4254
+
+# M4.2.5.5 runtime dispatch; target architecture from compiler, not host uname.
+MT_TARGET := $(shell $(CC) -dumpmachine)
+MT_RUNTIME_FLAGS :=
+MT_SPECIAL_OBJS :=
+ifneq ($(and $(findstring aarch64,$(MT_TARGET)),$(findstring linux,$(MT_TARGET))),)
+MT_RUNTIME_FLAGS := -DMT_RUNTIME_ARM
+MT_SPECIAL_OBJS := build/quant_q8_special.o build/activation_q8_special.o
+endif
+MT_RUNTIME_OBJS := $(Q8_OBJ) build/activation_q8.o build/cpu_features.o $(MT_SPECIAL_OBJS)
+MT_RUNTIME_HDR := $(Q8_HDR) native/activation_q8.h native/cpu_features.h
+build/activation_q8.o: native/activation_q8.c native/activation_q8.h
+	mkdir -p build
+	$(CC) -std=c11 -O3 -Wall -Wextra -Werror -c $< -o $@
+build/cpu_features.o: native/cpu_features.c $(MT_RUNTIME_HDR)
+	mkdir -p build
+	$(CC) -std=c11 -O3 -Wall -Wextra -Werror $(MT_RUNTIME_FLAGS) -c $< -o $@
+build/quant_q8_special.o: native/quant_q8_special.c native/quant_q8.c $(Q8_HDR)
+	mkdir -p build
+	$(CC) -std=c11 -O3 -Wall -Wextra -Werror -march=armv8.2-a+dotprod+fp16 -c $< -o $@
+build/activation_q8_special.o: native/activation_q8_special.c native/activation_q8.c native/activation_q8.h
+	mkdir -p build
+	$(CC) -std=c11 -O3 -Wall -Wextra -Werror -march=armv8.2-a+dotprod+fp16 -c $< -o $@
+.PHONY: test-m4255-native test-m4255
+test-m4255-native: $(MT_RUNTIME_OBJS)
+	$(CC) -std=c11 -O3 -Wall -Wextra -Werror -Inative tests/test-runtime-dispatch.c $(MT_RUNTIME_OBJS) -lm -o build/test-runtime-dispatch
+	./build/test-runtime-dispatch
+test-m4255: gguf-fixtures test-m4255-native $(GGUF_OBJ) $(MAP_OBJ)
+	$(call mhs-build,TestGGUFActivation,build/test-m4255,-itests,$(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR),$(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS))
+	./build/test-m4255
+test-m4: test-m4255

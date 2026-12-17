@@ -1,0 +1,8 @@
+/* Separate ISA translation unit; never call before HWCAP check. */
+#define mt_activation_quantize mt_special_activation_quantize
+#define mt_activation_sdot_available mt_special_activation_sdot_available
+#define mt_activation_matvec mt_special_activation_matvec
+#define mt_activation_kernel_available mt_special_activation_kernel_available
+#define mt_activation_matvec_kernel mt_special_activation_matvec_kernel
+#define mt_activation_stream mt_special_activation_stream
+#include "activation_q8.c"

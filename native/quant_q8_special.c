@@ -1,0 +1,15 @@
+/* Separate ISA translation unit; never call before HWCAP check. */
+#define mt_fp16_to_f32 mt_special_fp16_to_f32
+#define mt_q8_dequant mt_special_q8_dequant
+#define mt_f32_read mt_special_f32_read
+#define mt_q8_matvec mt_special_q8_matvec
+#define mt_f32_matvec mt_special_f32_matvec
+#define mt_matvec_backend mt_special_matvec_backend
+#define mt_q8_matvec_scalar mt_special_q8_matvec_scalar
+#define mt_f32_matvec_scalar mt_special_f32_matvec_scalar
+#define mt_scale_hardware_available mt_special_scale_hardware_available
+#define mt_scale_decode mt_special_scale_decode
+#define mt_q8_matvec_scale mt_special_q8_matvec_scale
+#define mt_q8_kernel_available mt_special_q8_kernel_available
+#define mt_q8_matvec_kernel mt_special_q8_matvec_kernel
+#include "quant_q8.c"
