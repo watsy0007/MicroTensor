@@ -1,0 +1,48 @@
+{
+  "stage": "M4.5.1",
+  "runtime": "resolved-v2",
+  "checks": {
+    "extended_positions": true,
+    "extended_accuracy": true,
+    "extended_top1": true,
+    "relative_l2": true,
+    "cosine": true,
+    "same_mode_logits": true
+  },
+  "accuracy": {
+    "positions": 133,
+    "passed": 133,
+    "worst_l2": {
+      "group": "A9",
+      "mode": "dual",
+      "position": 0,
+      "token": 114804,
+      "relative_l2": 0.009901417221910255,
+      "cosine": 0.9999627388789211,
+      "max_abs": 0.14920200000000072,
+      "top1": 1,
+      "top10": 10,
+      "top100": 98,
+      "passed": true
+    },
+    "worst_cosine": {
+      "group": "A9",
+      "mode": "dual",
+      "position": 0,
+      "token": 114804,
+      "relative_l2": 0.009901417221910255,
+      "cosine": 0.9999627388789211,
+      "max_abs": 0.14920200000000072,
+      "top1": 1,
+      "top10": 10,
+      "top100": 98,
+      "passed": true
+    },
+    "top1": 133
+  },
+  "regression_positions": 142,
+  "regression_passed": 142,
+  "lifecycle": "see lifecycle/summary.log",
+  "numeric_gate_passed": true,
+  "baseline_frozen": false
+}
