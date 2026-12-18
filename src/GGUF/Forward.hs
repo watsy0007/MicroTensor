@@ -177,7 +177,7 @@ forwardSequenceExperiment mode policy probe m tokens emit = do
         FloatActivation -> if probe then do
             ib <- selectBackend Int8Activation
             unless (backendCode ib == 5) (ioError (userError "SDOT backend required for probe"))
-            withActivationWorkspaceMode mode (maximum [d,f,q]) $ \ws ->
+            withActivationWorkspaceMode Int8Activation (maximum [d,f,q]) $ \ws ->
                 run (\_ _ -> return ()) (floatMatVecInto backend) (\name weight inp dst -> do
                     let l = viewLayout weight; n = rowWidth l; rows = rowCount l
                     emit (name ++ "_float") rows dst

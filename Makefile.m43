@@ -120,3 +120,10 @@ test-real-m4363c4a: validate-sequence
 	./build/validate-sequence "$$QWEN" --outlier-int8 --quiet
 	./build/validate-sequence "$$QWEN" --int8 --quiet
 	./build/validate-sequence "$$SMOL" --quiet
+
+# M4.3.6.3c.4b.2: deterministic real-model accuracy gates.
+.PHONY: test-m4363c4b test-m4363c4b-extended
+test-m4363c4b: validate-sequence
+	$(PYTHON) tools/validate-m4363c4b.py --out benches/m4363c4b/basic
+test-m4363c4b-extended: validate-sequence
+	$(PYTHON) tools/validate-m4363c4b.py --extended --out benches/m4363c4b/extended
