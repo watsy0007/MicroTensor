@@ -1,5 +1,5 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
-module GGUF.Forward (forwardSingle, forwardSequence, forwardSequenceMode, forwardSequenceExperiment, PrecisionPolicy(..), DecoderSession, withDecoderSession, decodeToken, decoderPosition, decoderCapacity, resetDecoder) where
+module GGUF.Forward (forwardSingle, forwardSequence, forwardSequenceMode, forwardSequenceExperiment, PrecisionPolicy(..), DecoderSession, withDecoderSession, prefill, decodeToken, decoderPosition, decoderCapacity, resetDecoder) where
 import GGUF.Architecture
 import GGUF.Mapped (MappedModel, mappedDescriptor)
 import GGUF.Model (lookupTensor)
@@ -89,9 +89,7 @@ data PrecisionPolicy = StrictPrecision | LastGateUpFloat | LastDownFloat | LastF
 forwardSequenceExperiment :: ComputeMode -> PrecisionPolicy -> Bool -> MappedModel -> [Integer] -> (String -> Integer -> FloatBuffer -> IO ()) -> IO ()
 forwardSequenceExperiment mode policy probe m tokens emit =
     withSession mode policy probe m (toInteger (length tokens)) emit $ \session -> do
-        let DecoderSession _ vocab _ _ = session
-        unless (all (\token -> token >= 0 && token < vocab) tokens) (ioError (userError "invalid token"))
-        forM_ tokens (decodeToken session)
+        prefill session tokens
 
 -- Single-threaded scoped session. Trace buffers are borrowed, not snapshots.
 -- Nothing means busy, failed, or closed; only successful steps commit position.
@@ -120,6 +118,16 @@ decodeToken session@(DecoderSession cap vocab state step) token = do
     writeIORef state Nothing
     step pos token
     writeIORef state (Just (pos+1))
+
+-- Validate the entire batch before touching the KV cache.
+prefill :: DecoderSession -> [Integer] -> IO ()
+prefill session@(DecoderSession cap vocab _ _) tokens = do
+    pos <- decoderPosition session
+    unless (all (\token -> token >= 0 && token < vocab) tokens)
+        (ioError (userError "invalid token"))
+    unless (toInteger (length tokens) <= cap - pos)
+        (ioError (userError "decoder capacity exceeded"))
+    forM_ tokens (decodeToken session)
 
 withDecoderSession :: ComputeMode -> MappedModel -> Integer -> (String -> Integer -> FloatBuffer -> IO ()) -> (DecoderSession -> IO a) -> IO a
 withDecoderSession mode = withSession mode StrictPrecision False
