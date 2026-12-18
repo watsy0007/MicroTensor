@@ -1,0 +1,21 @@
+include Makefile.m455
+
+A1_DIR = build/m455-a1
+A1_FLAGS = -std=c11 -O3 -Wall -Wextra -Werror -ffp-contract=off
+
+.PHONY: attention-a1
+
+attention-a1:
+	python3 tools/prepare-attention-a1.py
+	$(CC) $(A1_FLAGS) -fPIC -shared \
+	    $(A1_DIR)/attention_a0.c \
+	    -o $(A1_DIR)/libattention-a0.so -lm
+	$(CC) $(A1_FLAGS) -fPIC -shared \
+	    $(A1_DIR)/attention_a1.c \
+	    -o $(A1_DIR)/libattention-a1.so -lm
+	$(CC) $(A1_FLAGS) -fopt-info-vec-all=$(A1_DIR)/a0-vectorization.log \
+	    -c $(A1_DIR)/attention_a0.c \
+	    -o $(A1_DIR)/attention_a0.o
+	$(CC) $(A1_FLAGS) -fopt-info-vec-all=$(A1_DIR)/a1-vectorization.log \
+	    -c $(A1_DIR)/attention_a1.c \
+	    -o $(A1_DIR)/attention_a1.o

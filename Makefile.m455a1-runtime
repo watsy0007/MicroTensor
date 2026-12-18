@@ -1,0 +1,24 @@
+include Makefile.m455a1
+
+A1_OBJ = build/m455-a1/forward_ops_a1.o
+
+A1_RUNTIME_OBJS = $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) $(A1_OBJ)
+
+A1_RUNTIME_HDR = $(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR) native/forward_ops.h
+
+.PHONY: validate-sequence-a1 validate-prefill-a1 benchmark-persistent-a1
+
+build/m455-a1/forward_ops_a1.c: native/forward_ops.c tools/prepare-attention-a1.py
+	python3 tools/prepare-attention-a1.py
+
+$(A1_OBJ): build/m455-a1/forward_ops_a1.c native/forward_ops.h
+	$(CC) $(A1_FLAGS) -Inative -c $< -o $@
+
+validate-sequence-a1: $(A1_RUNTIME_OBJS)
+	$(call mhs-build,ValidateSequence,build/validate-sequence-a1,-iapp,$(A1_RUNTIME_HDR),$(A1_RUNTIME_OBJS))
+
+validate-prefill-a1: $(A1_RUNTIME_OBJS)
+	$(call mhs-build,ValidatePrefill,build/validate-prefill-a1,-iapp,$(A1_RUNTIME_HDR),$(A1_RUNTIME_OBJS))
+
+benchmark-persistent-a1: $(A1_RUNTIME_OBJS) build/clock_m455.o
+	$(call mhs-build,BenchmarkPersistent,build/benchmark-persistent-a1,-iapp,$(A1_RUNTIME_HDR) native/clock_m455.h,$(A1_RUNTIME_OBJS) build/clock_m455.o)
