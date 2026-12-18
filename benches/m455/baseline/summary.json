@@ -1,0 +1,23 @@
+{
+  "stage": "M4.5.5.3",
+  "purpose": "pre-attention optimization baseline",
+  "heap": "default",
+  "files": {
+    "benchmark-persistent": {
+      "bytes": 856320,
+      "sha256": "a1f1056e39fcf72a2abd5cffcc676009e52cfc214d18560553037af8dca1ce6e"
+    },
+    "validate-sequence": {
+      "bytes": 856112,
+      "sha256": "191b824d6a024d15d123d8517a83d91d253cdd83be80ff50cefd158818857edf"
+    },
+    "persistent.json": {
+      "bytes": 26445,
+      "sha256": "c0e3510e972c392055f6d7df94b36f8d10166d042d38e6e380c83c401e2d25ab"
+    },
+    "heap.json": {
+      "bytes": 20079,
+      "sha256": "c94a6221fb748c7a8d981c3b18be09cf39ecebacb25d36088488c35b5cae2c8d"
+    }
+  }
+}
