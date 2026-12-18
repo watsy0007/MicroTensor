@@ -1,0 +1,91 @@
+n= 1 mode=float version=resolved trial=0 ms=130.601
+n= 1 mode=float version=baseline trial=0 ms=155.307
+n= 1 mode=float version=resolved trial=1 ms=129.685
+n= 1 mode=float version=baseline trial=1 ms=148.331
+n= 1 mode=float version=baseline trial=2 ms=148.499
+n= 1 mode=float version=resolved trial=2 ms=130.021
+n= 1 mode=float version=baseline trial=3 ms=147.970
+n= 1 mode=float version=resolved trial=3 ms=130.085
+n= 1 mode=float version=baseline trial=4 ms=148.508
+n= 1 mode=float version=resolved trial=4 ms=130.507
+n= 1 mode=dual  version=resolved trial=0 ms=127.313
+n= 1 mode=dual  version=baseline trial=0 ms=147.530
+n= 1 mode=dual  version=baseline trial=1 ms=146.858
+n= 1 mode=dual  version=resolved trial=1 ms=128.297
+n= 1 mode=dual  version=resolved trial=2 ms=126.987
+n= 1 mode=dual  version=baseline trial=2 ms=146.959
+n= 1 mode=dual  version=resolved trial=3 ms=127.538
+n= 1 mode=dual  version=baseline trial=3 ms=147.257
+n= 1 mode=dual  version=baseline trial=4 ms=146.543
+n= 1 mode=dual  version=resolved trial=4 ms=127.555
+n= 8 mode=float version=resolved trial=0 ms=375.752
+n= 8 mode=float version=baseline trial=0 ms=515.855
+n= 8 mode=float version=baseline trial=1 ms=512.881
+n= 8 mode=float version=resolved trial=1 ms=377.400
+n= 8 mode=float version=resolved trial=2 ms=375.083
+n= 8 mode=float version=baseline trial=2 ms=514.442
+n= 8 mode=float version=baseline trial=3 ms=513.263
+n= 8 mode=float version=resolved trial=3 ms=376.251
+n= 8 mode=float version=resolved trial=4 ms=375.265
+n= 8 mode=float version=baseline trial=4 ms=512.742
+n= 8 mode=dual  version=resolved trial=0 ms=253.716
+n= 8 mode=dual  version=baseline trial=0 ms=396.987
+n= 8 mode=dual  version=baseline trial=1 ms=397.035
+n= 8 mode=dual  version=resolved trial=1 ms=253.597
+n= 8 mode=dual  version=resolved trial=2 ms=257.115
+n= 8 mode=dual  version=baseline trial=2 ms=398.328
+n= 8 mode=dual  version=resolved trial=3 ms=256.890
+n= 8 mode=dual  version=baseline trial=3 ms=396.038
+n= 8 mode=dual  version=baseline trial=4 ms=396.653
+n= 8 mode=dual  version=resolved trial=4 ms=253.979
+n=32 mode=float version=baseline trial=0 ms=1724.478
+n=32 mode=float version=resolved trial=0 ms=1239.789
+n=32 mode=float version=baseline trial=1 ms=1724.777
+n=32 mode=float version=resolved trial=1 ms=1229.726
+n=32 mode=float version=baseline trial=2 ms=1722.461
+n=32 mode=float version=resolved trial=2 ms=1235.520
+n=32 mode=float version=baseline trial=3 ms=1723.083
+n=32 mode=float version=resolved trial=3 ms=1234.765
+n=32 mode=float version=resolved trial=4 ms=1246.155
+n=32 mode=float version=baseline trial=4 ms=1724.030
+n=32 mode=dual  version=resolved trial=0 ms=714.251
+n=32 mode=dual  version=baseline trial=0 ms=1211.090
+n=32 mode=dual  version=resolved trial=1 ms=708.029
+n=32 mode=dual  version=baseline trial=1 ms=1210.772
+n=32 mode=dual  version=baseline trial=2 ms=1211.652
+n=32 mode=dual  version=resolved trial=2 ms=708.073
+n=32 mode=dual  version=baseline trial=3 ms=1213.017
+n=32 mode=dual  version=resolved trial=3 ms=713.014
+n=32 mode=dual  version=baseline trial=4 ms=1210.030
+n=32 mode=dual  version=resolved trial=4 ms=718.579
+n=64 mode=float version=resolved trial=0 ms=2557.671
+n=64 mode=float version=baseline trial=0 ms=3429.596
+n=64 mode=float version=resolved trial=1 ms=2565.455
+n=64 mode=float version=baseline trial=1 ms=3419.265
+n=64 mode=float version=baseline trial=2 ms=3465.582
+n=64 mode=float version=resolved trial=2 ms=2567.464
+n=64 mode=float version=baseline trial=3 ms=3447.944
+n=64 mode=float version=resolved trial=3 ms=2567.503
+n=64 mode=float version=baseline trial=4 ms=3476.108
+n=64 mode=float version=resolved trial=4 ms=2587.938
+n=64 mode=dual  version=resolved trial=0 ms=1438.806
+n=64 mode=dual  version=baseline trial=0 ms=2374.290
+n=64 mode=dual  version=baseline trial=1 ms=2385.232
+n=64 mode=dual  version=resolved trial=1 ms=1442.603
+n=64 mode=dual  version=baseline trial=2 ms=2371.742
+n=64 mode=dual  version=resolved trial=2 ms=1438.570
+n=64 mode=dual  version=baseline trial=3 ms=2411.485
+n=64 mode=dual  version=resolved trial=3 ms=1434.116
+n=64 mode=dual  version=resolved trial=4 ms=1444.588
+n=64 mode=dual  version=baseline trial=4 ms=2411.950
+
+=== RESOLVED PERFORMANCE SUMMARY ===
+   n   mode  baseline_ms  resolved_ms  base_tok_s   new_tok_s   speedup
+   1  float      148.499      130.085       6.734       7.687     1.142
+   1   dual      146.959      127.538       6.805       7.841     1.152
+   8  float      513.263      375.752      15.587      21.291     1.366
+   8   dual      396.987      253.979      20.152      31.499     1.563
+  32  float     1724.030     1235.520      18.561      25.900     1.395
+  32   dual     1211.090      713.014      26.422      44.880     1.699
+  64  float     3447.944     2567.464      18.562      24.927     1.343
+  64   dual     2385.232     1438.806      26.832      44.481     1.658

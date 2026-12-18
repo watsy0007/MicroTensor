@@ -7,7 +7,7 @@ compose.override.yaml
 !/benches/**/
 
 # Keep benchmark results
-!/benches/**/benchmar.log
+!/benches/**/benchmark.log
 !/benches/**/summary.json
 
 build
