@@ -1,0 +1,277 @@
+module Tensor (Shape, NodeId, StorageId, Unary(..), Binary(..), Op(..), Node(..), Tensor, cseGraph, Graph,
+    prefixScores, prefixSoftmax, prefixValues, shape, nodeId, runGraph, runStorageGraph, runStorageGraphMany, validateGraph, numel, validShape, input, external, slice,
+    fill, scalar, broadcastShape, unary, binary, add, sub, mul, divide, expT, logT, sqrtT, neg,
+    reshape, permute, transpose, expand, sumAlong, maxAlong, meanAlong, matmul, failGraph, check) where
+
+import Data.List (foldl')
+
+type Shape = [Int]
+type NodeId = Int
+type StorageId = Int
+
+data Unary = Neg | Exp | Log | Sqrt deriving (Eq, Show)
+data Binary = Add | Sub | Mul | Div deriving (Eq, Show)
+data Op = External StorageId | Slice Int Int NodeId | Input [Float] | Fill Float | Unary Unary NodeId
+        | Binary Binary NodeId NodeId | Reshape NodeId
+        | Permute [Int] NodeId | Expand NodeId
+        | PrefixScores NodeId NodeId NodeId | PrefixSoftmax NodeId NodeId | PrefixValues NodeId NodeId NodeId
+        | Sum Int NodeId | Maximum Int NodeId | MatMul NodeId NodeId
+        deriving (Eq, Show)
+data Node = Node NodeId Shape Op deriving (Show)
+data Tensor = Tensor NodeId Shape deriving (Eq, Show)
+shape :: Tensor -> Shape
+shape (Tensor _ s) = s
+nodeId :: Tensor -> NodeId
+nodeId (Tensor i _) = i
+
+-- Explicit graph builder: sharing is explicit through Tensor handles.
+newtype Graph a = Graph (Int -> [Node] -> Either String (a, Int, [Node]))
+instance Functor Graph where
+    fmap f m = m >>= return . f
+instance Applicative Graph where
+    pure x = Graph $ \i ns -> Right (x,i,ns)
+    mf <*> mx = do f <- mf; x <- mx; return (f x)
+instance Monad Graph where
+    Graph f >>= k = Graph $ \i ns -> case f i ns of
+        Left e -> Left e
+        Right (x,j,ms) -> case k x of Graph g -> g j ms
+
+failGraph :: String -> Graph a
+failGraph e = Graph $ \_ _ -> Left e
+check :: Bool -> String -> Graph ()
+check True _ = return ()
+check False e = failGraph e
+
+runGraph :: Graph Tensor -> Either String (Tensor,[Node])
+runGraph g = do
+    result@(_,ns) <- runStorageGraph g
+    if any unsupported ns then Left "external/slice requires StorageCPU" else Right result
+  where unsupported (Node _ _ (External _)) = True
+        unsupported (Node _ _ (Slice _ _ _)) = True
+        unsupported (Node _ _ (PrefixScores _ _ _)) = True
+        unsupported (Node _ _ (PrefixSoftmax _ _)) = True
+        unsupported (Node _ _ (PrefixValues _ _ _)) = True
+        unsupported _ = False
+
+runStorageGraph :: Graph Tensor -> Either String (Tensor,[Node])
+runStorageGraph g = do
+    (ts,ns) <- runStorageGraphMany (fmap (:[]) g)
+    case ts of [t] -> Right (t,ns); _ -> Left "invalid output"
+
+runStorageGraphMany :: Graph [Tensor] -> Either String ([Tensor],[Node])
+runStorageGraphMany (Graph f) = case f 0 [] of
+    Left e -> Left e
+    Right (ts,_,ns) -> do
+        if null ts then Left "empty outputs" else mapM_ (\t -> validateGraph t (reverse ns)) ts
+        Right (ts,reverse ns)
+
+-- Bound FP32 byte size before conversion to machine Int.
+numel :: Shape -> Int
+numel = product
+validShape :: Shape -> Bool
+validShape s = all (>0) s && product (map toInteger s) <= toInteger (maxBound :: Int) `div` 4
+emit :: Shape -> Op -> Graph Tensor
+emit s op = do
+    check (validShape s) "invalid or overflowing shape (zero dimensions unsupported)"
+    Graph $ \i ns -> Right (Tensor i s,i+1,Node i s op:ns)
+
+input :: Shape -> [Float] -> Graph Tensor
+input s xs = do
+    check (validShape s && length xs == numel s) "input size mismatch"
+    emit s (Input xs)
+fill :: Shape -> Float -> Graph Tensor
+fill s x = emit s (Fill x)
+scalar :: Float -> Graph Tensor
+scalar = fill []
+
+broadcastShape :: Shape -> Shape -> Either String Shape
+broadcastShape a b = fmap reverse (go (reverse a) (reverse b)) where
+    go [] ys = Right ys
+    go xs [] = Right xs
+    go (x:xs) (y:ys)
+        | x == y || x == 1 || y == 1 = fmap (max x y :) (go xs ys)
+        | otherwise = Left "incompatible broadcast shapes"
+
+unary :: Unary -> Tensor -> Graph Tensor
+unary op x = emit (shape x) (Unary op (nodeId x))
+binary :: Binary -> Tensor -> Tensor -> Graph Tensor
+binary op a b = case broadcastShape (shape a) (shape b) of
+    Left e -> failGraph e
+    Right s -> emit s (Binary op (nodeId a) (nodeId b))
+add, sub, mul, divide :: Tensor -> Tensor -> Graph Tensor
+add = binary Add
+sub = binary Sub
+mul = binary Mul
+divide = binary Div
+expT, logT, sqrtT, neg :: Tensor -> Graph Tensor
+expT = unary Exp
+logT = unary Log
+sqrtT = unary Sqrt
+neg = unary Neg
+
+reshape :: Shape -> Tensor -> Graph Tensor
+reshape s x = do
+    check (validShape s && numel s == numel (shape x)) "reshape size mismatch"
+    emit s (Reshape (nodeId x))
+permute :: [Int] -> Tensor -> Graph Tensor
+permute axes x = do
+    let s = shape x; r = length s
+    check (length axes == r && all (`elem` axes) [0..r-1]) "invalid permutation"
+    emit (map (s !!) axes) (Permute axes (nodeId x))
+transpose :: Tensor -> Graph Tensor
+transpose x = do
+    check (length (shape x) == 2) "transpose requires rank 2"
+    permute [1,0] x
+expand :: Shape -> Tensor -> Graph Tensor
+expand s x = case broadcastShape s (shape x) of
+    Right t | t == s -> emit s (Expand (nodeId x))
+    _ -> failGraph "invalid expand"
+
+reduce :: (Int -> NodeId -> Op) -> Int -> Tensor -> Graph Tensor
+reduce op axis x = do
+    let s = shape x; r = length s; a = if axis < 0 then r+axis else axis
+    check (a >= 0 && a < r) "invalid reduction axis"
+    emit (take a s ++ [1] ++ drop (a+1) s) (op a (nodeId x))
+sumAlong, maxAlong :: Int -> Tensor -> Graph Tensor
+sumAlong = reduce Sum
+maxAlong = reduce Maximum
+meanAlong :: Int -> Tensor -> Graph Tensor
+meanAlong axis x = do
+    y <- sumAlong axis x
+    let s = shape x; a = if axis < 0 then length s+axis else axis
+    n <- scalar (fromIntegral (s !! a))
+    divide y n
+matmul :: Tensor -> Tensor -> Graph Tensor
+matmul a b = case (shape a,shape b) of
+    ([m,k],[l,n]) | k == l -> emit [m,n] (MatMul (nodeId a) (nodeId b))
+    _ -> failGraph "matmul requires compatible rank-2 tensors"
+
+external :: Shape -> StorageId -> Graph Tensor
+external s i = do
+    check (i >= 0) "invalid storage id"
+    emit s (External i)
+
+slice :: Int -> Int -> Int -> Tensor -> Graph Tensor
+slice axis start count x = do
+    let s = shape x
+    check (axis >= 0 && axis < length s) "invalid slice axis"
+    check (start >= 0 && count > 0 && start <= s !! axis && count <= s !! axis - start) "invalid slice range"
+    emit (take axis s ++ [count] ++ drop (axis+1) s) (Slice axis start (nodeId x))
+
+-- Capacity-shaped prefix primitives; extent is a scalar FP32 integer slot.
+prefixScores :: Tensor -> Tensor -> Tensor -> Graph Tensor
+prefixScores q k n = case (shape q,shape k) of
+    ([1,h,d],[cap,j,e]) -> do
+        check (d==e && h `mod` j==0 && shape n==[] && cap<=16777216) "invalid prefix scores"
+        emit [h,cap] (PrefixScores (nodeId q) (nodeId k) (nodeId n))
+    _ -> failGraph "invalid prefix scores rank"
+prefixSoftmax :: Tensor -> Tensor -> Graph Tensor
+prefixSoftmax x n = case shape x of
+    [_,cap] -> do
+        check (shape n==[] && cap<=16777216) "invalid prefix softmax"
+        emit (shape x) (PrefixSoftmax (nodeId x) (nodeId n))
+    _ -> failGraph "invalid prefix softmax rank"
+prefixValues :: Tensor -> Tensor -> Tensor -> Graph Tensor
+prefixValues x v n = case (shape x,shape v) of
+    ([h,cap],[c,j,d]) -> do
+        check (cap==c && h `mod` j==0 && shape n==[] && cap<=16777216) "invalid prefix values"
+        emit [1,h,d] (PrefixValues (nodeId x) (nodeId v) (nodeId n))
+    _ -> failGraph "invalid prefix values rank"
+
+validateGraph :: Tensor -> [Node] -> Either String ()
+validateGraph out ns = do
+    -- Prefix intermediates have undefined tails: only the matching next
+    -- prefix operator may consume them, and they cannot escape as outputs.
+    mapM_ checkPrefix ns
+    go 0 [] ns
+  where
+    checkPrefix (Node i _ (PrefixScores _ _ n)) = restricted i (\op -> case op of PrefixSoftmax a z -> a==i && z==n; _ -> False)
+    checkPrefix (Node i _ (PrefixSoftmax _ n)) = restricted i (\op -> case op of PrefixValues a b z -> a==i && b/=i && z==n; _ -> False)
+    checkPrefix _ = Right ()
+    restricted i allowed = ensure (nodeId out /= i && all (\(Node _ _ op) -> not (i `elem` dependencies op) || allowed op) ns) "prefix intermediate escaped"
+    dependencies op = case op of
+        Unary _ a -> [a]; Binary _ a b -> [a,b]; Reshape a -> [a]; Permute _ a -> [a]; Expand a -> [a]
+        Slice _ _ a -> [a]; Sum _ a -> [a]; Maximum _ a -> [a]; MatMul a b -> [a,b]
+        PrefixScores a b n -> [a,b,n]; PrefixSoftmax a n -> [a,n]; PrefixValues a b n -> [a,b,n]
+        _ -> []
+    ensure True _ = Right ()
+    ensure False e = Left e
+    get env i = maybe (Left "invalid graph reference") Right (lookup i env)
+    go _ env [] = do
+        s <- get env (nodeId out)
+        ensure (s == shape out) "invalid output shape"
+    go i env (Node j s op:rest) = do
+        ensure (i == j && validShape s) "invalid node id or shape"
+        expected <- case op of
+            Input xs -> ensure (length xs == numel s) "invalid input" >> return s
+            External k -> ensure (k >= 0) "invalid storage id" >> return s
+            Fill _ -> return s
+            Unary _ a -> get env a
+            Binary _ a b -> do x <- get env a; y <- get env b; broadcastShape x y
+            Reshape a -> do x <- get env a; ensure (numel x == numel s) "invalid reshape"; return s
+            Permute axes a -> do
+                x <- get env a
+                ensure (length axes == length x && all (`elem` axes) [0..length x-1]) "invalid permutation"
+                return (map (x !!) axes)
+            Expand a -> do x <- get env a; broadcastShape s x
+            Slice axis start a -> do
+                x <- get env a
+                ensure (axis >= 0 && axis < length x && length s == length x) "invalid slice axis"
+                ensure (start >= 0 && start <= x !! axis && s !! axis <= x !! axis - start) "invalid slice range"
+                return (take axis x ++ [s !! axis] ++ drop (axis+1) x)
+            PrefixScores a b n -> do
+                x <- get env a; y <- get env b; z <- get env n
+                case (x,y,z) of
+                    ([1,h,d],[cap,j,e],[]) | d==e && h `mod` j==0 && cap<=16777216 -> return [h,cap]
+                    _ -> Left "invalid prefix scores"
+            PrefixSoftmax a n -> do
+                x <- get env a; z <- get env n
+                case (x,z) of
+                    ([_,cap],[]) | cap<=16777216 -> return x
+                    _ -> Left "invalid prefix softmax"
+            PrefixValues a b n -> do
+                x <- get env a; y <- get env b; z <- get env n
+                case (x,y,z) of
+                    ([h,cap],[c,j,d],[]) | cap==c && h `mod` j==0 && cap<=16777216 -> return [1,h,d]
+                    _ -> Left "invalid prefix values"
+            Sum axis a -> reduction env axis a
+            Maximum axis a -> reduction env axis a
+            MatMul a b -> do
+                x <- get env a; y <- get env b
+                case (x,y) of
+                    ([m,k],[l,n]) | k == l -> return [m,n]
+                    _ -> Left "invalid matmul"
+        ensure (s == expected) "inconsistent node shape"
+        go (i+1) ((i,s):env) rest
+    reduction env axis a = do
+        x <- get env a
+        ensure (axis >= 0 && axis < length x) "invalid reduction axis"
+        return (take axis x ++ [1] ++ drop (axis+1) x)
+
+-- CSE only for immutable pure operations; Input and Fill retain identity.
+-- Canonical references are rewritten before comparing structural keys.
+cseGraph :: [Tensor] -> [Node] -> ([Tensor],[Node])
+cseGraph os ns = (map (\t -> find (nodeId t) mapping) os, reverse nodes) where
+    find i env = case lookup i env of Just t -> t; Nothing -> error "invalid CSE reference"
+    (mapping,nodes,_) = foldl' step ([],[],0) ns
+    step (env,acc,next) (Node i sh op) =
+        let r a = nodeId (find a env)
+            op' = case op of
+                Slice ax st a -> Slice ax st (r a)
+                Unary u a -> Unary u (r a)
+                Binary b a c -> Binary b (r a) (r c)
+                Reshape a -> Reshape (r a)
+                Permute ax a -> Permute ax (r a)
+                Expand a -> Expand (r a)
+                Sum ax a -> Sum ax (r a)
+                Maximum ax a -> Maximum ax (r a)
+                MatMul a b -> MatMul (r a) (r b)
+                PrefixScores a b n -> PrefixScores (r a) (r b) (r n)
+                PrefixSoftmax a n -> PrefixSoftmax (r a) (r n)
+                PrefixValues a b n -> PrefixValues (r a) (r b) (r n)
+                _ -> op
+            matches = case op' of Input _ -> []; Fill _ -> []; _ -> [j | Node j s o <- acc, s==sh, o==op']
+            tensor j = Tensor j sh
+        in case matches of
+            j:_ -> ((i,tensor j):env,acc,next)
+            [] -> ((i,tensor next):env,Node next sh op':acc,next+1)
