@@ -1,0 +1,294 @@
+{
+  "positions": 36,
+  "passed": 36,
+  "results": [
+    {
+      "model": "QWEN",
+      "mode": "float",
+      "capacity": 3,
+      "pass_index": 0,
+      "position": 0,
+      "passed": true
+    },
+    {
+      "model": "QWEN",
+      "mode": "float",
+      "capacity": 3,
+      "pass_index": 0,
+      "position": 1,
+      "passed": true
+    },
+    {
+      "model": "QWEN",
+      "mode": "float",
+      "capacity": 3,
+      "pass_index": 0,
+      "position": 2,
+      "passed": true
+    },
+    {
+      "model": "QWEN",
+      "mode": "float",
+      "capacity": 3,
+      "pass_index": 1,
+      "position": 0,
+      "passed": true
+    },
+    {
+      "model": "QWEN",
+      "mode": "float",
+      "capacity": 3,
+      "pass_index": 1,
+      "position": 1,
+      "passed": true
+    },
+    {
+      "model": "QWEN",
+      "mode": "float",
+      "capacity": 3,
+      "pass_index": 1,
+      "position": 2,
+      "passed": true
+    },
+    {
+      "model": "QWEN",
+      "mode": "float",
+      "capacity": 32,
+      "pass_index": 0,
+      "position": 0,
+      "passed": true
+    },
+    {
+      "model": "QWEN",
+      "mode": "float",
+      "capacity": 32,
+      "pass_index": 0,
+      "position": 1,
+      "passed": true
+    },
+    {
+      "model": "QWEN",
+      "mode": "float",
+      "capacity": 32,
+      "pass_index": 0,
+      "position": 2,
+      "passed": true
+    },
+    {
+      "model": "QWEN",
+      "mode": "float",
+      "capacity": 32,
+      "pass_index": 1,
+      "position": 0,
+      "passed": true
+    },
+    {
+      "model": "QWEN",
+      "mode": "float",
+      "capacity": 32,
+      "pass_index": 1,
+      "position": 1,
+      "passed": true
+    },
+    {
+      "model": "QWEN",
+      "mode": "float",
+      "capacity": 32,
+      "pass_index": 1,
+      "position": 2,
+      "passed": true
+    },
+    {
+      "model": "QWEN",
+      "mode": "dual",
+      "capacity": 3,
+      "pass_index": 0,
+      "position": 0,
+      "passed": true
+    },
+    {
+      "model": "QWEN",
+      "mode": "dual",
+      "capacity": 3,
+      "pass_index": 0,
+      "position": 1,
+      "passed": true
+    },
+    {
+      "model": "QWEN",
+      "mode": "dual",
+      "capacity": 3,
+      "pass_index": 0,
+      "position": 2,
+      "passed": true
+    },
+    {
+      "model": "QWEN",
+      "mode": "dual",
+      "capacity": 3,
+      "pass_index": 1,
+      "position": 0,
+      "passed": true
+    },
+    {
+      "model": "QWEN",
+      "mode": "dual",
+      "capacity": 3,
+      "pass_index": 1,
+      "position": 1,
+      "passed": true
+    },
+    {
+      "model": "QWEN",
+      "mode": "dual",
+      "capacity": 3,
+      "pass_index": 1,
+      "position": 2,
+      "passed": true
+    },
+    {
+      "model": "QWEN",
+      "mode": "dual",
+      "capacity": 32,
+      "pass_index": 0,
+      "position": 0,
+      "passed": true
+    },
+    {
+      "model": "QWEN",
+      "mode": "dual",
+      "capacity": 32,
+      "pass_index": 0,
+      "position": 1,
+      "passed": true
+    },
+    {
+      "model": "QWEN",
+      "mode": "dual",
+      "capacity": 32,
+      "pass_index": 0,
+      "position": 2,
+      "passed": true
+    },
+    {
+      "model": "QWEN",
+      "mode": "dual",
+      "capacity": 32,
+      "pass_index": 1,
+      "position": 0,
+      "passed": true
+    },
+    {
+      "model": "QWEN",
+      "mode": "dual",
+      "capacity": 32,
+      "pass_index": 1,
+      "position": 1,
+      "passed": true
+    },
+    {
+      "model": "QWEN",
+      "mode": "dual",
+      "capacity": 32,
+      "pass_index": 1,
+      "position": 2,
+      "passed": true
+    },
+    {
+      "model": "SMOL",
+      "mode": "float",
+      "capacity": 3,
+      "pass_index": 0,
+      "position": 0,
+      "passed": true
+    },
+    {
+      "model": "SMOL",
+      "mode": "float",
+      "capacity": 3,
+      "pass_index": 0,
+      "position": 1,
+      "passed": true
+    },
+    {
+      "model": "SMOL",
+      "mode": "float",
+      "capacity": 3,
+      "pass_index": 0,
+      "position": 2,
+      "passed": true
+    },
+    {
+      "model": "SMOL",
+      "mode": "float",
+      "capacity": 3,
+      "pass_index": 1,
+      "position": 0,
+      "passed": true
+    },
+    {
+      "model": "SMOL",
+      "mode": "float",
+      "capacity": 3,
+      "pass_index": 1,
+      "position": 1,
+      "passed": true
+    },
+    {
+      "model": "SMOL",
+      "mode": "float",
+      "capacity": 3,
+      "pass_index": 1,
+      "position": 2,
+      "passed": true
+    },
+    {
+      "model": "SMOL",
+      "mode": "float",
+      "capacity": 32,
+      "pass_index": 0,
+      "position": 0,
+      "passed": true
+    },
+    {
+      "model": "SMOL",
+      "mode": "float",
+      "capacity": 32,
+      "pass_index": 0,
+      "position": 1,
+      "passed": true
+    },
+    {
+      "model": "SMOL",
+      "mode": "float",
+      "capacity": 32,
+      "pass_index": 0,
+      "position": 2,
+      "passed": true
+    },
+    {
+      "model": "SMOL",
+      "mode": "float",
+      "capacity": 32,
+      "pass_index": 1,
+      "position": 0,
+      "passed": true
+    },
+    {
+      "model": "SMOL",
+      "mode": "float",
+      "capacity": 32,
+      "pass_index": 1,
+      "position": 1,
+      "passed": true
+    },
+    {
+      "model": "SMOL",
+      "mode": "float",
+      "capacity": 32,
+      "pass_index": 1,
+      "position": 2,
+      "passed": true
+    }
+  ]
+}

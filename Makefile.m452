@@ -1,0 +1,4 @@
+include Makefile.m43
+.PHONY: validate-session
+validate-session: $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o
+	$(call mhs-build,ValidateSession,build/validate-session,-iapp,$(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR) native/forward_ops.h,$(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o)

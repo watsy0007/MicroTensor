@@ -1,5 +1,5 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
-module GGUF.Forward (forwardSingle, forwardSequence, forwardSequenceMode, forwardSequenceExperiment, PrecisionPolicy(..)) where
+module GGUF.Forward (forwardSingle, forwardSequence, forwardSequenceMode, forwardSequenceExperiment, PrecisionPolicy(..), DecoderSession, withDecoderSession, decodeToken, decoderPosition, decoderCapacity, resetDecoder) where
 import GGUF.Architecture
 import GGUF.Mapped (MappedModel, mappedDescriptor)
 import GGUF.Model (lookupTensor)
@@ -8,6 +8,8 @@ import GGUF.Tensor (GGMLType(Q8_0))
 import GGUF.Operations
 import GGUF.Activation (floatMatVecInto, withActivationWorkspace, withActivationWorkspaceMode, quantizeInto, quantizedMatVecInto)
 import GGUF.Backend
+import Control.Exception (bracket)
+import Data.IORef
 import Control.Monad (forM, forM_, unless)
 import Data.Int (Int64)
 import Foreign.Ptr (Ptr)
@@ -85,14 +87,51 @@ forwardSequenceMode mode = forwardSequenceExperiment mode StrictPrecision False
 data PrecisionPolicy = StrictPrecision | LastGateUpFloat | LastDownFloat | LastFFNFloat | LastFFNOutputFloat deriving (Eq, Show)
 
 forwardSequenceExperiment :: ComputeMode -> PrecisionPolicy -> Bool -> MappedModel -> [Integer] -> (String -> Integer -> FloatBuffer -> IO ()) -> IO ()
-forwardSequenceExperiment mode policy probe m tokens emit = do
+forwardSequenceExperiment mode policy probe m tokens emit =
+    withSession mode policy probe m (toInteger (length tokens)) emit $ \session -> do
+        let DecoderSession _ vocab _ _ = session
+        unless (all (\token -> token >= 0 && token < vocab) tokens) (ioError (userError "invalid token"))
+        forM_ tokens (decodeToken session)
+
+-- Single-threaded scoped session. Trace buffers are borrowed, not snapshots.
+-- Nothing means busy, failed, or closed; only successful steps commit position.
+data DecoderSession = DecoderSession Integer Integer (IORef (Maybe Integer)) (Integer -> Integer -> IO ())
+
+decoderCapacity :: DecoderSession -> Integer
+decoderCapacity (DecoderSession cap _ _ _) = cap
+
+decoderPosition :: DecoderSession -> IO Integer
+decoderPosition (DecoderSession _ _ state _) = do
+    p <- readIORef state
+    case p of
+        Just n -> return n
+        Nothing -> ioError (userError "decoder unavailable")
+
+resetDecoder :: DecoderSession -> IO ()
+resetDecoder session@(DecoderSession _ _ state _) = do
+    _ <- decoderPosition session
+    writeIORef state (Just 0)
+
+decodeToken :: DecoderSession -> Integer -> IO ()
+decodeToken session@(DecoderSession cap vocab state step) token = do
+    pos <- decoderPosition session
+    unless (token >= 0 && token < vocab) (ioError (userError "invalid token"))
+    unless (pos < cap) (ioError (userError "decoder capacity exceeded"))
+    writeIORef state Nothing
+    step pos token
+    writeIORef state (Just (pos+1))
+
+withDecoderSession :: ComputeMode -> MappedModel -> Integer -> (String -> Integer -> FloatBuffer -> IO ()) -> (DecoderSession -> IO a) -> IO a
+withDecoderSession mode = withSession mode StrictPrecision False
+
+withSession :: ComputeMode -> PrecisionPolicy -> Bool -> MappedModel -> Integer -> (String -> Integer -> FloatBuffer -> IO ()) -> (DecoderSession -> IO a) -> IO a
+withSession mode policy probe m count emit action = do
     let desc = mappedDescriptor m
         tied = case lookupTensor "output.weight" desc of Nothing -> True; Just _ -> False
     s <- readSpec desc
     unless (null (validateWeights desc (expectedWeights s tied))) (ioError (userError "invalid model schema"))
-    unless (not (null tokens) && toInteger (length tokens) <= context s && all (\token -> token >= 0 && token < vocabulary s) tokens) (ioError (userError "invalid token"))
-    let count = toInteger (length tokens)
-        d = embeddingDim s; f = feedForwardDim s; k = headDim s
+    unless (count > 0 && count <= context s) (ioError (userError "invalid decoder capacity"))
+    let d = embeddingDim s; f = feedForwardDim s; k = headDim s
         q = heads s*k; v = kvHeads s*k
         open = openStorageView m
     emb <- open "token_embd.weight"
@@ -133,72 +172,74 @@ forwardSequenceExperiment mode policy probe m tokens emit = do
                 withFloatBuffer count $ \scores ->
                 withFloatBuffer d $ \y -> withFloatBuffer f $ \g -> withFloatBuffer f $ \u ->
                 withFloatBuffer (vocabulary s) $ \logits -> do
-                    forM_ (zip [0..] tokens) $ \(pos,token) -> do
-                        embeddingLookup emb token x
-                        emit (show pos ++ "_embedding") d x
-                        forM_ preparedLayers $ \(i, views) -> do
-                            let layer name =
-                                    case lookup name views of
-                                        Just weight -> return weight
-                                        Nothing -> ioError
-                                            (userError ("missing prepared weight: " ++ name))
-                                normalize name = do
-                                    nw <- layer name
-                                    readRowInto nw 0 w
-                                    copy d x z
-                                    rms d (epsilon s) w z
-                                project name inp dst = do
-                                    weight <- layer name
-                                    let lastLayer = i == blocks s-1
-                                        gateFloat = policy == LastGateUpFloat || policy == LastFFNFloat || policy == LastFFNOutputFloat
-                                        downFloat = policy == LastDownFloat || policy == LastFFNFloat || policy == LastFFNOutputFloat
-                                        useFloat = lastLayer && ((gateFloat && (name == "ffn_gate" || name == "ffn_up")) || (downFloat && name == "ffn_down"))
-                                    if useFloat then floatMatVecInto fb weight inp dst else multiply weight inp dst
-                                    if lastLayer && (name == "ffn_gate" || name == "ffn_up" || name == "ffn_down") then
-                                        check (show pos ++ "_" ++ name) weight inp dst
-                                    else return ()
-                            normalize "attn_norm"
-                            prepare d z
-                            project "attn_q" z qb
-                            project "attn_k" z kb
-                            project "attn_v" z vb
-                            if architecture s == Qwen3 then do
-                                qn <- layer "attn_q_norm"
-                                kn <- layer "attn_k_norm"
-                                readRowInto qn 0 w
-                                headNorm k (heads s) (epsilon s) w qb
-                                readRowInto kn 0 w
-                                headNorm k (kvHeads s) (epsilon s) w kb
-                            else return ()
-                            rotate s pos (heads s) qb
-                            rotate s pos (kvHeads s) kb
-                            attend s count i pos qb kb vb kc vc scores ab
-                            prepare q ab
-                            project "attn_output" ab y
-                            add d y x
-                            emit (show pos ++ "_attn_" ++ show i) d x
-                            let traceFF name n buf = if i == blocks s-1 then emit (show pos ++ "_ffn27_" ++ name) n buf else return ()
-                            normalize "ffn_norm"
-                            traceFF "input" d z
-                            prepare d z
-                            project "ffn_gate" z g
-                            project "ffn_up" z u
-                            traceFF "gate" f g
-                            traceFF "up" f u
-                            withBufferPtr g $ \gp -> withBufferPtr u $ \up -> fwGate (fromInteger f) gp up
-                            traceFF "hidden" f g
-                            prepare f g
-                            project "ffn_down" g y
-                            traceFF "down" d y
-                            add d y x
-                            emit (show pos ++ "_layer_" ++ show i) d x
-                        readRowInto finalNorm 0 w
-                        rms d (epsilon s) w x
-                        emit (show pos ++ "_final_norm") d x
-                        prepare d x
-                        if policy == LastFFNOutputFloat then floatMatVecInto fb out x logits else multiply out x logits
-                        check (show pos ++ "_output") out x logits
-                        emit (show pos ++ "_logits") (vocabulary s) logits
+                    let step pos token = do
+                            embeddingLookup emb token x
+                            emit (show pos ++ "_embedding") d x
+                            forM_ preparedLayers $ \(i, views) -> do
+                                let layer name =
+                                        case lookup name views of
+                                            Just weight -> return weight
+                                            Nothing -> ioError
+                                                (userError ("missing prepared weight: " ++ name))
+                                    normalize name = do
+                                        nw <- layer name
+                                        readRowInto nw 0 w
+                                        copy d x z
+                                        rms d (epsilon s) w z
+                                    project name inp dst = do
+                                        weight <- layer name
+                                        let lastLayer = i == blocks s-1
+                                            gateFloat = policy == LastGateUpFloat || policy == LastFFNFloat || policy == LastFFNOutputFloat
+                                            downFloat = policy == LastDownFloat || policy == LastFFNFloat || policy == LastFFNOutputFloat
+                                            useFloat = lastLayer && ((gateFloat && (name == "ffn_gate" || name == "ffn_up")) || (downFloat && name == "ffn_down"))
+                                        if useFloat then floatMatVecInto fb weight inp dst else multiply weight inp dst
+                                        if lastLayer && (name == "ffn_gate" || name == "ffn_up" || name == "ffn_down") then
+                                            check (show pos ++ "_" ++ name) weight inp dst
+                                        else return ()
+                                normalize "attn_norm"
+                                prepare d z
+                                project "attn_q" z qb
+                                project "attn_k" z kb
+                                project "attn_v" z vb
+                                if architecture s == Qwen3 then do
+                                    qn <- layer "attn_q_norm"
+                                    kn <- layer "attn_k_norm"
+                                    readRowInto qn 0 w
+                                    headNorm k (heads s) (epsilon s) w qb
+                                    readRowInto kn 0 w
+                                    headNorm k (kvHeads s) (epsilon s) w kb
+                                else return ()
+                                rotate s pos (heads s) qb
+                                rotate s pos (kvHeads s) kb
+                                attend s count i pos qb kb vb kc vc scores ab
+                                prepare q ab
+                                project "attn_output" ab y
+                                add d y x
+                                emit (show pos ++ "_attn_" ++ show i) d x
+                                let traceFF name n buf = if i == blocks s-1 then emit (show pos ++ "_ffn27_" ++ name) n buf else return ()
+                                normalize "ffn_norm"
+                                traceFF "input" d z
+                                prepare d z
+                                project "ffn_gate" z g
+                                project "ffn_up" z u
+                                traceFF "gate" f g
+                                traceFF "up" f u
+                                withBufferPtr g $ \gp -> withBufferPtr u $ \up -> fwGate (fromInteger f) gp up
+                                traceFF "hidden" f g
+                                prepare f g
+                                project "ffn_down" g y
+                                traceFF "down" d y
+                                add d y x
+                                emit (show pos ++ "_layer_" ++ show i) d x
+                            readRowInto finalNorm 0 w
+                            rms d (epsilon s) w x
+                            emit (show pos ++ "_final_norm") d x
+                            prepare d x
+                            if policy == LastFFNOutputFloat then floatMatVecInto fb out x logits else multiply out x logits
+                            check (show pos ++ "_output") out x logits
+                            emit (show pos ++ "_logits") (vocabulary s) logits
+                    bracket (newIORef (Just 0)) (\state -> writeIORef state Nothing) $ \state ->
+                        action (DecoderSession count (vocabulary s) state step)
     case mode of
         FloatActivation -> if probe then do
             ib <- selectBackend Int8Activation
