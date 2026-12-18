@@ -6,7 +6,10 @@ module GGUF.Storage
     ) where
 import GGUF.Tensor (GGMLType, TensorInfo(..), BlockLayout(..), blockLayout)
 import GGUF.Layout (TensorRange(..))
-import GGUF.Mapped (MappedModel, withTensorView)
+import GGUF.Mapped
+    ( MappedModel, ResolvedTensor
+    , resolveTensor, resolvedRange, withResolvedTensor
+    )
 import Data.Word (Word8)
 import Foreign.Ptr (Ptr, plusPtr)
 
@@ -32,23 +35,27 @@ storageLayout t = case (tensorShape t, blockLayout (tensorType t)) of
     _ -> Nothing
 
 -- No raw pointer is retained. Each borrow rechecks mapping liveness.
-data StorageView = StorageView MappedModel String StorageLayout
+data StorageView = StorageView ResolvedTensor StorageLayout
 viewLayout :: StorageView -> StorageLayout
-viewLayout (StorageView _ _ l) = l
+viewLayout (StorageView _ l) = l
 
 invalid :: String -> IO a
 invalid s = ioError (userError ("GGUF storage: " ++ s))
 
 openStorageView :: MappedModel -> String -> IO StorageView
-openStorageView m name = withTensorView m name $ \r _ ->
+openStorageView m name = do
+    resolved <- resolveTensor m name
+    let r = resolvedRange resolved
     case storageLayout (rangeTensor r) of
-        Just l | storageBytes l == rangeBytes r -> return (StorageView m name l)
+        Just l | storageBytes l == rangeBytes r ->
+            return (StorageView resolved l)
         _ -> invalid "invalid layout"
 
 -- Pointers are read-only, borrowed, single-threaded and callback-scoped.
 withStorageBytes :: StorageView -> (Integer -> Ptr Word8 -> IO a) -> IO a
-withStorageBytes (StorageView m name l) action =
-    withTensorView m name $ \_ p -> action (storageBytes l) p
+withStorageBytes (StorageView resolved l) action =
+    withResolvedTensor resolved $ \_ p ->
+        action (storageBytes l) p
 
 withRowBytes :: StorageView -> Integer -> (Integer -> Ptr Word8 -> IO a) -> IO a
 withRowBytes v row action

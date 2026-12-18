@@ -1,5 +1,10 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
-module GGUF.Mapped (MappedModel, mappedDescriptor, withMappedModel, withTensorView, tensorChecksum) where
+module GGUF.Mapped
+    ( MappedModel, mappedDescriptor, withMappedModel
+    , ResolvedTensor, resolveTensor, resolvedRange
+    , withResolvedTensor
+    , withTensorView, tensorChecksum
+    ) where
 import GGUF.Reader
 import GGUF.Model
 import GGUF.Layout
@@ -33,6 +38,28 @@ withMappedModel path action = bracket acquire closeMap $ \h -> do
     acquire = withCString path $ \s -> do
         h <- openMap s
         if h == nullPtr then ioError (userError "GGUF: mmap open failed") else return h
+
+-- An opaque capability binding a validated range to its mapping.
+-- No independently supplied mapping or range is accepted on borrow.
+data ResolvedTensor = ResolvedTensor MappedModel TensorRange
+
+resolveTensor :: MappedModel -> String -> IO ResolvedTensor
+resolveTensor model@(MappedModel m _ live) name = do
+    active <- readIORef live
+    unless active (ioError (userError "GGUF: mapping closed"))
+    case lookupTensor name m of
+        Nothing -> ioError (userError ("GGUF: tensor not found: " ++ name))
+        Just r -> return (ResolvedTensor model r)
+
+resolvedRange :: ResolvedTensor -> TensorRange
+resolvedRange (ResolvedTensor _ r) = r
+
+-- Single-threaded, read-only, callback-scoped borrow.
+withResolvedTensor :: ResolvedTensor -> (TensorRange -> Ptr Word8 -> IO a) -> IO a
+withResolvedTensor (ResolvedTensor (MappedModel _ p live) r) action = do
+    active <- readIORef live
+    unless active (ioError (userError "GGUF: mapping closed"))
+    action r (p `plusPtr` fromInteger (rangeStart r))
 
 -- Borrowed pointer: do not return, retain, mutate or use concurrently with close.
 withTensorView :: MappedModel -> String -> (TensorRange -> Ptr Word8 -> IO a) -> IO a

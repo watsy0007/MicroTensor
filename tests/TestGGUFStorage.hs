@@ -20,6 +20,18 @@ reject action = do
 
 main :: IO ()
 main = do
+    resolved <- withMappedModel "build/gguf-fixtures/q8-rows.gguf" $ \m -> do
+        r <- resolveTensor m "q8"
+
+        withTensorView m "q8" $ \_ expected ->
+            withResolvedTensor r $ \_ actual ->
+                check (expected == actual)
+
+        reject (resolveTensor m "missing" >> return ())
+        return r
+
+    reject (withResolvedTensor resolved (\_ _ -> return ()))
+
     forM_ [(F32,1,4),(F16,1,2),(Q8_0,32,34),(Q4_K,256,144)] $ \(ty,n,b) -> do
         let t = TensorInfo "x" [256,2,3,4] ty 0
         case storageLayout t of
