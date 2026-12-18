@@ -8,7 +8,7 @@ import GGUF.Tensor (GGMLType(Q8_0))
 import GGUF.Operations
 import GGUF.Activation (floatMatVecInto, withActivationWorkspace, withActivationWorkspaceMode, quantizeInto, quantizedMatVecInto)
 import GGUF.Backend
-import Control.Monad (forM_, unless)
+import Control.Monad (forM, forM_, unless)
 import Data.Int (Int64)
 import Foreign.Ptr (Ptr)
 import Foreign.Storable (peekElemOff, pokeElemOff)
@@ -103,6 +103,28 @@ forwardSequenceExperiment mode policy probe m tokens emit = do
     fb <- selectBackend FloatActivation
     unless (mode == Int8Activation || policy == StrictPrecision) (ioError (userError "ablation requires INT8"))
     unless (not probe || (mode == FloatActivation && backendMode backend == FloatActivation)) (ioError (userError "probe requires FP32"))
+    let layerNames =
+            [ "attn_norm"
+            , "attn_q"
+            , "attn_k"
+            , "attn_v"
+            , "attn_output"
+            , "ffn_norm"
+            , "ffn_gate"
+            , "ffn_up"
+            , "ffn_down"
+            ] ++
+            (if architecture s == Qwen3
+                then ["attn_q_norm", "attn_k_norm"]
+                else [])
+
+    preparedLayers <- forM [0..blocks s-1] $ \i -> do
+        views <- forM layerNames $ \name -> do
+            weight <- open
+                ("blk." ++ show i ++ "." ++ name ++ ".weight")
+            return (name, weight)
+        return (i, views)
+
     let run prepare multiply check =
             withFloatBuffer d $ \x -> withFloatBuffer d $ \z -> withFloatBuffer d $ \w ->
                 withFloatBuffer v $ \vb -> withFloatBuffer q $ \ab ->
@@ -114,8 +136,12 @@ forwardSequenceExperiment mode policy probe m tokens emit = do
                     forM_ (zip [0..] tokens) $ \(pos,token) -> do
                         embeddingLookup emb token x
                         emit (show pos ++ "_embedding") d x
-                        forM_ [0..blocks s-1] $ \i -> do
-                            let layer name = open ("blk." ++ show i ++ "." ++ name ++ ".weight")
+                        forM_ preparedLayers $ \(i, views) -> do
+                            let layer name =
+                                    case lookup name views of
+                                        Just weight -> return weight
+                                        Nothing -> ioError
+                                            (userError ("missing prepared weight: " ++ name))
                                 normalize name = do
                                     nw <- layer name
                                     readRowInto nw 0 w
