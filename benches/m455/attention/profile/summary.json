@@ -1,0 +1,306 @@
+{
+  "stage": "M4.5.5.4",
+  "cases": 9,
+  "stage_count_gate": true,
+  "measurement_scope": "all executed tokens",
+  "heap": "default",
+  "results": [
+    {
+      "mode": "qwen-dual",
+      "context": 1,
+      "executed_tokens": 37,
+      "expected_positions": 8652,
+      "stage_calls": {
+        "kv_write": 1036,
+        "qk_dot": 16576,
+        "softmax": 16576,
+        "av_accumulate": 16576,
+        "attention_total": 1036
+      },
+      "stage_ms": {
+        "kv_write": 1.028473,
+        "qk_dot": 5.853753,
+        "softmax": 0.277198,
+        "av_accumulate": 5.985736,
+        "attention_total": 13.844915
+      },
+      "attention_share": 0.01895003184275045,
+      "stage_shares": {
+        "kv_write": 0.0742852520221323,
+        "qk_dot": 0.4228088796500376,
+        "softmax": 0.020021646936799538,
+        "av_accumulate": 0.43234183814057364
+      },
+      "unattributed_share": 0.050542383250456915,
+      "baseline_loop_ms": 986.2740110000001,
+      "profile_loop_ms": 730.601147,
+      "profile_overhead_estimate": -0.25923106677095653,
+      "baseline_decode_tok_s": 51.04000485594606,
+      "profile_decode_tok_s": 50.76374224711143
+    },
+    {
+      "mode": "qwen-dual",
+      "context": 32,
+      "executed_tokens": 99,
+      "expected_positions": 65940,
+      "stage_calls": {
+        "kv_write": 2772,
+        "qk_dot": 44352,
+        "softmax": 44352,
+        "av_accumulate": 44352,
+        "attention_total": 2772
+      },
+      "stage_ms": {
+        "kv_write": 1.753938,
+        "qk_dot": 41.769751,
+        "softmax": 3.530777,
+        "av_accumulate": 50.770165,
+        "attention_total": 99.89663
+      },
+      "attention_share": 0.05236671365352983,
+      "stage_shares": {
+        "kv_write": 0.017557529217952596,
+        "qk_dot": 0.41812973070262727,
+        "softmax": 0.03534430540850077,
+        "av_accumulate": 0.5082270042542977
+      },
+      "unattributed_share": 0.020741430416621714,
+      "baseline_loop_ms": 1895.105967,
+      "profile_loop_ms": 1907.636035,
+      "profile_overhead_estimate": 0.006611803359912072,
+      "baseline_decode_tok_s": 49.206276465999444,
+      "profile_decode_tok_s": 50.038016539434636
+    },
+    {
+      "mode": "qwen-dual",
+      "context": 128,
+      "executed_tokens": 291,
+      "expected_positions": 584724,
+      "stage_calls": {
+        "kv_write": 8148,
+        "qk_dot": 130368,
+        "softmax": 130368,
+        "av_accumulate": 130368,
+        "attention_total": 8148
+      },
+      "stage_ms": {
+        "kv_write": 4.982003,
+        "qk_dot": 360.408392,
+        "softmax": 25.634121,
+        "av_accumulate": 754.487503,
+        "attention_total": 1152.620828
+      },
+      "attention_share": 0.18191549938510412,
+      "stage_shares": {
+        "kv_write": 0.004322326023419733,
+        "qk_dot": 0.3126859963353013,
+        "softmax": 0.02223985579410335,
+        "av_accumulate": 0.6545843044578402
+      },
+      "unattributed_share": 0.0061675173893353105,
+      "baseline_loop_ms": 6437.619693,
+      "profile_loop_ms": 6336.023219000001,
+      "profile_overhead_estimate": -0.015781683113476053,
+      "baseline_decode_tok_s": 39.02696021682657,
+      "profile_decode_tok_s": 38.78138664273157
+    },
+    {
+      "mode": "qwen-dual",
+      "context": 512,
+      "executed_tokens": 1059,
+      "expected_positions": 7820820,
+      "stage_calls": {
+        "kv_write": 29652,
+        "qk_dot": 474432,
+        "softmax": 474432,
+        "av_accumulate": 474432,
+        "attention_total": 29652
+      },
+      "stage_ms": {
+        "kv_write": 22.300774,
+        "qk_dot": 4886.218277,
+        "softmax": 299.962702,
+        "av_accumulate": 14700.701932,
+        "attention_total": 19938.025138
+      },
+      "attention_share": 0.5061603010575387,
+      "stage_shares": {
+        "kv_write": 0.0011185046585931334,
+        "qk_dot": 0.24507032382496738,
+        "softmax": 0.015044754930532176,
+        "av_accumulate": 0.7373198614331088
+      },
+      "unattributed_share": 0.0014465551527985494,
+      "baseline_loop_ms": 38810.014751,
+      "profile_loop_ms": 39390.732731,
+      "profile_overhead_estimate": 0.014963096090681915,
+      "baseline_decode_tok_s": 17.275899051229434,
+      "profile_decode_tok_s": 17.126597353179218
+    },
+    {
+      "mode": "qwen-dual",
+      "context": 1024,
+      "executed_tokens": 2083,
+      "expected_positions": 30314004,
+      "stage_calls": {
+        "kv_write": 58324,
+        "qk_dot": 933184,
+        "softmax": 933184,
+        "av_accumulate": 933184,
+        "attention_total": 58324
+      },
+      "stage_ms": {
+        "kv_write": 118.211428,
+        "qk_dot": 21565.362408,
+        "softmax": 1443.590385,
+        "av_accumulate": 71416.438276,
+        "attention_total": 94597.193161
+      },
+      "attention_share": 0.6870214282882108,
+      "stage_shares": {
+        "kv_write": 0.0012496293394118963,
+        "qk_dot": 0.22797042583807706,
+        "softmax": 0.015260393429888311,
+        "av_accumulate": 0.7549530370785162
+      },
+      "unattributed_share": 0.0005665143141064895,
+      "baseline_loop_ms": 125126.89874500001,
+      "profile_loop_ms": 137691.76515599998,
+      "profile_overhead_estimate": 0.10041698896898499,
+      "baseline_decode_tok_s": 9.654171857918517,
+      "profile_decode_tok_s": 8.696817334741997
+    },
+    {
+      "mode": "qwen-float",
+      "context": 32,
+      "executed_tokens": 99,
+      "expected_positions": 65940,
+      "stage_calls": {
+        "kv_write": 2772,
+        "qk_dot": 44352,
+        "softmax": 44352,
+        "av_accumulate": 44352,
+        "attention_total": 2772
+      },
+      "stage_ms": {
+        "kv_write": 1.999298,
+        "qk_dot": 48.433073,
+        "softmax": 4.137432,
+        "av_accumulate": 59.346412,
+        "attention_total": 116.312716
+      },
+      "attention_share": 0.02784568760620189,
+      "stage_shares": {
+        "kv_write": 0.017188989035386296,
+        "qk_dot": 0.4164039381558247,
+        "softmax": 0.03557162228074874,
+        "av_accumulate": 0.5102315038366054
+      },
+      "unattributed_share": 0.020603946691434723,
+      "baseline_loop_ms": 4242.901492,
+      "profile_loop_ms": 4177.045927,
+      "profile_overhead_estimate": -0.015521351396955763,
+      "baseline_decode_tok_s": 23.3477568770993,
+      "profile_decode_tok_s": 23.04517562196862
+    },
+    {
+      "mode": "qwen-float",
+      "context": 1024,
+      "executed_tokens": 2083,
+      "expected_positions": 30314004,
+      "stage_calls": {
+        "kv_write": 58324,
+        "qk_dot": 933184,
+        "softmax": 933184,
+        "av_accumulate": 933184,
+        "attention_total": 58324
+      },
+      "stage_ms": {
+        "kv_write": 82.788263,
+        "qk_dot": 21196.253178,
+        "softmax": 1271.123722,
+        "av_accumulate": 71373.311617,
+        "attention_total": 93977.486857
+      },
+      "attention_share": 0.5284297066455649,
+      "stage_shares": {
+        "kv_write": 0.0008809371879243167,
+        "qk_dot": 0.22554607371287858,
+        "softmax": 0.013525832244633166,
+        "av_accumulate": 0.7594724439227084
+      },
+      "unattributed_share": 0.0005747129318555087,
+      "baseline_loop_ms": 185058.044001,
+      "profile_loop_ms": 177842.929107,
+      "profile_overhead_estimate": -0.038988388388893847,
+      "baseline_decode_tok_s": 6.4635421887029,
+      "profile_decode_tok_s": 7.89182087659521
+    },
+    {
+      "mode": "smol-float",
+      "context": 32,
+      "executed_tokens": 99,
+      "expected_positions": 70650,
+      "stage_calls": {
+        "kv_write": 2970,
+        "qk_dot": 26730,
+        "softmax": 26730,
+        "av_accumulate": 26730,
+        "attention_total": 2970
+      },
+      "stage_ms": {
+        "kv_write": 1.453967,
+        "qk_dot": 11.848915,
+        "softmax": 1.927522,
+        "av_accumulate": 15.549571,
+        "attention_total": 32.006897
+      },
+      "attention_share": 0.018918449323289583,
+      "stage_shares": {
+        "kv_write": 0.04542667788133289,
+        "qk_dot": 0.3701988043389523,
+        "softmax": 0.0602220827592253,
+        "av_accumulate": 0.48581938449078643
+      },
+      "unattributed_share": 0.038333050529703074,
+      "baseline_loop_ms": 1987.0476370000001,
+      "profile_loop_ms": 1691.835121,
+      "profile_overhead_estimate": -0.14856841401432397,
+      "baseline_decode_tok_s": 60.31569968543214,
+      "profile_decode_tok_s": 56.43028572522916
+    },
+    {
+      "mode": "smol-float",
+      "context": 1024,
+      "executed_tokens": 2083,
+      "expected_positions": 32479290,
+      "stage_calls": {
+        "kv_write": 62490,
+        "qk_dot": 562410,
+        "softmax": 562410,
+        "av_accumulate": 562410,
+        "attention_total": 62490
+      },
+      "stage_ms": {
+        "kv_write": 20.09495,
+        "qk_dot": 5694.273754,
+        "softmax": 752.12366,
+        "av_accumulate": 12057.869711,
+        "attention_total": 18551.81526
+      },
+      "attention_share": 0.39237280577069744,
+      "stage_shares": {
+        "kv_write": 0.0010831797168295001,
+        "qk_dot": 0.3069388991964337,
+        "softmax": 0.040541782540367964,
+        "av_accumulate": 0.6499563272925778
+      },
+      "unattributed_share": 0.0014798112537909396,
+      "baseline_loop_ms": 47666.647505,
+      "profile_loop_ms": 47281.093356,
+      "profile_overhead_estimate": -0.008088551831960888,
+      "baseline_decode_tok_s": 31.96189975347507,
+      "profile_decode_tok_s": 31.9241283503834
+    }
+  ]
+}

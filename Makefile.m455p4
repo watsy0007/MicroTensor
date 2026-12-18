@@ -1,0 +1,12 @@
+include Makefile.m455
+
+.PHONY: benchmark-attention-profile
+
+build/m455-attention/forward_ops_profile.c: native/forward_ops.c tools/prepare-attention-m455.py
+	python3 tools/prepare-attention-m455.py
+
+build/m455-attention/forward_ops_profile.o: build/m455-attention/forward_ops_profile.c native/forward_ops.h
+	$(CC) -std=c11 -O3 -Wall -Wextra -Werror -Inative -c $< -o $@
+
+benchmark-attention-profile: $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/m455-attention/forward_ops_profile.o build/clock_m455.o
+	$(call mhs-build,BenchmarkAttentionProfile,build/benchmark-attention-profile,-iapp,$(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR) native/forward_ops.h native/clock_m455.h native/attention_profile_m455.h,$(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/m455-attention/forward_ops_profile.o build/clock_m455.o)
