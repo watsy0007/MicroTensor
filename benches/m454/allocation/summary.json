@@ -1,0 +1,72 @@
+{
+  "stage": "M4.5.4-P1",
+  "normal_session_cycles": 291,
+  "normal_mapping_cycles": 99,
+  "stress_passed": true,
+  "memcheck_gate_passed": true,
+  "allocation_balance_verified": false,
+  "pending": [
+    "file descriptor review",
+    "RTS reachable allocation review",
+    "explicit resource allocation balance"
+  ],
+  "results": [
+    {
+      "mode": "smol-float",
+      "normal_stress_passed": true,
+      "checked_stress_passed": true,
+      "lifecycle_memcheck": {
+        "available": true,
+        "errors": 0,
+        "definitely_lost_bytes": 0,
+        "indirectly_lost_bytes": 0,
+        "clean": true
+      },
+      "allocation_memcheck": {
+        "available": true,
+        "errors": 0,
+        "definitely_lost_bytes": 0,
+        "indirectly_lost_bytes": 0,
+        "clean": true
+      }
+    },
+    {
+      "mode": "qwen-float",
+      "normal_stress_passed": true,
+      "checked_stress_passed": true,
+      "lifecycle_memcheck": {
+        "available": true,
+        "errors": 0,
+        "definitely_lost_bytes": 0,
+        "indirectly_lost_bytes": 0,
+        "clean": true
+      },
+      "allocation_memcheck": {
+        "available": true,
+        "errors": 0,
+        "definitely_lost_bytes": 0,
+        "indirectly_lost_bytes": 0,
+        "clean": true
+      }
+    },
+    {
+      "mode": "qwen-dual",
+      "normal_stress_passed": true,
+      "checked_stress_passed": true,
+      "lifecycle_memcheck": {
+        "available": true,
+        "errors": 0,
+        "definitely_lost_bytes": 0,
+        "indirectly_lost_bytes": 0,
+        "clean": true
+      },
+      "allocation_memcheck": {
+        "available": true,
+        "errors": 0,
+        "definitely_lost_bytes": 0,
+        "indirectly_lost_bytes": 0,
+        "clean": true
+      }
+    }
+  ]
+}
