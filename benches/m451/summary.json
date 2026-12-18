@@ -44,5 +44,12 @@
   "regression_passed": 142,
   "lifecycle": "see lifecycle/summary.log",
   "numeric_gate_passed": true,
-  "baseline_frozen": false
+  "baseline_frozen": true,
+  "lifecycle_existing_tests_passed": true,
+  "freeze_scope": "numeric and performance reference",
+  "pending_lifecycle": [
+    "resolved tensor dedicated lifecycle",
+    "persistent session lifecycle",
+    "session foreign allocation balance"
+  ]
 }
