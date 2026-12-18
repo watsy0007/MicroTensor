@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 import os, subprocess, time, statistics, json
 from pathlib import Path
-root=Path('benches/m4363c4c/profile'); root.mkdir(parents=True,exist_ok=True)
+root=Path('benches/m450/profile'); root.mkdir(parents=True,exist_ok=True)
+(root/'summary.json').unlink(missing_ok=True)
 model=os.environ['QWEN']
 expected={'storage_lookup':308,'embedding':1,'norm_read':113,'copy':56,'norm':113,'layer_matvec':196,'rope':56,'attention':28,'residual':56,'swiglu':28,'output_matvec':1}
 summary=[]
@@ -33,10 +34,10 @@ for mode,flags,backend in [('float',[],'halfvec'),('dual',['--dual-int8'],'dual-
                         k,c,ns=line[8:].split(',');
                         if k in stages: raise RuntimeError('duplicate stage')
                         stages[k]=(int(c),int(ns))
-                counts={**{k:v*n for k,v in expected.items()},'quantize':113*n if mode=='dual' else 0,'process_scope':1,'forward_scope':1,'token_loop':1}
+                counts={**{k:v*n for k,v in expected.items()},'quantize':113*n if mode=='dual' else 0,'process_scope':1,'forward_scope':1,'token_loop':1,'prepared_layers':1}
                 if set(stages)!=set(counts) or any(stages[k][0]!=v or stages[k][1]<0 for k,v in counts.items()): raise RuntimeError(f'bad counts {stages}')
                 loop=stages['token_loop'][1]; leaves=sum(stages[k][1] for k in [*expected,'quantize'])
-                if not 0<=leaves<=loop<=stages['forward_scope'][1]<=stages['process_scope'][1]: raise RuntimeError('bad timing hierarchy')
+                if not 0<=leaves<=loop+stages['prepared_layers'][1]<=stages['forward_scope'][1]<=stages['process_scope'][1]: raise RuntimeError('bad timing hierarchy')
                 if trial: samples.append(stages); instrumented.append(elapsed)
         med=lambda xs:statistics.median(xs)
         loop=med([s['token_loop'][1] for s in samples]); print(f'\n=== {mode} n={n} ===')
@@ -46,4 +47,4 @@ for mode,flags,backend in [('float',[],'halfvec'),('dual',['--dual-int8'],'dual-
             ns=med([s[k][1] for s in samples]); row['stages'][k]={'calls':counts[k],'median_ns':ns}; print(f'{k:18s} {counts[k]:6d} {ns/1e6:12.3f} ms')
         rest=med([s['token_loop'][1]-sum(s[k][1] for k in [*expected,'quantize']) for s in samples]); row['unattributed_ns']=rest
         print(f'unattributed_ms={rest/1e6:.3f} ({100*rest/loop:.2f}% of median loop)'); summary.append(row)
-        (root/'summary.json').write_text(json.dumps(summary,indent=2))
+(root/'summary.json').write_text(json.dumps(summary,indent=2))

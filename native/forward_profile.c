@@ -1,7 +1,7 @@
 #include "forward_profile.h"
 #include "profile.h"
 #include <string.h>
-#define N 15
+#define N 16
 static int64_t totals[N], counts[N];
 void mt_fp_reset(void) { memset(totals,0,sizeof totals); memset(counts,0,sizeof counts); }
 int64_t mt_fp_begin(void) { return mt_now_ns(); }

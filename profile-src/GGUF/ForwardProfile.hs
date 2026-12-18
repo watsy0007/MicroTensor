@@ -12,7 +12,7 @@ timed stage action = do
     r <- finish stage a
     if r == 0 then return x else ioError (userError "profile clock failure")
 report :: IO ()
-report = mapM_ one (zip [0..] ["process_scope","token_loop","storage_lookup","embedding","norm_read","copy","norm","layer_matvec","rope","attention","residual","swiglu","output_matvec","quantize","forward_scope"])
+report = mapM_ one (zip [0..] ["process_scope","token_loop","storage_lookup","embedding","norm_read","copy","norm","layer_matvec","rope","attention","residual","swiglu","output_matvec","quantize","forward_scope","prepared_layers"])
   where
     one (i,name) = do
         ns <- get i 0

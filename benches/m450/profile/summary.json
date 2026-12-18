@@ -1,0 +1,294 @@
+[
+  {
+    "mode": "float",
+    "n": 8,
+    "normal_ns": 379758693,
+    "profile_ns": 380317342,
+    "stages": {
+      "storage_lookup": {
+        "calls": 2464,
+        "median_ns": 4619087
+      },
+      "embedding": {
+        "calls": 8,
+        "median_ns": 105258
+      },
+      "norm_read": {
+        "calls": 904,
+        "median_ns": 7141896
+      },
+      "copy": {
+        "calls": 448,
+        "median_ns": 114831
+      },
+      "norm": {
+        "calls": 904,
+        "median_ns": 852713
+      },
+      "layer_matvec": {
+        "calls": 1568,
+        "median_ns": 202741569
+      },
+      "rope": {
+        "calls": 448,
+        "median_ns": 665749
+      },
+      "attention": {
+        "calls": 224,
+        "median_ns": 2045787
+      },
+      "residual": {
+        "calls": 448,
+        "median_ns": 134516
+      },
+      "swiglu": {
+        "calls": 224,
+        "median_ns": 1828787
+      },
+      "output_matvec": {
+        "calls": 8,
+        "median_ns": 69346901
+      },
+      "quantize": {
+        "calls": 0,
+        "median_ns": 0
+      },
+      "process_scope": {
+        "calls": 1,
+        "median_ns": 375345209
+      },
+      "forward_scope": {
+        "calls": 1,
+        "median_ns": 346580120
+      },
+      "token_loop": {
+        "calls": 1,
+        "median_ns": 291005196
+      },
+      "prepared_layers": {
+        "calls": 1,
+        "median_ns": 20979832
+      }
+    },
+    "unattributed_ns": 1472811
+  },
+  {
+    "mode": "float",
+    "n": 64,
+    "normal_ns": 2537187816,
+    "profile_ns": 2471634998,
+    "stages": {
+      "storage_lookup": {
+        "calls": 19712,
+        "median_ns": 41792413
+      },
+      "embedding": {
+        "calls": 64,
+        "median_ns": 722570
+      },
+      "norm_read": {
+        "calls": 7232,
+        "median_ns": 55606874
+      },
+      "copy": {
+        "calls": 3584,
+        "median_ns": 942173
+      },
+      "norm": {
+        "calls": 7232,
+        "median_ns": 6793822
+      },
+      "layer_matvec": {
+        "calls": 12544,
+        "median_ns": 1594760719
+      },
+      "rope": {
+        "calls": 3584,
+        "median_ns": 5655106
+      },
+      "attention": {
+        "calls": 1792,
+        "median_ns": 100795524
+      },
+      "residual": {
+        "calls": 3584,
+        "median_ns": 1117373
+      },
+      "swiglu": {
+        "calls": 1792,
+        "median_ns": 14190537
+      },
+      "output_matvec": {
+        "calls": 64,
+        "median_ns": 548642649
+      },
+      "quantize": {
+        "calls": 0,
+        "median_ns": 0
+      },
+      "process_scope": {
+        "calls": 1,
+        "median_ns": 2466345767
+      },
+      "forward_scope": {
+        "calls": 1,
+        "median_ns": 2437459799
+      },
+      "token_loop": {
+        "calls": 1,
+        "median_ns": 2381055129
+      },
+      "prepared_layers": {
+        "calls": 1,
+        "median_ns": 21031084
+      }
+    },
+    "unattributed_ns": 11721532
+  },
+  {
+    "mode": "dual",
+    "n": 8,
+    "normal_ns": 253623565,
+    "profile_ns": 256498941,
+    "stages": {
+      "storage_lookup": {
+        "calls": 2464,
+        "median_ns": 5107776
+      },
+      "embedding": {
+        "calls": 8,
+        "median_ns": 95004
+      },
+      "norm_read": {
+        "calls": 904,
+        "median_ns": 6912720
+      },
+      "copy": {
+        "calls": 448,
+        "median_ns": 115458
+      },
+      "norm": {
+        "calls": 904,
+        "median_ns": 827585
+      },
+      "layer_matvec": {
+        "calls": 1568,
+        "median_ns": 100657757
+      },
+      "rope": {
+        "calls": 448,
+        "median_ns": 627728
+      },
+      "attention": {
+        "calls": 224,
+        "median_ns": 2321524
+      },
+      "residual": {
+        "calls": 448,
+        "median_ns": 138860
+      },
+      "swiglu": {
+        "calls": 224,
+        "median_ns": 1843696
+      },
+      "output_matvec": {
+        "calls": 8,
+        "median_ns": 31907059
+      },
+      "quantize": {
+        "calls": 904,
+        "median_ns": 2641124
+      },
+      "process_scope": {
+        "calls": 1,
+        "median_ns": 251521598
+      },
+      "forward_scope": {
+        "calls": 1,
+        "median_ns": 223010105
+      },
+      "token_loop": {
+        "calls": 1,
+        "median_ns": 154744334
+      },
+      "prepared_layers": {
+        "calls": 1,
+        "median_ns": 20667444
+      }
+    },
+    "unattributed_ns": 1497535
+  },
+  {
+    "mode": "dual",
+    "n": 64,
+    "normal_ns": 1404476815,
+    "profile_ns": 1425327725,
+    "stages": {
+      "storage_lookup": {
+        "calls": 19712,
+        "median_ns": 45871075
+      },
+      "embedding": {
+        "calls": 64,
+        "median_ns": 682987
+      },
+      "norm_read": {
+        "calls": 7232,
+        "median_ns": 56783671
+      },
+      "copy": {
+        "calls": 3584,
+        "median_ns": 956478
+      },
+      "norm": {
+        "calls": 7232,
+        "median_ns": 6988789
+      },
+      "layer_matvec": {
+        "calls": 12544,
+        "median_ns": 795960609
+      },
+      "rope": {
+        "calls": 3584,
+        "median_ns": 5655984
+      },
+      "attention": {
+        "calls": 1792,
+        "median_ns": 102123847
+      },
+      "residual": {
+        "calls": 3584,
+        "median_ns": 1199961
+      },
+      "swiglu": {
+        "calls": 1792,
+        "median_ns": 14686081
+      },
+      "output_matvec": {
+        "calls": 64,
+        "median_ns": 254993540
+      },
+      "quantize": {
+        "calls": 7232,
+        "median_ns": 22014663
+      },
+      "process_scope": {
+        "calls": 1,
+        "median_ns": 1418623557
+      },
+      "forward_scope": {
+        "calls": 1,
+        "median_ns": 1389082936
+      },
+      "token_loop": {
+        "calls": 1,
+        "median_ns": 1320067216
+      },
+      "prepared_layers": {
+        "calls": 1,
+        "median_ns": 20938539
+      }
+    },
+    "unattributed_ns": 12110616
+  }
+]

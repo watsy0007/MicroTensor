@@ -1,4 +1,6 @@
 import os
+import json
+from pathlib import Path
 import struct
 from collections import Counter
 
@@ -69,6 +71,7 @@ def inspect(path):
             string()
             skip_value(u32())
 
+        print(f"descriptor_tensors={tensors} metadata={metadata}")
         counts = Counter()
         elements = Counter()
 
@@ -110,7 +113,15 @@ def inspect(path):
 
         print(f"total_tensors={sum(counts.values())}")
         print(f"total_elements={sum(elements.values())}")
+        return dict(counts=dict(counts), elements=dict(elements), total_tensors=sum(counts.values()))
 
-for env in ("QWEN", "SMOL"):
+root = Path('benches/m450/norm')
+root.mkdir(parents=True, exist_ok=True)
+(root/'summary.json').unlink(missing_ok=True)
+summary = {}
+for env, expected in (("QWEN", 113), ("SMOL", 61)):
     print(f"\n=== {env} ===")
-    inspect(os.environ[env])
+    summary[env] = inspect(os.environ[env])
+    if summary[env]['total_tensors'] != expected:
+        raise ValueError(f"{env}: expected {expected} norm tensors")
+(root/'summary.json').write_text(json.dumps(summary, indent=2))
