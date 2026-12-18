@@ -1,0 +1,14 @@
+include Makefile.m43
+.PHONY: validate-sequence-profile test-forward-profile-native
+build/fp-clock.o: native/profile.c native/profile.h
+	mkdir -p build
+	$(CC) -std=c11 -O3 -Wall -Wextra -Werror -c $< -o $@
+build/fp-counter.o: native/forward_profile.c native/forward_profile.h native/profile.h
+	mkdir -p build
+	$(CC) -std=c11 -O3 -Wall -Wextra -Werror -c $< -o $@
+validate-sequence-profile: $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o build/fp-clock.o build/fp-counter.o
+	$(PYTHON) tools/prepare-forward-profile.py
+	$(call mhs-build,ValidateSequence,build/validate-sequence-profile,,$(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR) native/forward_ops.h native/forward_profile.h,$(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o build/fp-clock.o build/fp-counter.o,build/forward-profile-src)
+test-forward-profile-native: build/fp-clock.o build/fp-counter.o
+	$(CC) -std=c11 -Wall -Wextra -Werror -Inative tests/test-forward-profile.c $^ -o build/test-forward-profile
+	./build/test-forward-profile

@@ -1,5 +1,15 @@
 compose.override.yaml
 
+# Ignore all benchmark artifacts
+/benches/**
+
+# Allow traversal of all subdirectories
+!/benches/**/
+
+# Keep benchmark results
+!/benches/**/benchmar.log
+!/benches/**/summary.json
+
 build
 models/*
 !/models/.gitkeep
