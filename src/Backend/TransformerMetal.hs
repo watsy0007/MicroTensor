@@ -1,0 +1,129 @@
+{-# LANGUAGE ForeignFunctionInterface #-}
+module Backend.TransformerMetal (withMetalSession) where
+import GGUF.Architecture
+import GGUF.Mapped
+import GGUF.Model (lookupTensor)
+import GGUF.Storage
+import GGUF.Tensor (GGMLType(..))
+import Model.Transformer
+import Runtime.Session
+import Runtime.Backend (withPrepared)
+import Control.Exception (bracket)
+import Control.Monad (unless, forM_)
+import Data.IORef
+import Data.Int (Int64)
+import Data.Word (Word8)
+import Foreign.Ptr
+import Foreign.C.Types
+import Foreign.Marshal.Utils (copyBytes)
+
+data Context
+data Plan
+data Buffer
+type B = Ptr Buffer
+type P = Ptr Plan
+data Weight = Weight StorageView B
+foreign import ccall "mt_metal_create" create :: IO (Ptr Context)
+foreign import ccall "mt_metal_destroy" destroy :: Ptr Context -> IO ()
+foreign import ccall "mt_metal_buffer_alloc" alloc :: Ptr Context -> CSize -> IO B
+foreign import ccall "mt_metal_buffer_free" release :: B -> IO ()
+foreign import ccall "mt_metal_buffer_data" ptr :: B -> IO (Ptr Word8)
+foreign import ccall "mt_plan_create" planCreate :: Ptr Context -> IO P
+foreign import ccall "mt_plan_free" planFree :: P -> IO ()
+foreign import ccall "mt_plan_begin" begin :: P -> IO CInt
+foreign import ccall "mt_plan_end" end :: P -> IO CInt
+foreign import ccall "mt_plan_abort" abort :: P -> IO ()
+foreign import ccall "mt_plan_copy" blit :: P -> B -> B -> CSize -> CSize -> IO CInt
+foreign import ccall "mt_plan_matvec" matvec :: P -> B -> B -> B -> CUInt -> CUInt -> CUInt -> IO CInt
+foreign import ccall "mt_plan_op" op :: P -> CUInt -> B -> B -> B -> CUInt -> CUInt -> CUInt -> CFloat -> IO CInt
+foreign import ccall "mt_plan_attention" attention :: P -> B -> B -> B -> B -> B -> CUInt -> CUInt -> CUInt -> CUInt -> IO CInt
+foreign import ccall "mt_q8_dequant" dequant :: Ptr Word8 -> Int64 -> Ptr Float -> Int64 -> IO CInt
+
+bad :: String -> IO a
+bad = ioError . userError
+checked :: String -> IO (Ptr a) -> IO (Ptr a)
+checked name f = do
+    p <- f
+    if p == nullPtr then bad name else return p
+ok :: String -> IO CInt -> IO ()
+ok name f = do
+    rc <- f
+    unless (rc == 0) (bad (name ++ " failed: " ++ show rc))
+
+withMetalSession :: MappedModel -> Integer -> (Integer -> Ptr Float -> IO ()) -> (DecoderSession -> IO a) -> IO a
+withMetalSession m cap emit action = do
+    let desc = mappedDescriptor m
+        tied = case lookupTensor "output.weight" desc of Nothing -> True; Just _ -> False
+    s <- readSpec desc
+    unless (architecture s == Qwen3) (bad "Metal initial path requires Qwen3 split-half RoPE")
+    unless (null (validateWeights desc (expectedWeights s tied))) (bad "invalid model schema")
+    unless (cap > 0 && cap <= context s) (bad "invalid capacity")
+    let d = embeddingDim s; f = feedForwardDim s; k = headDim s
+        h = heads s; kh = kvHeads s; q = h*k; v = kh*k; n = vocabulary s
+    unless (all (\z -> z > 0 && z <= 4294967295) [d,f,k,h,kh,q,v,n,cap]) (bad "Metal dimension overflow")
+    bracket (checked "Metal context" create) destroy $ \ctx ->
+      bracket (checked "Metal plan" (planCreate ctx)) planFree $ \p ->
+       bracket (newIORef []) (\r -> readIORef r >>= mapM_ release) $ \arena -> do
+        let bytes z = do
+                unless (z > 0 && z <= toInteger (maxBound :: Int)) (bad "buffer size overflow")
+                b <- checked "Metal buffer" (alloc ctx (fromInteger z))
+                old <- readIORef arena
+                writeIORef arena (b:old)
+                return b
+            buf z = bytes (4*z)
+            resolve name = do
+                view <- openStorageView m name
+                b <- withStorageBytes view $ \size src -> do
+                    dst <- bytes size
+                    dp <- ptr dst
+                    copyBytes dp src (fromInteger size)
+                    return dst
+                return (Weight view b)
+            prepare plan bind use = mapM (prepareLayer bind) (planLayers plan) >>= use
+        emb <- resolve "token_embd.weight"
+        out <- if tied then return emb else resolve "output.weight"
+        norm <- resolve "output_norm.weight"
+        withPrepared prepare (transformerPlan s tied) resolve $ \layers -> do
+          x <- buf d; z <- buf d; w <- buf (max d k)
+          vb <- buf v; ab <- buf q; qb <- buf q; kb <- buf v
+          y <- buf d; g <- buf f; u <- buf f; logits <- buf n
+          tmp <- buf (maximum [d,f,q,v]); scores <- buf (h*cap)
+          caches <- mapM (\_ -> do a <- buf (cap*v); b <- buf (cap*v); return (a,b)) [1..blocks s]
+          let cp count src dst = ok "copy" (blit p src dst 0 (fromInteger (count*4)))
+              apply kind rows cols pos param a b dst = ok "elementwise" (op p kind a b dst (fromInteger rows) (fromInteger cols) (fromInteger pos) (realToFrac param))
+              inplace kind rows cols pos param a b = do
+                  apply kind rows cols pos param a b tmp
+                  cp (rows*cols) tmp a
+              embed (Weight view _) token dst = withRowBytes view token $ \size src -> do
+                  dp <- ptr dst
+                  case storageType (viewLayout view) of
+                      F32 -> copyBytes dp src (fromInteger size)
+                      Q8_0 -> ok "embedding" (dequant src (fromInteger size) (castPtr dp) (fromInteger d))
+                      _ -> bad "unsupported embedding"
+              readWeight (Weight view b) dst = cp (rowWidth (viewLayout view)) b dst
+              project (Weight view b) src dst = do
+                  let l = viewLayout view
+                      variant = if storageType l == Q8_0 then 2 else 0
+                  ok "matvec" (matvec p b src dst (fromInteger (rowCount l)) (fromInteger (rowWidth l)) variant)
+              attend i pos qbuf kbuf vbuf dst = do
+                  let (kc,vc) = caches !! fromInteger i
+                      offset = fromInteger (pos*v*4)
+                      count = fromInteger (v*4)
+                  ok "append K" (blit p kbuf kc offset count)
+                  ok "append V" (blit p vbuf vc offset count)
+                  ok "attention" (attention p qbuf kc vc scores dst (fromInteger h) (fromInteger kh) (fromInteger k) (fromInteger (pos+1)))
+              ops = TransformerOps embed readWeight cp
+                  (\count a b -> inplace 3 1 count 0 0 b a)
+                  (\count eps a b -> inplace 0 1 count 0 eps b a)
+                  (\width rows eps a b -> inplace 0 rows width 0 eps b a)
+                  (\spec pos rows b -> inplace 1 rows (headDim spec) pos (ropeTheta spec) b b)
+                  attend (\count a b -> inplace 2 1 count 0 0 a b)
+                  (\_ _ -> return ()) (\_ _ _ -> project) (\_ -> project)
+                  (\_ _ _ -> return ())
+              buffers = TransformerBuffers x z w vb ab qb kb y g u logits
+              step pos token = bracket (ok "begin" (begin p)) (\_ -> abort p) $ \_ -> do
+                  transformerStep s layers emb norm out ops buffers pos token
+                  ok "end" (end p)
+                  lp <- ptr logits
+                  emit n (castPtr lp)
+          withDecoderState cap n step action
