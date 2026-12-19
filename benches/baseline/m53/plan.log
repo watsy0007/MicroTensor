@@ -1,0 +1,7 @@
+mkdir -p build/macos
+xcrun --sdk macosx clang -arch arm64 -O3 -Wall -Wextra -fobjc-arc -Inative -c native/metal_plan.m -o build/macos/metal-plan.o
+xcrun --sdk macosx clang -arch arm64 -O3 -Wall -Wextra -Inative tools/metal_plan_test.c build/macos/metal-plan.o -framework Foundation -framework Metal -o build/macos/metal-plan-test
+build/macos/metal-plan-test
+CHAIN AND KV APPEND: PASS
+ERROR RECOVERY: PASS
+M5.3 PLAN CORE: PASS
