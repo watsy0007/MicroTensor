@@ -1,0 +1,104 @@
+./build/test-m62-all --bench
+OK k0 n=1 rel_l2=0 max_abs=0
+BENCH k0 n=1 sync_us=586.950
+OK k0 n=32 rel_l2=0 max_abs=0
+BENCH k0 n=32 sync_us=390.500
+OK k0 n=128 rel_l2=0 max_abs=0
+BENCH k0 n=128 sync_us=340.900
+OK k0 n=1024 rel_l2=0 max_abs=0
+BENCH k0 n=1024 sync_us=261.600
+OK k0 n=4096 rel_l2=0 max_abs=0
+BENCH k0 n=4096 sync_us=259.050
+OK k0 n=4097 rel_l2=0 max_abs=0
+BENCH k0 n=4097 sync_us=261.850
+OK k0 n=65536 rel_l2=0 max_abs=0
+BENCH k0 n=65536 sync_us=289.600
+OK k0 n=262144 rel_l2=0 max_abs=0
+BENCH k0 n=262144 sync_us=373.850
+OK k0 n=1048576 rel_l2=0 max_abs=0
+BENCH k0 n=1048576 sync_us=423.350
+OK k1 n=6 rel_l2=0 max_abs=0
+BENCH k1 n=6 sync_us=228.150
+OK k2 n=6 rel_l2=0 max_abs=0
+BENCH k2 n=6 sync_us=223.000
+OK k3 n=8 rel_l2=0 max_abs=0
+BENCH k3 n=8 sync_us=220.750
+OK k4 n=1 rel_l2=0 max_abs=0
+BENCH k4 n=1 sync_us=217.450
+OK k4 n=32 rel_l2=0 max_abs=0
+BENCH k4 n=32 sync_us=227.300
+OK k4 n=128 rel_l2=0 max_abs=0
+BENCH k4 n=128 sync_us=233.800
+OK k4 n=1024 rel_l2=0 max_abs=0
+BENCH k4 n=1024 sync_us=268.600
+OK k4 n=4096 rel_l2=0 max_abs=0
+BENCH k4 n=4096 sync_us=255.850
+OK k4 n=4097 rel_l2=0 max_abs=0
+BENCH k4 n=4097 sync_us=252.800
+OK k4 n=65536 rel_l2=0 max_abs=0
+BENCH k4 n=65536 sync_us=256.950
+OK k4 n=262144 rel_l2=0 max_abs=0
+BENCH k4 n=262144 sync_us=254.450
+OK k4 n=1048576 rel_l2=0 max_abs=0
+BENCH k4 n=1048576 sync_us=303.600
+OK k5 n=1 rel_l2=0 max_abs=0
+BENCH k5 n=1 sync_us=248.600
+OK k5 n=32 rel_l2=0 max_abs=0
+BENCH k5 n=32 sync_us=261.000
+OK k5 n=128 rel_l2=0 max_abs=0
+BENCH k5 n=128 sync_us=260.200
+OK k5 n=1024 rel_l2=0 max_abs=0
+BENCH k5 n=1024 sync_us=260.800
+OK k5 n=4096 rel_l2=0 max_abs=0
+BENCH k5 n=4096 sync_us=259.800
+OK k5 n=4097 rel_l2=0 max_abs=0
+BENCH k5 n=4097 sync_us=259.600
+OK k5 n=65536 rel_l2=0 max_abs=0
+BENCH k5 n=65536 sync_us=244.650
+OK k5 n=262144 rel_l2=0 max_abs=0
+BENCH k5 n=262144 sync_us=252.400
+OK k5 n=1048576 rel_l2=0 max_abs=0
+BENCH k5 n=1048576 sync_us=306.900
+OK k6 n=1 rel_l2=0 max_abs=0
+BENCH k6 n=1 sync_us=246.450
+OK k6 n=32 rel_l2=0 max_abs=0
+BENCH k6 n=32 sync_us=234.950
+OK k6 n=128 rel_l2=0 max_abs=0
+BENCH k6 n=128 sync_us=234.350
+OK k6 n=1024 rel_l2=0 max_abs=0
+BENCH k6 n=1024 sync_us=251.500
+OK k6 n=4096 rel_l2=0 max_abs=0
+BENCH k6 n=4096 sync_us=250.950
+OK k6 n=4097 rel_l2=0 max_abs=0
+BENCH k6 n=4097 sync_us=246.650
+OK k6 n=65536 rel_l2=0 max_abs=0
+BENCH k6 n=65536 sync_us=254.500
+OK k6 n=262144 rel_l2=0 max_abs=0
+BENCH k6 n=262144 sync_us=269.300
+OK k6 n=1048576 rel_l2=0 max_abs=0
+BENCH k6 n=1048576 sync_us=409.600
+OK k7 n=6 rel_l2=0 max_abs=0
+BENCH k7 n=6 sync_us=257.200
+OK k8 n=6 rel_l2=0 max_abs=0
+BENCH k8 n=6 sync_us=258.750
+OK k9 n=1 rel_l2=0 max_abs=0
+BENCH k9 n=1 sync_us=354.300
+OK k9 n=32 rel_l2=0 max_abs=0
+BENCH k9 n=32 sync_us=245.850
+OK k9 n=128 rel_l2=0 max_abs=0
+BENCH k9 n=128 sync_us=262.300
+OK k9 n=1024 rel_l2=0 max_abs=0
+BENCH k9 n=1024 sync_us=259.750
+OK k9 n=4096 rel_l2=0 max_abs=0
+BENCH k9 n=4096 sync_us=260.250
+OK k9 n=4097 rel_l2=0 max_abs=0
+BENCH k9 n=4097 sync_us=260.700
+OK k9 n=65536 rel_l2=0 max_abs=0
+BENCH k9 n=65536 sync_us=257.150
+OK k9 n=262144 rel_l2=0 max_abs=0
+BENCH k9 n=262144 sync_us=257.350
+OK k9 n=1048576 rel_l2=0 max_abs=0
+BENCH k9 n=1048576 sync_us=325.500
+OK k10 n=6 rel_l2=0 max_abs=0
+BENCH k10 n=6 sync_us=246.500
+M6.2 METAL ALL: 51/51 PASS
