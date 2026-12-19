@@ -1,5 +1,5 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
-module GGUF.Forward (forwardSingle, forwardSequence, forwardSequenceMode, forwardSequenceExperiment, PrecisionPolicy(..), DecoderSession, withDecoderSession, prefill, decodeToken, decoderPosition, decoderCapacity, resetDecoder) where
+module GGUF.Forward (forwardSingle, forwardSequence, forwardSequenceMode, forwardSequenceExperiment, PrecisionPolicy(..), DecoderSession, withDecoderSession, withDecoderSessionLogged, prefill, decodeToken, decoderPosition, decoderCapacity, resetDecoder) where
 import GGUF.Architecture
 import GGUF.Mapped (MappedModel, mappedDescriptor)
 import GGUF.Model (lookupTensor)
@@ -88,7 +88,7 @@ data PrecisionPolicy = StrictPrecision | LastGateUpFloat | LastDownFloat | LastF
 
 forwardSequenceExperiment :: ComputeMode -> PrecisionPolicy -> Bool -> MappedModel -> [Integer] -> (String -> Integer -> FloatBuffer -> IO ()) -> IO ()
 forwardSequenceExperiment mode policy probe m tokens emit =
-    withSession mode policy probe m (toInteger (length tokens)) emit $ \session -> do
+    withSession putStrLn mode policy probe m (toInteger (length tokens)) emit $ \session -> do
         prefill session tokens
 
 -- Single-threaded scoped session. Trace buffers are borrowed, not snapshots.
@@ -130,10 +130,21 @@ prefill session@(DecoderSession cap vocab _ _) tokens = do
     forM_ tokens (decodeToken session)
 
 withDecoderSession :: ComputeMode -> MappedModel -> Integer -> (String -> Integer -> FloatBuffer -> IO ()) -> (DecoderSession -> IO a) -> IO a
-withDecoderSession mode = withSession mode StrictPrecision False
+withDecoderSession = withDecoderSessionLogged putStrLn
 
-withSession :: ComputeMode -> PrecisionPolicy -> Bool -> MappedModel -> Integer -> (String -> Integer -> FloatBuffer -> IO ()) -> (DecoderSession -> IO a) -> IO a
-withSession mode policy probe m count emit action = do
+withDecoderSessionLogged
+    :: (String -> IO ())
+    -> ComputeMode
+    -> MappedModel
+    -> Integer
+    -> (String -> Integer -> FloatBuffer -> IO ())
+    -> (DecoderSession -> IO a)
+    -> IO a
+withDecoderSessionLogged logger mode =
+    withSession logger mode StrictPrecision False
+
+withSession :: (String -> IO ()) -> ComputeMode -> PrecisionPolicy -> Bool -> MappedModel -> Integer -> (String -> Integer -> FloatBuffer -> IO ()) -> (DecoderSession -> IO a) -> IO a
+withSession logger mode policy probe m count emit action = do
     let desc = mappedDescriptor m
         tied = case lookupTensor "output.weight" desc of Nothing -> True; Just _ -> False
     s <- readSpec desc
@@ -146,7 +157,7 @@ withSession mode policy probe m count emit action = do
     out <- if tied then return emb else open "output.weight"
     finalNorm <- open "output_norm.weight"
     backend <- selectBackend mode
-    putStrLn ("backend=" ++ backendName backend)
+    logger ("backend=" ++ backendName backend)
     fb <- selectBackend FloatActivation
     unless (mode == Int8Activation || policy == StrictPrecision) (ioError (userError "ablation requires INT8"))
     unless (not probe || (mode == FloatActivation && backendMode backend == FloatActivation)) (ioError (userError "probe requires FP32"))

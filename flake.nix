@@ -13,7 +13,7 @@
         let
           pkgs = import nixpkgs { inherit system; };
           pythonEnv = pkgs.python3.withPackages (ps: with ps; [
-              numpy
+              numpy tokenizers
             ]);
           mk = source: variant: pkgs.mkShell {
             packages = with pkgs; [ git gnumake pkg-config pcre2 icu zsh neovim ripgrep fd fzf curl cacert patchelf pythonEnv bash time ];

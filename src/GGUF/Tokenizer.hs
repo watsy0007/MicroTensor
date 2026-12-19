@@ -1,5 +1,5 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
-module GGUF.Tokenizer (Tokenizer, withTokenizer, encode, emitToken, finishText) where
+module GGUF.Tokenizer (Tokenizer, withTokenizer, encode, encodeUTF8, emitToken, finishText) where
 import GGUF.Mapped
 import GGUF.Model
 import GGUF.Metadata
@@ -50,8 +50,10 @@ utf8Bytes = concatMap (map fromIntegral . bytes . ord)
             | n < 65536 = [224+n `div` 4096, tailByte (n `div` 64), tailByte n]
             | otherwise = [240+n `div` 262144, tailByte (n `div` 4096), tailByte (n `div` 64), tailByte n]
 encode :: Tokenizer -> String -> IO [Integer]
-encode (Tokenizer p) s = do
-    let bs = utf8Bytes s
+encode tokenizer = encodeUTF8 tokenizer . utf8Bytes
+
+encodeUTF8 :: Tokenizer -> [Word8] -> IO [Integer]
+encodeUTF8 (Tokenizer p) bs = do
     n <- withArray bs $ \b -> encodeNative p b (fromIntegral (length bs))
     unless (n >= 0) (bad "BPE encoding failed")
     mapM (\i -> do t <- tokenId p i; unless (t >= 0) (bad "invalid BPE token"); return (toInteger t)) [0..n-1]
