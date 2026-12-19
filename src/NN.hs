@@ -1,29 +1,31 @@
 module NN where
 import Tensor
 
-softmax :: Int -> Tensor -> Graph Tensor
-softmax axis x = do
-    m <- maxAlong axis x
-    z <- sub x m >>= expT
-    d <- sumAlong axis z
-    divide z d
+import Prelude hiding (exp, sqrt, sum, maximum)
+import Expr
 
+siluE :: Expr -> Expr
+siluE x = x / (1 + exp (-x))
+
+softmaxE :: Int -> Expr -> Expr
+softmaxE axis x =
+    let z = exp (x - maximum axis x)
+    in z / sum axis z
+
+rmsnormE :: Expr -> Expr -> Expr -> Expr
+rmsnormE eps w x = w * (x / sqrt (mean (-1) (x * x) + eps))
+
+swigluE :: Expr -> Expr -> Expr
+swigluE g u = siluE g * u
+
+softmax :: Int -> Tensor -> Graph Tensor
+softmax axis = lower . softmaxE axis . Ref
 
 silu :: Tensor -> Graph Tensor
-silu x = do
-    e <- neg x >>= expT
-    one <- scalar 1
-    d <- add one e
-    divide x d
+silu = lower . siluE . Ref
 
 rmsnorm :: Float -> Tensor -> Tensor -> Graph Tensor
-rmsnorm eps w x = do
-    xx <- mul x x
-    m <- meanAlong (-1) xx
-    e <- scalar eps
-    d <- add m e >>= sqrtT
-    y <- divide x d
-    mul w y
+rmsnorm eps w x = lower (rmsnormE (Lit eps) (Ref w) (Ref x))
 
 -- LLama checkpoint convention: weights [out, in], activations [..., in].
 linear :: Tensor -> Tensor -> Graph Tensor
@@ -53,6 +55,6 @@ swiglu w1 w2 w3 x = do
     case (shape w1, shape w2) of
         ([h,d], [o,k]) -> check (h == k && d == o) "swiglu: down mismatch"
         _ -> failGraph "swiglu: expected rank-2 weights"
-    gate <- linear w1 x >>= silu
+    gate <- linear w1 x
     up <- linear w3 x
-    mul gate up >>= linear w2
+    lower (swigluE (Ref gate) (Ref up)) >>= linear w2

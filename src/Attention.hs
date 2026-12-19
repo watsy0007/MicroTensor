@@ -1,6 +1,8 @@
 module Attention (rope, ropeWith, attention, dynamicAttention, selfAttention) where
 import Tensor
-import NN (linear, softmax)
+import NN (linear, softmaxE)
+import Expr (Expr(..), lower)
+import qualified Expr as E
 
 -- Adjacent-pair Llama/llama2.c convention. Positions are absolute.
 rope :: Float -> Int -> Tensor -> Graph Tensor
@@ -22,9 +24,7 @@ ropeWith c s x = case shape x of
         flat <- reshape [numel (shape x) `div` 2,2] a
         rot <- input [2,2] [0,1,-1,0]
         b <- matmul flat rot >>= reshape [t,h,d `div` 2,2]
-        u <- mul a c
-        v <- mul b s
-        add u v >>= reshape [t,h,d]
+        lower (Ref a * Ref c + Ref b * Ref s) >>= reshape [t,h,d]
     _ -> failGraph "rope: expected [seq,heads,dim]"
 
 -- Query positions start at offset; keys start at zero.
@@ -37,14 +37,13 @@ attention offset q k v = case (shape q, shape k, shape v) of
         -- [kvHead,group,query,key,feature]
         a <- reshape [t,j,g,d] q >>= permute [1,2,0,3] >>= reshape [j,g,t,1,d]
         b <- permute [1,0,2] k >>= reshape [j,1,1,n,d]
-        scores <- mul a b >>= sumAlong (-1) >>= reshape [j,g,t,n]
-        scale <- scalar (1 / sqrt (fromIntegral d))
-        z <- mul scores scale
+        scores <- lower (E.sum (-1) (Ref a * Ref b)) >>= reshape [j,g,t,n]
+        let scale = 1 / sqrt (fromIntegral d)
         mask <- input [1,1,t,n] [if ki <= offset+qi then 0 else negate (1/0) | qi <- [0..t-1],ki <- [0..n-1]]
-        probs <- add z mask >>= softmax (-1)
+        probs <- lower (softmaxE (-1) (Ref scores * Lit scale + Ref mask))
         p <- reshape [j,g,t,n,1] probs
         values <- permute [1,0,2] v >>= reshape [j,1,1,n,d]
-        y <- mul p values >>= sumAlong 3 >>= reshape [j,g,t,d]
+        y <- lower (E.sum 3 (Ref p * Ref values)) >>= reshape [j,g,t,d]
         permute [2,0,1,3] y >>= reshape [t,h,d]
     _ -> failGraph "attention: expected rank-3 Q/K/V"
 

@@ -1,7 +1,9 @@
 module Expr where
+import Prelude hiding (exp, log, sqrt, sum, maximum)
 import Tensor
 
 data Expr = Ref Tensor | Lit Float | U Unary Expr | B Binary Expr Expr
+          | SumE Int Expr | MaxE Int Expr | MeanE Int Expr
 
 instance Num Expr where
     (+) = B Add
@@ -16,15 +18,53 @@ instance Fractional Expr where
     (/) = B Div
     fromRational = Lit . fromRational
 
+exp, log, sqrt :: Expr -> Expr
+exp = U Exp
+log = U Log
+sqrt = U Sqrt
+
+sum, maximum, mean :: Int -> Expr -> Expr
+sum = SumE
+maximum = MaxE
+mean = MeanE
+
+-- Compatibility with the original expression API.
 expE, sqrtE, logE :: Expr -> Expr
-expE = U Exp
-sqrtE = U Sqrt
-logE = U Log
+expE = exp
+sqrtE = sqrt
+logE = log
+
+-- Structural sharing within one pure expression. Do not equate signed zeros.
+same :: Expr -> Expr -> Bool
+same (Ref a) (Ref b) = a == b
+same (Lit a) (Lit b) = a == b && (a /= 0 || 1/a == 1/b)
+same (U u a) (U v b) = u == v && same a b
+same (B u a b) (B v c d) = u == v && same a c && same b d
+same (SumE i a) (SumE j b) = i == j && same a b
+same (MaxE i a) (MaxE j b) = i == j && same a b
+same (MeanE i a) (MeanE j b) = i == j && same a b
+same _ _ = False
 
 lower :: Expr -> Graph Tensor
-
-lower (Ref t)       = return t
-lower (Lit x)       = scalar x
-lower (U op x)      = lower x >>= unary op
-lower (B op x y)    = do a <- lower x; b <- lower y; binary op a b
--- Explicit sharing: lower once, then reuse Ref.
+lower e = fmap fst (go [] e)
+  where
+    go env x = case [t | (k,t) <- env, same k x] of
+        t:_ -> return (t,env)
+        [] -> do
+            (t,env') <- build env x
+            return (t,(x,t):env')
+    build env (Ref t) = return (t,env)
+    build env (Lit x) = do t <- scalar x; return (t,env)
+    build env (U op x) = one env x (unary op)
+    build env (B op x y) = do
+        (a,e1) <- go env x
+        (b,e2) <- go e1 y
+        t <- binary op a b
+        return (t,e2)
+    build env (SumE axis x) = one env x (sumAlong axis)
+    build env (MaxE axis x) = one env x (maxAlong axis)
+    build env (MeanE axis x) = one env x (meanAlong axis)
+    one env x f = do
+        (a,e1) <- go env x
+        t <- f a
+        return (t,e1)

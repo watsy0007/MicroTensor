@@ -1,0 +1,5 @@
+include Makefile
+.PHONY: test-m60
+test-m60: $(STORAGE_OBJS)
+	$(call mhs-build,TestFormulaM60,build/test-m60,-itests,$(STORAGE_HEADERS),$(STORAGE_OBJS))
+	./build/test-m60
