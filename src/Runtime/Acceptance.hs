@@ -1,5 +1,5 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
-module Runtime.Acceptance (run) where
+module Runtime.Acceptance (run, runArgs) where
 import Runtime.Session
 import GGUF.Mapped
 import Foreign.Ptr (Ptr)
@@ -21,8 +21,9 @@ reject msg action = do
     case r of Left _ -> return (); Right _ -> check msg False
 
 run :: (MappedModel -> Integer -> (Integer -> Ptr Float -> IO ()) -> (DecoderSession -> IO ()) -> IO ()) -> IO ()
-run open = do
-    args <- getArgs
+run open = getArgs >>= \args -> runArgs args open
+
+runArgs args open =
     case args of
         [path,vs] -> withMappedModel path $ \m -> do
             let vocab = read vs :: Integer

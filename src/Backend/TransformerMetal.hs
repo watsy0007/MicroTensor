@@ -1,5 +1,5 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
-module Backend.TransformerMetal (withMetalSession) where
+module Backend.TransformerMetal (withMetalSession, withMetalSessionKernels, P, B) where
 import GGUF.Architecture
 import GGUF.Mapped
 import GGUF.Model (lookupTensor)
@@ -54,7 +54,9 @@ ok name f = do
     unless (rc == 0) (bad (name ++ " failed: " ++ show rc))
 
 withMetalSession :: MappedModel -> Integer -> (Integer -> Ptr Float -> IO ()) -> (DecoderSession -> IO a) -> IO a
-withMetalSession m cap emit action = do
+withMetalSession = withMetalSessionKernels (\_ _ _ _ _ native -> return native)
+
+withMetalSessionKernels select m cap emit action = do
     let desc = mappedDescriptor m
         tied = case lookupTensor "output.weight" desc of Nothing -> True; Just _ -> False
     s <- readSpec desc
@@ -124,12 +126,14 @@ withMetalSession m cap emit action = do
                   ok "append K" (blit p kbuf kc offset count)
                   ok "append V" (blit p vbuf vc offset count)
                   ok "attention" (attention p qbuf kc vc scores dst (fromInteger h) (fromInteger kh) (fromInteger k) (fromInteger (pos+1)))
-              ops = TransformerOps embed readWeight cp
-                  (\count a b -> inplace 3 1 count 0 0 b a)
-                  (\count eps a b -> inplace 0 1 count 0 eps b a)
-                  (\width rows eps a b -> inplace 0 rows width 0 eps b a)
+              native = ( (\count a b -> inplace 3 1 count 0 0 b a)
+                       , (\count eps a b -> inplace 0 1 count 0 eps b a)
+                       , (\width rows eps a b -> inplace 0 rows width 0 eps b a)
+                       , (\count a b -> inplace 2 1 count 0 0 a b))
+          (addK,rmsK,headK,gateK) <- select s p buf ptr cp native
+          let ops = TransformerOps embed readWeight cp addK rmsK headK
                   (\spec pos rows b -> inplace (if architecture spec == Qwen3 then 1 else 4) rows (headDim spec) pos (ropeTheta spec) b b)
-                  attend (\count a b -> inplace 2 1 count 0 0 a b)
+                  attend gateK
                   (\_ _ -> return ()) (\_ _ _ -> project) (\_ -> project)
                   (\_ _ _ -> return ())
               buffers = TransformerBuffers x z w vb ab qb kb y g u logits

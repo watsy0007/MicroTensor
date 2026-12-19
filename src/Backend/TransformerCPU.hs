@@ -1,4 +1,4 @@
-module Backend.TransformerCPU (withSession, PrecisionPolicy(..)) where
+module Backend.TransformerCPU (withSession, withSessionKernels, PrecisionPolicy(..)) where
 import GGUF.Architecture
 import GGUF.Mapped (MappedModel, mappedDescriptor)
 import GGUF.Model (lookupTensor)
@@ -17,7 +17,9 @@ import Runtime.Backend (withPrepared)
 data PrecisionPolicy = StrictPrecision | LastGateUpFloat | LastDownFloat | LastFFNFloat | LastFFNOutputFloat deriving (Eq, Show)
 
 withSession :: (String -> IO ()) -> ComputeMode -> PrecisionPolicy -> Bool -> MappedModel -> Integer -> (String -> Integer -> FloatBuffer -> IO ()) -> (DecoderSession -> IO a) -> IO a
-withSession logger mode policy probe m count emit action = do
+withSession = withSessionKernels (\_ -> return (add,rms,headNorm,gate))
+
+withSessionKernels select logger mode policy probe m count emit action = do
     let desc = mappedDescriptor m
         tied = case lookupTensor "output.weight" desc of Nothing -> True; Just _ -> False
     s <- readSpec desc
@@ -34,6 +36,7 @@ withSession logger mode policy probe m count emit action = do
     fb <- selectBackend FloatActivation
     unless (mode == Int8Activation || policy == StrictPrecision) (ioError (userError "ablation requires INT8"))
     unless (not probe || (mode == FloatActivation && backendMode backend == FloatActivation)) (ioError (userError "probe requires FP32"))
+    (addK,rmsK,headK,gateK) <- select s
     let plan = transformerPlan s tied
     withPrepared prepareLayers plan open $ \preparedLayers -> do
         let run prepare multiply check =
@@ -57,9 +60,9 @@ withSession logger mode policy probe m count emit action = do
                                 if policy == LastFFNOutputFloat then floatMatVecInto fb weight inp dst else multiply weight inp dst
                                 check (show pos ++ "_output") weight inp dst
                             ops = TransformerOps embeddingLookup (\weight -> readRowInto weight 0)
-                                copy add rms headNorm rotate
+                                copy addK rmsK headK rotate
                                 (\i pos qbuf kbuf vbuf dst -> attend s count i pos qbuf kbuf vbuf kc vc scores dst)
-                                gate prepare project output emit
+                                gateK prepare project output emit
                             buffers = TransformerBuffers x z w vb ab qb kb y g u logits
                             step = transformerStep s preparedLayers emb finalNorm out ops buffers
                         withDecoderState count (vocabulary s) step action
