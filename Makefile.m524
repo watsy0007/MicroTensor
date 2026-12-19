@@ -1,0 +1,9 @@
+CC = xcrun --sdk macosx clang
+OUT = build/macos
+.PHONY: metal-ops-check
+metal-ops-check: $(OUT)/metal-ops-test
+	$(OUT)/metal-ops-test
+$(OUT)/metal-ops-test: native/metal_ops.m native/metal_ops.h native/metal_runtime.m native/metal_runtime.h tools/metal_ops_test.c
+	mkdir -p $(OUT)
+	$(CC) -arch arm64 -O3 -Wall -Wextra -fobjc-arc -Inative -c native/metal_ops.m -o $(OUT)/metal-ops.o
+	$(CC) -arch arm64 -O3 -Wall -Wextra -Inative tools/metal_ops_test.c $(OUT)/metal-ops.o -framework Foundation -framework Metal -o $@

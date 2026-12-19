@@ -1,0 +1,41 @@
+mkdir -p build/macos
+xcrun --sdk macosx clang -arch arm64 -O3 -Wall -Wextra -fobjc-arc -Inative -c native/metal_ops.m -o build/macos/metal-ops.o
+xcrun --sdk macosx clang -arch arm64 -O3 -Wall -Wextra -Inative tools/metal_ops_test.c build/macos/metal-ops.o -framework Foundation -framework Metal -o build/macos/metal-ops-test
+build/macos/metal-ops-test
+PASS op=0 rows=1 cols=2 pos=0 max_abs=4.442531e-08 rel_l2=3.1477534e-08
+PASS op=1 rows=1 cols=2 pos=0 max_abs=0 rel_l2=0
+PASS op=1 rows=1 cols=2 pos=127 max_abs=1.1525985e-08 rel_l2=7.0015875e-08
+PASS op=1 rows=1 cols=2 pos=1023 max_abs=5.9547229e-09 rel_l2=4.3289049e-08
+PASS op=2 rows=1 cols=2 pos=0 max_abs=6.5364976e-09 rel_l2=7.1378615e-08
+PASS op=3 rows=1 cols=2 pos=0 max_abs=4.4703484e-08 rel_l2=2.9080741e-08
+PASS op=0 rows=3 cols=66 pos=0 max_abs=1.6547355e-07 rel_l2=5.7571926e-08
+PASS op=1 rows=3 cols=66 pos=0 max_abs=0 rel_l2=0
+PASS op=1 rows=3 cols=66 pos=127 max_abs=1.8015748e-06 rel_l2=4.3336468e-07
+PASS op=1 rows=3 cols=66 pos=1023 max_abs=3.2272983e-05 rel_l2=6.7019771e-06
+PASS op=2 rows=3 cols=66 pos=0 max_abs=7.0422137e-08 rel_l2=5.6935264e-08
+PASS op=3 rows=3 cols=66 pos=0 max_abs=5.9604645e-08 rel_l2=2.6211872e-08
+PASS op=0 rows=4 cols=128 pos=0 max_abs=1.8045384e-07 rel_l2=4.8298045e-08
+PASS op=1 rows=4 cols=128 pos=0 max_abs=0 rel_l2=0
+PASS op=1 rows=4 cols=128 pos=127 max_abs=3.9041047e-06 rel_l2=9.7862782e-07
+PASS op=1 rows=4 cols=128 pos=1023 max_abs=3.7732639e-05 rel_l2=1.0772978e-05
+PASS op=2 rows=4 cols=128 pos=0 max_abs=7.4758832e-08 rel_l2=5.3988486e-08
+PASS op=3 rows=4 cols=128 pos=0 max_abs=5.9604645e-08 rel_l2=2.5775923e-08
+PASS op=0 rows=1 cols=896 pos=0 max_abs=1.0830693e-07 rel_l2=3.6627265e-08
+PASS op=1 rows=1 cols=896 pos=0 max_abs=0 rel_l2=0
+PASS op=1 rows=1 cols=896 pos=127 max_abs=8.3009203e-06 rel_l2=1.1180068e-06
+PASS op=1 rows=1 cols=896 pos=1023 max_abs=7.3152791e-05 rel_l2=1.0002806e-05
+PASS op=2 rows=1 cols=896 pos=0 max_abs=7.4758832e-08 rel_l2=5.3445206e-08
+PASS op=3 rows=1 cols=896 pos=0 max_abs=5.9604645e-08 rel_l2=2.5769243e-08
+PASS op=0 rows=2 cols=1024 pos=0 max_abs=1.6842758e-07 rel_l2=5.3183051e-08
+PASS op=1 rows=2 cols=1024 pos=0 max_abs=0 rel_l2=0
+PASS op=1 rows=2 cols=1024 pos=127 max_abs=1.2325645e-05 rel_l2=1.320492e-06
+PASS op=1 rows=2 cols=1024 pos=1023 max_abs=9.2363391e-05 rel_l2=1.0940229e-05
+PASS op=2 rows=2 cols=1024 pos=0 max_abs=8.012856e-08 rel_l2=5.1515731e-08
+PASS op=3 rows=2 cols=1024 pos=0 max_abs=5.9604645e-08 rel_l2=2.5790587e-08
+PASS op=0 rows=1 cols=3072 pos=0 max_abs=1.6987055e-07 rel_l2=5.6554598e-08
+PASS op=1 rows=1 cols=3072 pos=0 max_abs=0 rel_l2=0
+PASS op=1 rows=1 cols=3072 pos=127 max_abs=1.0898674e-05 rel_l2=1.2940446e-06
+PASS op=1 rows=1 cols=3072 pos=1023 max_abs=0.00010775559 rel_l2=1.1121793e-05
+PASS op=2 rows=1 cols=3072 pos=0 max_abs=9.4545362e-08 rel_l2=5.2593792e-08
+PASS op=3 rows=1 cols=3072 pos=0 max_abs=5.9604645e-08 rel_l2=2.5798329e-08
+M5.2.4 OPS: 36/36 PASS
