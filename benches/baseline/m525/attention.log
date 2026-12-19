@@ -1,0 +1,60 @@
+mkdir -p build/macos
+xcrun --sdk macosx clang -arch arm64 -O3 -Wall -Wextra -fobjc-arc -Inative -c native/metal_attention.m -o build/macos/metal-attention.o
+xcrun --sdk macosx clang -arch arm64 -O3 -Wall -Wextra -Inative tools/metal_attention_test.c build/macos/metal-attention.o -framework Foundation -framework Metal -o build/macos/metal-attention-test
+build/macos/metal-attention-test
+PASS h=4 kv=4 d=64 ctx=1 rel_l2=0 max_abs=0
+BENCH h=4 kv=4 d=64 ctx=1 batch=1 median_us=704.050
+BENCH h=4 kv=4 d=64 ctx=1 batch=10 median_us=81.396
+PASS h=4 kv=4 d=64 ctx=8 rel_l2=1.5276957e-07 max_abs=1.6667046e-07
+BENCH h=4 kv=4 d=64 ctx=8 batch=1 median_us=689.983
+BENCH h=4 kv=4 d=64 ctx=8 batch=10 median_us=87.905
+PASS h=4 kv=4 d=64 ctx=32 rel_l2=1.5779313e-07 max_abs=6.1027234e-08
+BENCH h=4 kv=4 d=64 ctx=32 batch=1 median_us=692.129
+BENCH h=4 kv=4 d=64 ctx=32 batch=10 median_us=108.600
+PASS h=4 kv=4 d=64 ctx=128 rel_l2=3.4690272e-07 max_abs=2.6841218e-08
+BENCH h=4 kv=4 d=64 ctx=128 batch=1 median_us=524.044
+BENCH h=4 kv=4 d=64 ctx=128 batch=10 median_us=129.700
+PASS h=4 kv=4 d=64 ctx=512 rel_l2=1.8452381e-06 max_abs=1.8840856e-08
+BENCH h=4 kv=4 d=64 ctx=512 batch=1 median_us=323.057
+BENCH h=4 kv=4 d=64 ctx=512 batch=10 median_us=90.289
+PASS h=4 kv=4 d=64 ctx=1024 rel_l2=2.5906301e-06 max_abs=1.8780961e-08
+BENCH h=4 kv=4 d=64 ctx=1024 batch=1 median_us=414.848
+BENCH h=4 kv=4 d=64 ctx=1024 batch=10 median_us=167.298
+PASS h=8 kv=2 d=64 ctx=1 rel_l2=0 max_abs=0
+BENCH h=8 kv=2 d=64 ctx=1 batch=1 median_us=235.081
+BENCH h=8 kv=2 d=64 ctx=1 batch=10 median_us=26.202
+PASS h=8 kv=2 d=64 ctx=8 rel_l2=7.1410788e-08 max_abs=1.5188594e-07
+BENCH h=8 kv=2 d=64 ctx=8 batch=1 median_us=231.028
+BENCH h=8 kv=2 d=64 ctx=8 batch=10 median_us=26.989
+PASS h=8 kv=2 d=64 ctx=32 rel_l2=4.6504458e-07 max_abs=2.2839696e-07
+BENCH h=8 kv=2 d=64 ctx=32 batch=1 median_us=258.207
+BENCH h=8 kv=2 d=64 ctx=32 batch=10 median_us=29.898
+PASS h=8 kv=2 d=64 ctx=128 rel_l2=6.1809899e-07 max_abs=6.9827415e-08
+BENCH h=8 kv=2 d=64 ctx=128 batch=1 median_us=259.876
+BENCH h=8 kv=2 d=64 ctx=128 batch=10 median_us=42.486
+PASS h=8 kv=2 d=64 ctx=512 rel_l2=1.0420889e-06 max_abs=3.5961739e-08
+BENCH h=8 kv=2 d=64 ctx=512 batch=1 median_us=316.143
+BENCH h=8 kv=2 d=64 ctx=512 batch=10 median_us=93.102
+PASS h=8 kv=2 d=64 ctx=1024 rel_l2=1.5366658e-06 max_abs=1.9452079e-08
+BENCH h=8 kv=2 d=64 ctx=1024 batch=1 median_us=413.179
+BENCH h=8 kv=2 d=64 ctx=1024 batch=10 median_us=159.192
+PASS h=16 kv=8 d=128 ctx=1 rel_l2=0 max_abs=0
+BENCH h=16 kv=8 d=128 ctx=1 batch=1 median_us=226.021
+BENCH h=16 kv=8 d=128 ctx=1 batch=10 median_us=25.916
+PASS h=16 kv=8 d=128 ctx=8 rel_l2=2.3737264e-07 max_abs=3.5848333e-07
+BENCH h=16 kv=8 d=128 ctx=8 batch=1 median_us=219.107
+BENCH h=16 kv=8 d=128 ctx=8 batch=10 median_us=27.490
+PASS h=16 kv=8 d=128 ctx=32 rel_l2=1.5709322e-07 max_abs=2.4989604e-07
+BENCH h=16 kv=8 d=128 ctx=32 batch=1 median_us=237.942
+BENCH h=16 kv=8 d=128 ctx=32 batch=10 median_us=31.090
+PASS h=16 kv=8 d=128 ctx=128 rel_l2=5.7990325e-06 max_abs=1.8963079e-07
+BENCH h=16 kv=8 d=128 ctx=128 batch=1 median_us=254.154
+BENCH h=16 kv=8 d=128 ctx=128 batch=10 median_us=44.990
+PASS h=16 kv=8 d=128 ctx=512 rel_l2=3.8321551e-06 max_abs=1.0455294e-07
+BENCH h=16 kv=8 d=128 ctx=512 batch=1 median_us=314.951
+BENCH h=16 kv=8 d=128 ctx=512 batch=10 median_us=125.909
+PASS h=16 kv=8 d=128 ctx=1024 rel_l2=2.6835775e-06 max_abs=5.931825e-08
+BENCH h=16 kv=8 d=128 ctx=1024 batch=1 median_us=442.028
+BENCH h=16 kv=8 d=128 ctx=1024 batch=10 median_us=229.406
+KV CAPACITY AND RESET: PASS
+M5.2.5 ATTENTION: 18/18 PASS

@@ -1,0 +1,9 @@
+CC = xcrun --sdk macosx clang
+OUT = build/macos
+.PHONY: metal-attention-check
+metal-attention-check: $(OUT)/metal-attention-test
+	$(OUT)/metal-attention-test
+$(OUT)/metal-attention-test: native/metal_attention.m native/metal_attention.h native/metal_runtime.m native/metal_runtime.h tools/metal_attention_test.c
+	mkdir -p $(OUT)
+	$(CC) -arch arm64 -O3 -Wall -Wextra -fobjc-arc -Inative -c native/metal_attention.m -o $(OUT)/metal-attention.o
+	$(CC) -arch arm64 -O3 -Wall -Wextra -Inative tools/metal_attention_test.c $(OUT)/metal-attention.o -framework Foundation -framework Metal -o $@
