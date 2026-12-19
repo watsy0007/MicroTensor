@@ -55,7 +55,6 @@ withMetalSession m cap emit action = do
     let desc = mappedDescriptor m
         tied = case lookupTensor "output.weight" desc of Nothing -> True; Just _ -> False
     s <- readSpec desc
-    unless (architecture s == Qwen3) (bad "Metal initial path requires Qwen3 split-half RoPE")
     unless (null (validateWeights desc (expectedWeights s tied))) (bad "invalid model schema")
     unless (cap > 0 && cap <= context s) (bad "invalid capacity")
     let d = embeddingDim s; f = feedForwardDim s; k = headDim s
@@ -116,7 +115,7 @@ withMetalSession m cap emit action = do
                   (\count a b -> inplace 3 1 count 0 0 b a)
                   (\count eps a b -> inplace 0 1 count 0 eps b a)
                   (\width rows eps a b -> inplace 0 rows width 0 eps b a)
-                  (\spec pos rows b -> inplace 1 rows (headDim spec) pos (ropeTheta spec) b b)
+                  (\spec pos rows b -> inplace (if architecture spec == Qwen3 then 1 else 4) rows (headDim spec) pos (ropeTheta spec) b b)
                   attend (\count a b -> inplace 2 1 count 0 0 a b)
                   (\_ _ -> return ()) (\_ _ _ -> project) (\_ -> project)
                   (\_ _ _ -> return ())

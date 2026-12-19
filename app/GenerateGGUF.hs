@@ -1,26 +1,19 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
 module GenerateGGUF where
 
-import GGUF.Architecture (readSpec, context, vocabulary)
 import GGUF.Backend (ComputeMode(..))
 import GGUF.Forward
 import GGUF.Mapped
-import GGUF.Metadata (MetadataEntry(..), MetadataValue(..))
-import GGUF.Model (lookupMetadata)
 import GGUF.Operations
 import qualified GGUF.Tokenizer as T
 
 import Control.Monad (unless, when)
 import Data.Char (ord)
-import Data.IORef
-import Data.Int (Int64)
 import Data.List (isSuffixOf)
-import Foreign.Ptr (Ptr)
 import System.Environment (getArgs)
 import System.IO (hFlush, stdout, stderr, hPutStrLn)
 
-foreign import ccall "mt_greedy_token"
-    greedy :: Ptr Float -> Int64 -> IO Int64
+import Runtime.Generation (generate)
 
 bad :: String -> IO a
 bad = ioError . userError
@@ -74,7 +67,7 @@ main = do
 run :: FilePath -> [Integer] -> Integer -> ComputeMode -> IO ()
 run path tokens steps mode =
     withMappedModel path $ \m ->
-        generate m tokens steps mode
+        generate (prepare mode) m tokens steps
             (\t -> putStrLn ("token=" ++ show t) >> hFlush stdout)
             putStrLn
 
@@ -83,68 +76,13 @@ textRun path prompt steps mode =
     withMappedModel path $ \m ->
         T.withTokenizer m $ \t -> do
             ids <- encodeCLI t prompt
-            generate m ids steps mode
+            generate (prepare mode) m ids steps
                 (T.emitToken t)
                 (\s -> T.finishText t >> hPutStrLn stderr s)
 
-generate m tokens steps mode output status = do
-    let desc = mappedDescriptor m
-
-    spec <- readSpec desc
-
-    eos <- case lookupMetadata "tokenizer.ggml.eos_token_id" desc of
-        Just (MetadataEntry _ _ (VUnsigned n)) ->
-            return (toInteger n)
-        _ -> bad "missing unsigned EOS token metadata"
-
-    let vocab = vocabulary spec
-        cap = toInteger (length tokens) + max 0 (steps-1)
-
-    unless
-        ( eos < vocab
-        && all (\t -> t >= 0 && t < vocab) tokens
-        && cap <= context spec
-        && not (null tokens)
-        )
-        (bad "invalid token or context capacity")
-
-    next <- newIORef Nothing
-
-    let emit name n b = when ("_logits" `isSuffixOf` name) $ do
-            unless
-                ( n == vocab
-                && n <= bufferCapacity b
-                && n <= toInteger (maxBound :: Int64)
-                )
-                (bad "invalid logits size")
-
-            t <- withBufferPtr b $ \p ->
-                greedy p (fromInteger n)
-
-            unless (t >= 0)
-                (bad "nonfinite or empty logits")
-
-            writeIORef next (Just (toInteger t))
-
-        loop session remaining =
-            if remaining == 0
-                then status "stop=length"
-                else do
-                    v <- readIORef next
-                    t <- maybe (bad "missing logits") return v
-
-                    if t == eos
-                        then status "stop=eos"
-                        else do
-                            output t
-
-                            if remaining == 1
-                                then status "stop=length"
-                                else do
-                                    writeIORef next Nothing
-                                    decodeToken session t
-                                    loop session (remaining-1)
-
-    withDecoderSessionLogged (hPutStrLn stderr) mode m cap emit $ \session -> do
-        prefill session tokens
-        loop session steps
+prepare mode m cap emit action =
+    withDecoderSessionLogged (hPutStrLn stderr) mode m cap trace action
+  where
+    trace name n b = when ("_logits" `isSuffixOf` name) $ do
+        unless (n <= bufferCapacity b) (bad "invalid logits buffer")
+        withBufferPtr b (emit n)

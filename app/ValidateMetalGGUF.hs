@@ -13,16 +13,27 @@ main :: IO ()
 main = do
     args <- getArgs
     case args of
-        [path] -> withMappedModel path $ \m -> do
+        [path] -> run path [0,1,17]
+        [path,ts] | not (null ts) && all (\c -> c >= '0' && c <= '9' || c == ',') ts ->
+            case traverse natural (split ts) of
+                Just ids -> run path ids
+                Nothing -> bad
+        _ -> bad
+  where
+    bad = ioError (userError "usage: validate-metal-gguf MODEL [ID,ID,...]")
+    natural s = if null s then Nothing else Just (read s)
+    split s = case break (== ',') s of
+        (a,[]) -> [a]
+        (a,_:b) -> a:split b
+    run path ids = withMappedModel path $ \m -> do
             let emit n p = do
                     rc <- writeF32 p (fromInteger n)
                     unless (rc == 0) (ioError (userError "logits write failed"))
                     putStrLn ("logits=" ++ show n)
-            withMetalSession m 3 emit $ \session -> do
-                prefill session [0,1,17]
+            withMetalSession m (toInteger (length ids)) emit $ \session -> do
+                prefill session ids
                 pos <- decoderPosition session
-                unless (pos == 3) (ioError (userError "position mismatch"))
+                unless (pos == toInteger (length ids)) (ioError (userError "position mismatch"))
                 resetDecoder session
-                prefill session [0,1,17]
+                prefill session ids
             putStrLn "M5.4 METAL GGUF: PASS"
-        _ -> ioError (userError "usage: validate-metal-gguf MODEL")
