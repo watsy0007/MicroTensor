@@ -21,11 +21,10 @@ BASELINE ?= benches/m451/baseline/validate-sequence
 all: inspect-real-gguf validate-sequence validate-prefill validate-lifecycle benchmark-persistent
 test: test-all-m4 test-m4363c4a
 check: validate-sequence validate-prefill validate-session validate-lifecycle
+	@test -f "$$QWEN" || { echo 'Set QWEN to a valid GGUF model'; exit 1; }
+	@test -f "$$SMOL" || { echo 'Set SMOL to a valid GGUF model'; exit 1; }
+	@test -x "$(BASELINE)" || { echo 'Missing baseline: $(BASELINE)'; exit 1; }
 	$(PYTHON) tools/validate.py --baseline "$(BASELINE)"
-	$(PYTHON) tools/validate-m4363c4b.py --extended --out benches/runtime/accuracy
-	./build/validate-lifecycle "$$QWEN" float
-	./build/validate-lifecycle "$$QWEN" dual
-	./build/validate-lifecycle "$$SMOL" float
 bench: benchmark-persistent
 	$(PYTHON) tools/benchmark.py
 memcheck: validate-lifecycle

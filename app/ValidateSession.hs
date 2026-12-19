@@ -2,7 +2,7 @@ module ValidateSession where
 import GGUF.Forward
 import GGUF.Backend (ComputeMode(..))
 import GGUF.Mapped (withMappedModel)
-import ValidateSequence (emitMode, Output(LogitsOnly), parseTokens)
+import ValidateSequence (emitMode, Output(Binary), parseTokens)
 import Control.Monad (forM_, unless)
 import Control.Exception (try, IOException)
 import System.Environment (getArgs)
@@ -22,7 +22,7 @@ main = do
             Just ts -> withMappedModel path $ \m -> do
                 let cm = if mode == "dual" then DualInt8Activation else FloatActivation
                 check (mode == "dual" || mode == "float")
-                escaped <- withDecoderSession cm m (read cap) (emitMode LogitsOnly) $ \s -> do
+                escaped <- withDecoderSession cm m (read cap) (emitMode Binary) $ \s -> do
                     check (decoderCapacity s == read cap)
                     reject (decodeToken s (-1))
                     p <- decoderPosition s

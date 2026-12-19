@@ -2,7 +2,7 @@ module ValidatePrefill where
 import GGUF.Forward
 import GGUF.Backend (ComputeMode(..))
 import GGUF.Mapped (withMappedModel)
-import ValidateSequence (emitMode, Output(LogitsOnly), parseTokens)
+import ValidateSequence (emitMode, Output(Binary), parseTokens)
 import Control.Monad (unless)
 import Control.Exception (try, IOException)
 import System.Environment (getArgs)
@@ -25,7 +25,7 @@ main = do
                     cap = read capacity
                     short = [42,17,0]
                     n = toInteger (length ts)
-                escaped <- withDecoderSession cm m cap (emitMode LogitsOnly) $ \s -> do
+                escaped <- withDecoderSession cm m cap (emitMode Binary) $ \s -> do
                     let at p = decoderPosition s >>= \q -> check (p == q)
                     prefill s []
                     at 0

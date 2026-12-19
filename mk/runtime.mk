@@ -28,6 +28,9 @@ STORAGE_HEADERS := \
 	native/storage.h \
 	$(SESSION_HEADERS)
 
+VALIDATION_OBJ := build/validation.o
+VALIDATION_HDR := native/validation.h
+
 .PHONY: \
 	test-m1 \
 	test-m10 test-m11 test-m12 test-m13 test-m14 \
@@ -100,6 +103,11 @@ build/storage.o: native/storage.c native/storage.h native/session.h
 build/kernels.o: native/kernels.c native/kernels.h
 	mkdir -p $(@D)
 	$(CC) $(KERNEL_FLAGS) -c $< -o $@
+
+$(VALIDATION_OBJ): native/validation.c $(VALIDATION_HDR)
+	mkdir -p build
+	$(CC) -std=c11 -O3 -Wall -Wextra -Werror \
+		-fno-fast-math -c $< -o $@
 
 # ============================================================
 # M1.1: Native kernels
@@ -802,8 +810,9 @@ test-real-m436: inspect-real-gguf validate-forward
 	$(PYTHON) tools/test-m436.py ./build/inspect-real-gguf ./build/validate-forward
 
 .PHONY: validate-sequence test-real-m4362
-validate-sequence: $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o
-	$(call mhs-build,ValidateSequence,build/validate-sequence,-iapp,$(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR) native/forward_ops.h,$(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o)
+validate-sequence: $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o $(VALIDATION_OBJ)
+	$(call mhs-build,ValidateSequence,build/validate-sequence,-iapp,$(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR) native/forward_ops.h $(VALIDATION_HDR),$(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o $(VALIDATION_OBJ))
+
 test-real-m4362: inspect-real-gguf validate-sequence
 	@test -f "$$SMOL" && test -f "$$QWEN" || { echo 'Set SMOL and QWEN environment variables'; exit 1; }
 	$(PYTHON) tools/test-m4362.py ./build/inspect-real-gguf ./build/validate-sequence
@@ -879,19 +888,23 @@ test-real-m4363c4a: validate-sequence
 # M4.3.6.3c.4b.2: deterministic real-model accuracy gates.
 .PHONY: test-m4363c4b test-m4363c4b-extended
 test-m4363c4b: validate-sequence
-	$(PYTHON) tools/validate-m4363c4b.py --out benches/m4363c4b/basic
+	@test -f "$$QWEN" || { echo 'Set QWEN to a valid GGUF model'; exit 1; }
+	$(PYTHON) tools/validate.py --suite accuracy --basic
+
 test-m4363c4b-extended: validate-sequence
-	$(PYTHON) tools/validate-m4363c4b.py --extended --out benches/m4363c4b/extended
+	@test -f "$$QWEN" || { echo 'Set QWEN to a valid GGUF model'; exit 1; }
+	$(PYTHON) tools/validate.py --suite accuracy
 
 # Rules from Makefile.m452
 .PHONY: validate-session
-validate-session: $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o
-	$(call mhs-build,ValidateSession,build/validate-session,-iapp,$(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR) native/forward_ops.h,$(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o)
+validate-session: $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o $(VALIDATION_OBJ)
+	$(call mhs-build,ValidateSession,build/validate-session,-iapp,$(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR) native/forward_ops.h $(VALIDATION_HDR),$(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o $(VALIDATION_OBJ))
+
 
 # Rules from Makefile.m453
 .PHONY: validate-prefill
-validate-prefill: $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o
-	$(call mhs-build,ValidatePrefill,build/validate-prefill,-iapp,$(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR) native/forward_ops.h,$(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o)
+validate-prefill: $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o $(VALIDATION_OBJ)
+	$(call mhs-build,ValidatePrefill,build/validate-prefill,-iapp,$(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR) native/forward_ops.h $(VALIDATION_HDR),$(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o $(VALIDATION_OBJ))
 
 # Rules from Makefile.m454
 .PHONY: validate-lifecycle
