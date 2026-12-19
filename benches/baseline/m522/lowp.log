@@ -1,0 +1,71 @@
+mkdir -p build/macos
+xcrun --sdk macosx clang -arch arm64 -O3 -Wall -Wextra -fobjc-arc -Inative -c native/metal_lowp.m -o build/macos/metal-lowp.o
+xcrun --sdk macosx clang -arch arm64 -O3 -Wall -Wextra -Inative tools/metal_lowp_test.c build/macos/metal-lowp.o -framework Foundation -framework Metal -o build/macos/metal-lowp-test
+build/macos/metal-lowp-test
+PASS m=1 n=1 v=0 rel_l2=1.6215387e-08 max_abs=1.6540156e-09
+BENCH m=1 n=1 v=0 batch=1 median_us=544.000 weight_GB_s=0.000
+BENCH m=1 n=1 v=0 batch=10 median_us=61.200 weight_GB_s=0.000
+PASS m=1 n=1 v=1 rel_l2=3.1382338e-09 max_abs=3.2014214e-10
+BENCH m=1 n=1 v=1 batch=1 median_us=512.000 weight_GB_s=0.000
+BENCH m=1 n=1 v=1 batch=10 median_us=48.500 weight_GB_s=0.000
+PASS m=33 n=65 v=0 rel_l2=6.2177988e-08 max_abs=1.2411628e-07
+BENCH m=33 n=65 v=0 batch=1 median_us=253.000 weight_GB_s=0.034
+BENCH m=33 n=65 v=0 batch=10 median_us=27.700 weight_GB_s=0.310
+PASS m=33 n=65 v=1 rel_l2=7.259961e-08 max_abs=1.0319388e-07
+BENCH m=33 n=65 v=1 batch=1 median_us=540.000 weight_GB_s=0.008
+BENCH m=33 n=65 v=1 batch=10 median_us=61.600 weight_GB_s=0.070
+PASS m=33 n=96 v=0 rel_l2=6.7835671e-08 max_abs=1.2930545e-07
+BENCH m=33 n=96 v=0 batch=1 median_us=278.000 weight_GB_s=0.046
+BENCH m=33 n=96 v=0 batch=10 median_us=30.800 weight_GB_s=0.411
+PASS m=33 n=96 v=1 rel_l2=5.0264872e-08 max_abs=8.0162863e-08
+BENCH m=33 n=96 v=1 batch=1 median_us=355.000 weight_GB_s=0.018
+BENCH m=33 n=96 v=1 batch=10 median_us=30.700 weight_GB_s=0.206
+PASS m=33 n=96 v=2 rel_l2=6.3352634e-08 max_abs=1.120186e-07
+BENCH m=33 n=96 v=2 batch=1 median_us=265.000 weight_GB_s=0.013
+BENCH m=33 n=96 v=2 batch=10 median_us=29.000 weight_GB_s=0.116
+PASS m=896 n=896 v=0 rel_l2=1.0843048e-07 max_abs=8.4323273e-07
+BENCH m=896 n=896 v=0 batch=1 median_us=376.000 weight_GB_s=8.541
+BENCH m=896 n=896 v=0 batch=10 median_us=113.700 weight_GB_s=28.243
+PASS m=896 n=896 v=1 rel_l2=1.101405e-07 max_abs=9.9524015e-07
+BENCH m=896 n=896 v=1 batch=1 median_us=344.000 weight_GB_s=4.668
+BENCH m=896 n=896 v=1 batch=10 median_us=58.400 weight_GB_s=27.494
+PASS m=896 n=896 v=2 rel_l2=1.0842629e-07 max_abs=1.154001e-06
+BENCH m=896 n=896 v=2 batch=1 median_us=322.000 weight_GB_s=2.649
+BENCH m=896 n=896 v=2 batch=10 median_us=61.900 weight_GB_s=13.780
+PASS m=1024 n=1024 v=0 rel_l2=1.1628321e-07 max_abs=1.3989854e-06
+BENCH m=1024 n=1024 v=0 batch=1 median_us=400.000 weight_GB_s=10.486
+BENCH m=1024 n=1024 v=0 batch=10 median_us=178.100 weight_GB_s=23.550
+PASS m=1024 n=1024 v=1 rel_l2=1.1591568e-07 max_abs=1.1507269e-06
+BENCH m=1024 n=1024 v=1 batch=1 median_us=359.000 weight_GB_s=5.842
+BENCH m=1024 n=1024 v=1 batch=10 median_us=66.400 weight_GB_s=31.584
+PASS m=1024 n=1024 v=2 rel_l2=1.1832478e-07 max_abs=1.0640283e-06
+BENCH m=1024 n=1024 v=2 batch=1 median_us=443.000 weight_GB_s=2.515
+BENCH m=1024 n=1024 v=2 batch=10 median_us=91.400 weight_GB_s=12.189
+PASS m=3072 n=1024 v=0 rel_l2=1.2156589e-07 max_abs=1.7333829e-06
+BENCH m=3072 n=1024 v=0 batch=1 median_us=557.000 weight_GB_s=22.591
+BENCH m=3072 n=1024 v=0 batch=10 median_us=223.400 weight_GB_s=56.325
+PASS m=3072 n=1024 v=1 rel_l2=1.175395e-07 max_abs=1.272928e-06
+BENCH m=3072 n=1024 v=1 batch=1 median_us=648.000 weight_GB_s=9.709
+BENCH m=3072 n=1024 v=1 batch=10 median_us=160.500 weight_GB_s=39.199
+PASS m=3072 n=1024 v=2 rel_l2=1.2217931e-07 max_abs=1.3633647e-06
+BENCH m=3072 n=1024 v=2 batch=1 median_us=463.000 weight_GB_s=7.219
+BENCH m=3072 n=1024 v=2 batch=10 median_us=135.700 weight_GB_s=24.630
+PASS m=1024 n=3072 v=0 rel_l2=1.9010044e-07 max_abs=3.101717e-06
+BENCH m=1024 n=3072 v=0 batch=1 median_us=402.000 weight_GB_s=31.301
+BENCH m=1024 n=3072 v=0 batch=10 median_us=130.300 weight_GB_s=96.569
+PASS m=1024 n=3072 v=1 rel_l2=1.8919976e-07 max_abs=2.9985161e-06
+BENCH m=1024 n=3072 v=1 batch=1 median_us=441.000 weight_GB_s=14.266
+BENCH m=1024 n=3072 v=1 batch=10 median_us=96.900 weight_GB_s=64.927
+PASS m=1024 n=3072 v=2 rel_l2=1.7772893e-07 max_abs=3.5202232e-06
+BENCH m=1024 n=3072 v=2 batch=1 median_us=288.000 weight_GB_s=11.605
+BENCH m=1024 n=3072 v=2 batch=10 median_us=96.000 weight_GB_s=34.816
+PASS m=8192 n=1024 v=0 rel_l2=1.2015489e-07 max_abs=1.4081949e-06
+BENCH m=8192 n=1024 v=0 batch=1 median_us=460.000 weight_GB_s=72.944
+BENCH m=8192 n=1024 v=0 batch=10 median_us=272.100 weight_GB_s=123.317
+PASS m=8192 n=1024 v=1 rel_l2=1.2097192e-07 max_abs=1.4787517e-06
+BENCH m=8192 n=1024 v=1 batch=1 median_us=390.000 weight_GB_s=43.019
+BENCH m=8192 n=1024 v=1 batch=10 median_us=208.900 weight_GB_s=80.312
+PASS m=8192 n=1024 v=2 rel_l2=1.1974242e-07 max_abs=1.4118108e-06
+BENCH m=8192 n=1024 v=2 batch=1 median_us=356.000 weight_GB_s=25.036
+BENCH m=8192 n=1024 v=2 batch=10 median_us=160.000 weight_GB_s=55.706
+M5.2 LOWP: PASS
