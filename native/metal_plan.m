@@ -61,11 +61,14 @@ int mt_plan_register(MTMetalPlan *p, const char *source, const char *name) {
   int i=(int)ps.count; [ps addObject:s]; return i;
  }
 }
-int mt_plan_generated(MTMetalPlan *p,unsigned pipeline,MTMetalBuffer *out,MTMetalBuffer **inputs,const size_t *offsets,const size_t *spans,unsigned count,unsigned n){
+static int generated_dispatch(MTMetalPlan *p,unsigned pipeline,MTMetalBuffer *out,MTMetalBuffer **inputs,const size_t *offsets,const size_t *spans,unsigned count,unsigned n,int reduction){
  if(!p||!p->command||p->failed||pipeline<11||pipeline>=[(__bridge NSArray*)p->pipelines count]||!n||!count||count>29||!inputs||!offsets||!spans||!valid(p,out,(size_t)n*4))return fail(p);
  for(unsigned j=0;j<count;j++)if(inputs[j]==out||offsets[j]%4||!spans[j]||offsets[j]>SIZE_MAX-spans[j]||!valid(p,inputs[j],offsets[j]+spans[j]))return fail(p);
  @autoreleasepool{MTLSize g;id<MTLComputeCommandEncoder>e=enc(p,pipeline,&g);if(!e)return fail(p);
  [e setBuffer:obj(out) offset:0 atIndex:0];
  for(unsigned j=0;j<count;j++)[e setBuffer:obj(inputs[j]) offset:offsets[j] atIndex:j+1];
- [e setBytes:&n length:4 atIndex:count+1];[e dispatchThreads:MTLSizeMake(n,1,1) threadsPerThreadgroup:g];return 0;}
+ [e setBytes:&n length:4 atIndex:count+1];if(reduction) [e dispatchThreadgroups:MTLSizeMake(n,1,1) threadsPerThreadgroup:g]; else [e dispatchThreads:MTLSizeMake(n,1,1) threadsPerThreadgroup:g];return 0;}
 }
+
+int mt_plan_generated(MTMetalPlan*p,unsigned id,MTMetalBuffer*out,MTMetalBuffer**inputs,const size_t*offsets,const size_t*spans,unsigned count,unsigned n){return generated_dispatch(p,id,out,inputs,offsets,spans,count,n,0);}
+int mt_plan_generated_reduce(MTMetalPlan*p,unsigned id,MTMetalBuffer*out,MTMetalBuffer**inputs,const size_t*offsets,const size_t*spans,unsigned count,unsigned n){return generated_dispatch(p,id,out,inputs,offsets,spans,count,n,1);}

@@ -20,12 +20,22 @@ emitC ls = unlines $ ["#include <stdint.h>", "#include <math.h>", "#include <str
         ["static void k" ++ show i ++ "(float *out, float **table, int64_t n) {"] ++
         ["  const float *a" ++ show j ++ " = table[" ++ show j ++ "];" | j <- [0..arity body-1]] ++
         ["  for (int64_t i = 0; i < n; ++i)", "    out[i] = " ++ scalar False body ++ ";", "}"]
+    function i (Reduction op d body) =
+        ["static void k" ++ show i ++ "(float *out, float **table, int64_t n) {"] ++
+        ["  const float *a" ++ show j ++ " = table[" ++ show j ++ "];" | j <- [0..arity body-1]] ++
+        ["  for (int64_t i = 0; i < n; ++i) {",
+         "    float acc = " ++ (if op == ReduceSum then "0.0f" else "-INFINITY") ++ ";",
+         "    for (int64_t j = 0; j < " ++ show d ++ "; ++j) {",
+         "      float v = " ++ scalar False body ++ ";",
+         if op == ReduceSum then "      acc += v;" else "      acc = fmaxf(acc, v);",
+         "    }", "    out[i] = acc;", "  }", "}"]
 
 scalar metal (Read a ix) = "a" ++ show a ++ "[" ++ index ix ++ "]"
 scalar metal (Unary T.Neg a) = "(-" ++ scalar metal a ++ ")"
 scalar metal (Unary u a) = (case u of T.Exp -> if metal then "exp" else "expf"; T.Log -> if metal then "log" else "logf"; T.Sqrt -> if metal then "sqrt" else "sqrtf"; T.Neg -> error "neg") ++ "(" ++ scalar metal a ++ ")"
 scalar metal (Binary b a c) = "(" ++ scalar metal a ++ (case b of T.Add -> "+"; T.Sub -> "-"; T.Mul -> "*"; T.Div -> "/") ++ scalar metal c ++ ")"
 index Linear = "i"
+index ReduceIndex = "j"
 index (Constant n) = show n
 index (AddI a b) = "(" ++ index a ++ "+" ++ index b ++ ")"
 index (MulI a n) = "(" ++ index a ++ "*" ++ show n ++ ")"

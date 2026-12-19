@@ -17,3 +17,6 @@ int mt_plan_copy_at(MTMetalPlan*p,MTMetalBuffer*src,size_t start,MTMetalBuffer*d
 int mt_plan_register(MTMetalPlan *p, const char *source, const char *name);
 /* Caller supplies validated input byte spans, including view offsets. No aliasing. */
 int mt_plan_generated(MTMetalPlan *p, unsigned id, MTMetalBuffer *out, MTMetalBuffer **inputs, const size_t *offsets, const size_t *spans, unsigned count, unsigned n);
+
+/* One SIMD group per output row; caller validates reduction layout. */
+int mt_plan_generated_reduce(MTMetalPlan *p, unsigned id, MTMetalBuffer *out, MTMetalBuffer **inputs, const size_t *offsets, const size_t *spans, unsigned count, unsigned n);

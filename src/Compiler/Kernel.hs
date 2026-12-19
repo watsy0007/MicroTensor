@@ -4,11 +4,12 @@ import qualified Tensor as T
 import qualified Runtime.Plan as P
 import Data.List (nub)
 
-data Index = Linear | Constant Int | AddI Index Index | MulI Index Int
+data Index = ReduceIndex | Linear | Constant Int | AddI Index Index | MulI Index Int
            | DivI Index Int | ModI Index Int deriving (Eq, Show)
 data Scalar = Read Int Index | Unary T.Unary Scalar | Binary T.Binary Scalar Scalar
     deriving (Eq, Show)
-data Kernel = Kernel Scalar deriving (Eq, Show)
+data Reduce = ReduceSum | ReduceMax deriving (Eq, Show)
+data Kernel = Kernel Scalar | Reduction Reduce Int Scalar deriving (Eq, Show)
 data Launch = Launch Int [NodeId] Kernel deriving (Eq, Show)
 
 addI (Constant 0) x = x
@@ -46,3 +47,24 @@ lowerTask env (P.Fused _ s e) = do
     lower (P.U u a) = fmap (Unary u) (lower a)
     lower (P.B b a c) = do x <- lower a; y <- lower c; return (Binary b x y)
 lowerTask _ _ = Left "not a fused task"
+
+-- Last-axis reduction over a logical [rows, cols] expression.
+-- Slots are already bound to view origins, as in elementwise launches.
+lowerReduction :: Reduce -> Int -> Int -> [(NodeId,P.View)] -> P.Expr -> Either String Launch
+lowerReduction op rows cols env expr
+    | rows <= 0 || cols <= 0 = Left "empty reduction"
+    | otherwise = do
+        launch <- lowerTask env (P.Fused 0 [rows,cols] expr)
+        case launch of
+            Launch _ slots (Kernel body) -> return (Launch rows slots (Reduction op cols (mapScalar body)))
+            _ -> Left "unexpected reduction"
+  where
+    mapScalar (Read a ix) = Read a (mapIndex ix)
+    mapScalar (Unary u a) = Unary u (mapScalar a)
+    mapScalar (Binary b a c) = Binary b (mapScalar a) (mapScalar c)
+    mapIndex Linear = addI (mulI Linear cols) ReduceIndex
+    mapIndex (AddI a b) = addI (mapIndex a) (mapIndex b)
+    mapIndex (MulI a n) = mulI (mapIndex a) n
+    mapIndex (DivI a n) = divI (mapIndex a) n
+    mapIndex (ModI a n) = modI (mapIndex a) n
+    mapIndex a = a
