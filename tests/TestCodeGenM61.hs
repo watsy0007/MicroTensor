@@ -6,6 +6,8 @@ import Compiler.C
 import qualified StorageCPU as S
 import Foreign.C.String (CString, withCString)
 import Foreign.Ptr (Ptr)
+import Foreign.Storable (peekElemOff)
+import Foreign.Marshal.Array (withArray)
 import Data.Int (Int64)
 import Control.Monad (unless, replicateM_)
 import System.Environment (getArgs)
@@ -13,13 +15,14 @@ import System.CPUTime (getCPUTime)
 import Runtime.Plan
 
 foreign import ccall "mt_m61_find" findKernel :: CString -> IO Int64
-foreign import ccall "mt_m61_run" runKernel :: Int64 -> Ptr Float -> Ptr (Ptr Float) -> IO ()
+foreign import ccall "mt_m61_run" runKernel :: Int64 -> Ptr Float -> Ptr (Ptr Float) -> Int64 -> IO ()
 
 generated :: S.Generated
 generated env task out table = do
     k <- either error return (lowerTask env task)
+    let Launch n slots _ = k
     i <- withCString (kernelKey k) findKernel
-    if i < 0 then error "missing AOT kernel" else return (Just (runKernel i out table))
+    if i < 0 then error "missing AOT kernel" else return (Just (do ps <- mapM (peekElemOff table) slots; withArray ps (\t -> runKernel i out t (fromIntegral n))))
 
 main :: IO ()
 main = do

@@ -13,3 +13,7 @@ int mt_plan_attention(MTMetalPlan*p,MTMetalBuffer*q,MTMetalBuffer*k,MTMetalBuffe
 
 int mt_plan_matvec_at(MTMetalPlan*p,MTMetalBuffer*w,size_t start,MTMetalBuffer*x,MTMetalBuffer*y,unsigned m,unsigned n,unsigned v);
 int mt_plan_copy_at(MTMetalPlan*p,MTMetalBuffer*src,size_t start,MTMetalBuffer*dst,size_t offset,size_t n);
+/* Register only trusted generated MSL, before begin. Returns pipeline index. */
+int mt_plan_register(MTMetalPlan *p, const char *source, const char *name);
+/* Caller supplies validated input byte spans, including view offsets. No aliasing. */
+int mt_plan_generated(MTMetalPlan *p, unsigned id, MTMetalBuffer *out, MTMetalBuffer **inputs, const size_t *offsets, const size_t *spans, unsigned count, unsigned n);

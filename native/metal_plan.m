@@ -44,3 +44,28 @@ int mt_plan_copy(MTMetalPlan*p,MTMetalBuffer*src,MTMetalBuffer*dst,size_t offset
 int mt_plan_copy_at(MTMetalPlan*p,MTMetalBuffer*src,size_t start,MTMetalBuffer*dst,size_t offset,size_t n){if(!p||!p->command||p->failed||!n||offset>SIZE_MAX-n||src==dst||start>SIZE_MAX-n||!valid(p,src,start+n)||!valid(p,dst,offset+n))return fail(p);@autoreleasepool{if((start%4)==0 && (offset%4)==0 && (n%4)==0 && n/4<=UINT32_MAX){MTLSize g;id<MTLComputeCommandEncoder>e=enc(p,10,&g);if(!e)return fail(p);[e setBuffer:obj(src) offset:start atIndex:0];[e setBuffer:obj(dst) offset:offset atIndex:1];[e dispatchThreads:MTLSizeMake(n/4,1,1) threadsPerThreadgroup:g];return 0;}close_compute(p);id<MTLCommandBuffer>cmd=(__bridge id)p->command;id<MTLBlitCommandEncoder>e=[cmd blitCommandEncoder];if(!e)return fail(p);if(p->ctx->profile)p->blits++;[e copyFromBuffer:obj(src) sourceOffset:start toBuffer:obj(dst) destinationOffset:offset size:n];[e endEncoding];return 0;}}
 int mt_plan_attention(MTMetalPlan*p,MTMetalBuffer*q,MTMetalBuffer*k,MTMetalBuffer*v,MTMetalBuffer*s,MTMetalBuffer*y,unsigned h,unsigned kh,unsigned d,unsigned len){if(!h||!kh||!d||!len||h%kh||(size_t)len>SIZE_MAX/4/kh/d||(size_t)h>SIZE_MAX/4/len||(size_t)h>SIZE_MAX/4/d)return fail(p);size_t kv=(size_t)len*kh*d*4,qd=(size_t)h*d*4;if(!valid(p,q,qd)||!valid(p,k,kv)||!valid(p,v,kv)||!valid(p,s,(size_t)h*len*4)||!valid(p,y,qd)||s==q||s==k||s==v||s==y||y==q||y==k||y==v)return fail(p);
  @autoreleasepool{unsigned a[]={h,kh,d,len};for(unsigned stage=0;stage<3;stage++){MTLSize g;id<MTLComputeCommandEncoder>e=enc(p,7+stage,&g);if(!e)return fail(p);if(stage==0){[e setBuffer:obj(q) offset:0 atIndex:0];[e setBuffer:obj(k) offset:0 atIndex:1];[e setBuffer:obj(s) offset:0 atIndex:2];[e setBytes:a length:sizeof a atIndex:3];[e dispatchThreadgroups:MTLSizeMake(len,h,1) threadsPerThreadgroup:g];}else if(stage==1){[e setBuffer:obj(s) offset:0 atIndex:0];[e setBytes:a length:sizeof a atIndex:1];[e dispatchThreadgroups:MTLSizeMake(h,1,1) threadsPerThreadgroup:g];}else{[e setBuffer:obj(s) offset:0 atIndex:0];[e setBuffer:obj(v) offset:0 atIndex:1];[e setBuffer:obj(y) offset:0 atIndex:2];[e setBytes:a length:sizeof a atIndex:3];[e dispatchThreads:MTLSizeMake(d,h,1) threadsPerThreadgroup:g];}}return 0;}}
+
+int mt_plan_register(MTMetalPlan *p, const char *source, const char *name) {
+ if(!p || p->command || !source || !name) return -1;
+ @autoreleasepool {
+  id<MTLDevice>d=(__bridge id)p->ctx->device;
+  MTLCompileOptions *opts=[MTLCompileOptions new]; opts.fastMathEnabled=NO;
+  NSError *err=nil;
+  id<MTLLibrary>lib=[d newLibraryWithSource:[NSString stringWithUTF8String:source] options:opts error:&err];
+  if(!lib){NSLog(@"%@",err);return -1;}
+  id<MTLFunction>f=[lib newFunctionWithName:[NSString stringWithUTF8String:name]];
+  if(!f)return -1;
+  id<MTLComputePipelineState>s=[d newComputePipelineStateWithFunction:f error:&err];
+  if(!s){NSLog(@"%@",err);return -1;}
+  NSMutableArray *ps=(__bridge id)p->pipelines;
+  int i=(int)ps.count; [ps addObject:s]; return i;
+ }
+}
+int mt_plan_generated(MTMetalPlan *p,unsigned pipeline,MTMetalBuffer *out,MTMetalBuffer **inputs,const size_t *offsets,const size_t *spans,unsigned count,unsigned n){
+ if(!p||!p->command||p->failed||pipeline<11||pipeline>=[(__bridge NSArray*)p->pipelines count]||!n||!count||count>29||!inputs||!offsets||!spans||!valid(p,out,(size_t)n*4))return fail(p);
+ for(unsigned j=0;j<count;j++)if(inputs[j]==out||offsets[j]%4||!spans[j]||offsets[j]>SIZE_MAX-spans[j]||!valid(p,inputs[j],offsets[j]+spans[j]))return fail(p);
+ @autoreleasepool{MTLSize g;id<MTLComputeCommandEncoder>e=enc(p,pipeline,&g);if(!e)return fail(p);
+ [e setBuffer:obj(out) offset:0 atIndex:0];
+ for(unsigned j=0;j<count;j++)[e setBuffer:obj(inputs[j]) offset:offsets[j] atIndex:j+1];
+ [e setBytes:&n length:4 atIndex:count+1];[e dispatchThreads:MTLSizeMake(n,1,1) threadsPerThreadgroup:g];return 0;}
+}

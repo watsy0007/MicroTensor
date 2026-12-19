@@ -17,3 +17,11 @@ test-m61: build-m61
 	./build/test-m61
 benchmark-m61: build-m61
 	./build/test-m61 --bench
+
+.PHONY: generate-m62
+generate-m62: $(STORAGE_OBJS)
+	$(call mhs-build,GenerateM62,build/generate-m62,-iapp -itests,$(STORAGE_HEADERS),$(STORAGE_OBJS))
+	mkdir -p build/generated
+	./build/generate-m62 > build/generated/m62.metal.tmp
+	mv build/generated/m62.metal.tmp build/generated/m62.metal
+

@@ -8,15 +8,27 @@ data Index = Linear | Constant Int | AddI Index Index | MulI Index Int
            | DivI Index Int | ModI Index Int deriving (Eq, Show)
 data Scalar = Read Int Index | Unary T.Unary Scalar | Binary T.Binary Scalar Scalar
     deriving (Eq, Show)
-data Kernel = Kernel Int [NodeId] Scalar deriving (Eq, Show)
+data Kernel = Kernel Scalar deriving (Eq, Show)
+data Launch = Launch Int [NodeId] Kernel deriving (Eq, Show)
+
+addI (Constant 0) x = x
+addI x (Constant 0) = x
+addI x y = AddI x y
+mulI _ 0 = Constant 0
+mulI x 1 = x
+mulI x n = MulI x n
+divI x 1 = x
+divI x n = DivI x n
+modI _ 1 = Constant 0
+modI x n = ModI x n
 
 strides :: Shape -> [Int]
 strides = tail . scanr (*) 1
 
-lowerTask :: [(NodeId,P.View)] -> P.Task -> Either String Kernel
+lowerTask :: [(NodeId,P.View)] -> P.Task -> Either String Launch
 lowerTask env (P.Fused _ s e) = do
     body <- lower e
-    return (Kernel (numel s) slots body)
+    return (Launch (numel s) slots (Kernel body))
   where
     slots = nub (leaves e)
     leaves (P.Load a) = [a]
@@ -27,8 +39,8 @@ lowerTask env (P.Fused _ s e) = do
             target <- broadcastShape s sh
             if target /= s || length sh /= length st then Left "invalid kernel layout" else do
                 let bs = replicate (length s - length sh) 0 ++ zipWith (\d k -> if d == 1 then 0 else k) sh st
-                    ix = if bs == strides s then Linear else foldl AddI (Constant 0)
-                         [MulI (ModI (DivI Linear q) d) k | (d,q,k) <- zip3 s (strides s) bs, k /= 0, d /= 1]
+                    ix = if bs == strides s then Linear else foldl addI (Constant 0)
+                         [mulI (modI (divI Linear q) d) k | (d,q,k) <- zip3 s (strides s) bs, k /= 0, d /= 1]
                 return (Read (length (takeWhile (/= a) slots)) ix)
         Nothing -> Left "missing kernel view"
     lower (P.U u a) = fmap (Unary u) (lower a)
