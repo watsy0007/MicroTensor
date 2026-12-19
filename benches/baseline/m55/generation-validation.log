@@ -1,0 +1,48 @@
+=== qwen steps=32 trial=1 ===
+generated=32 stop=length
+=== qwen steps=32 trial=2 ===
+generated=32 stop=length
+=== qwen steps=32 trial=3 ===
+generated=32 stop=length
+=== qwen steps=64 trial=1 ===
+generated=64 stop=length
+=== qwen steps=64 trial=2 ===
+generated=64 stop=length
+=== qwen steps=64 trial=3 ===
+generated=64 stop=length
+=== qwen steps=128 trial=1 ===
+generated=128 stop=length
+=== qwen steps=128 trial=2 ===
+generated=128 stop=length
+=== qwen steps=128 trial=3 ===
+generated=128 stop=length
+=== qwen steps=256 trial=1 ===
+generated=256 stop=length
+=== qwen steps=256 trial=2 ===
+generated=256 stop=length
+=== qwen steps=256 trial=3 ===
+generated=256 stop=length
+=== smol steps=32 trial=1 ===
+generated=0 stop=eos
+=== smol steps=32 trial=2 ===
+generated=0 stop=eos
+=== smol steps=32 trial=3 ===
+generated=0 stop=eos
+=== smol steps=64 trial=1 ===
+generated=0 stop=eos
+=== smol steps=64 trial=2 ===
+generated=0 stop=eos
+=== smol steps=64 trial=3 ===
+generated=0 stop=eos
+=== smol steps=128 trial=1 ===
+generated=0 stop=eos
+=== smol steps=128 trial=2 ===
+generated=0 stop=eos
+=== smol steps=128 trial=3 ===
+generated=0 stop=eos
+=== smol steps=256 trial=1 ===
+generated=0 stop=eos
+=== smol steps=256 trial=2 ===
+generated=0 stop=eos
+=== smol steps=256 trial=3 ===
+generated=0 stop=eos

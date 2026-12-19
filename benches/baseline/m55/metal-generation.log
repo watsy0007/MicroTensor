@@ -1,0 +1,104 @@
+=== qwen steps=32 ===
+backend=metal
+real 1.42
+user 0.27
+sys 0.25
+backend=metal
+real 0.89
+user 0.24
+sys 0.17
+backend=metal
+real 0.88
+user 0.24
+sys 0.16
+=== qwen steps=64 ===
+backend=metal
+real 1.49
+user 0.37
+sys 0.23
+backend=metal
+real 1.50
+user 0.37
+sys 0.23
+backend=metal
+real 1.50
+user 0.38
+sys 0.23
+=== qwen steps=128 ===
+backend=metal
+real 2.74
+user 0.64
+sys 0.36
+backend=metal
+real 2.78
+user 0.63
+sys 0.35
+backend=metal
+real 2.80
+user 0.64
+sys 0.36
+=== qwen steps=256 ===
+backend=metal
+real 5.29
+user 1.14
+sys 0.60
+backend=metal
+real 5.27
+user 1.15
+sys 0.59
+backend=metal
+real 5.23
+user 1.14
+sys 0.60
+=== smol steps=32 ===
+backend=metal
+real 0.44
+user 0.10
+sys 0.13
+backend=metal
+real 0.23
+user 0.09
+sys 0.07
+backend=metal
+real 0.23
+user 0.09
+sys 0.07
+=== smol steps=64 ===
+backend=metal
+real 0.22
+user 0.09
+sys 0.07
+backend=metal
+real 0.23
+user 0.10
+sys 0.08
+backend=metal
+real 0.23
+user 0.09
+sys 0.07
+=== smol steps=128 ===
+backend=metal
+real 0.23
+user 0.09
+sys 0.07
+backend=metal
+real 0.23
+user 0.09
+sys 0.07
+backend=metal
+real 0.23
+user 0.09
+sys 0.07
+=== smol steps=256 ===
+backend=metal
+real 0.23
+user 0.09
+sys 0.07
+backend=metal
+real 0.24
+user 0.09
+sys 0.07
+backend=metal
+real 0.22
+user 0.09
+sys 0.07
