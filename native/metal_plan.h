@@ -20,3 +20,5 @@ int mt_plan_generated(MTMetalPlan *p, unsigned id, MTMetalBuffer *out, MTMetalBu
 
 /* One SIMD group per output row; caller validates reduction layout. */
 int mt_plan_generated_reduce(MTMetalPlan *p, unsigned id, MTMetalBuffer *out, MTMetalBuffer **inputs, const size_t *offsets, const size_t *spans, unsigned count, unsigned n);
+
+int mt_plan_generated_rows(MTMetalPlan*,unsigned,MTMetalBuffer*,MTMetalBuffer**,const size_t*,const size_t*,unsigned,unsigned,unsigned);

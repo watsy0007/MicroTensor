@@ -6,10 +6,10 @@ import Data.List (nub)
 
 data Index = ReduceIndex | Linear | Constant Int | AddI Index Index | MulI Index Int
            | DivI Index Int | ModI Index Int deriving (Eq, Show)
-data Scalar = Read Int Index | Unary T.Unary Scalar | Binary T.Binary Scalar Scalar
+data Scalar = Acc | Read Int Index | Unary T.Unary Scalar | Binary T.Binary Scalar Scalar
     deriving (Eq, Show)
 data Reduce = ReduceSum | ReduceMax deriving (Eq, Show)
-data Kernel = Kernel Scalar | Reduction Reduce Int Scalar deriving (Eq, Show)
+data Kernel = Kernel Scalar | Reduction Reduce Int Scalar | RowFusion Reduce Int Scalar Scalar deriving (Eq, Show)
 data Launch = Launch Int [NodeId] Kernel deriving (Eq, Show)
 
 addI (Constant 0) x = x
@@ -41,7 +41,8 @@ lowerTask env (P.Fused _ s e) = do
             if target /= s || length sh /= length st then Left "invalid kernel layout" else do
                 let bs = replicate (length s - length sh) 0 ++ zipWith (\d k -> if d == 1 then 0 else k) sh st
                     ix = if bs == strides s then Linear else foldl addI (Constant 0)
-                         [mulI (modI (divI Linear q) d) k | (d,q,k) <- zip3 s (strides s) bs, k /= 0, d /= 1]
+                         [mulI (if axis == 0 then divI Linear q else modI (divI Linear q) d) k
+                          | (axis,(d,q,k)) <- zip [0::Int ..] (zip3 s (strides s) bs), k /= 0, d /= 1]
                 return (Read (length (takeWhile (/= a) slots)) ix)
         Nothing -> Left "missing kernel view"
     lower (P.U u a) = fmap (Unary u) (lower a)
@@ -59,6 +60,7 @@ lowerReduction op rows cols env expr
             Launch _ slots (Kernel body) -> return (Launch rows slots (Reduction op cols (mapScalar body)))
             _ -> Left "unexpected reduction"
   where
+    mapScalar Acc = Acc
     mapScalar (Read a ix) = Read a (mapIndex ix)
     mapScalar (Unary u a) = Unary u (mapScalar a)
     mapScalar (Binary b a c) = Binary b (mapScalar a) (mapScalar c)
@@ -68,3 +70,21 @@ lowerReduction op rows cols env expr
     mapIndex (DivI a n) = divI (mapIndex a) n
     mapIndex (ModI a n) = modI (mapIndex a) n
     mapIndex a = a
+
+-- The synthetic reduction result is row-local and never allocated.
+lowerRowFusion :: Reduce -> Int -> Int -> [(NodeId,P.View)] -> P.Expr -> NodeId -> P.Expr -> Either String Launch
+lowerRowFusion op rows cols env producer result epilogue
+    | result `elem` map fst env = Left "reduction placeholder collision"
+    | otherwise = do
+        r <- lowerReduction op rows cols env producer
+        e <- lowerTask ((result,P.View result 0 [rows,1] [1,0]):env) (P.Fused 0 [rows,cols] epilogue)
+        case (r,e) of
+            (Launch _ rs (Reduction _ _ body), Launch _ es (Kernel tailExpr)) ->
+                let slots = nub (rs ++ filter (/= result) es)
+                    slot a = length (takeWhile (/= a) slots)
+                    remap ids (Read a ix) = if ids !! a == result then Acc else Read (slot (ids !! a)) ix
+                    remap ids (Unary u a) = Unary u (remap ids a)
+                    remap ids (Binary b a c) = Binary b (remap ids a) (remap ids c)
+                    remap _ Acc = Acc
+                in return (Launch rows slots (RowFusion op cols (remap rs body) (remap es tailExpr)))
+            _ -> Left "invalid row fusion"

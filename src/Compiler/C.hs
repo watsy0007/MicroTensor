@@ -4,6 +4,7 @@ import qualified Tensor as T
 import Data.List (nub)
 kernelKey :: Launch -> String
 kernelKey (Launch _ _ k) = show k
+arity Acc = 0
 arity (Read a _) = a+1
 arity (Unary _ a) = arity a
 arity (Binary _ a b) = max (arity a) (arity b)
@@ -29,7 +30,19 @@ emitC ls = unlines $ ["#include <stdint.h>", "#include <math.h>", "#include <str
          "      float v = " ++ scalar False body ++ ";",
          if op == ReduceSum then "      acc += v;" else "      acc = fmaxf(acc, v);",
          "    }", "    out[i] = acc;", "  }", "}"]
+    function k (RowFusion op d body ep) =
+        ["static void k" ++ show k ++ "(float *out, float **table, int64_t n) {"] ++
+        ["  const float *a" ++ show j ++ " = table[" ++ show j ++ "];" | j <- [0..max (arity body) (arity ep)-1]] ++
+        ["  for (int64_t i = 0; i < n; ++i) {",
+         "    float acc = " ++ (if op == ReduceSum then "0.0f" else "-INFINITY") ++ ";",
+         "    for (int64_t j = 0; j < " ++ show d ++ "; ++j) {",
+         "      float v = " ++ scalar False body ++ ";",
+         if op == ReduceSum then "      acc += v;" else "      acc = fmaxf(acc, v);",
+         "    }", "    int64_t base = i * " ++ show d ++ ";",
+         "    for (int64_t j = 0; j < " ++ show d ++ "; ++j) {",
+         "      int64_t i = base + j;", "      out[i] = " ++ scalar False ep ++ ";", "    }", "  }", "}"]
 
+scalar _ Acc = "acc"
 scalar metal (Read a ix) = "a" ++ show a ++ "[" ++ index ix ++ "]"
 scalar metal (Unary T.Neg a) = "(-" ++ scalar metal a ++ ")"
 scalar metal (Unary u a) = (case u of T.Exp -> if metal then "exp" else "expf"; T.Log -> if metal then "log" else "logf"; T.Sqrt -> if metal then "sqrt" else "sqrtf"; T.Neg -> error "neg") ++ "(" ++ scalar metal a ++ ")"
