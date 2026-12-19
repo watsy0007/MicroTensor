@@ -1,4 +1,0 @@
-stage=startup elapsed_s=1.709e-6 rss_bytes=3502080 peak_bytes=3420160
-stage=weights elapsed_s=1.0718579e-2 rss_bytes=67899392 peak_bytes=67772416
-stage=load elapsed_s=3.010080525 rss_bytes=82632704 peak_bytes=82501632
-ERR: heap exhausted
