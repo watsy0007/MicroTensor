@@ -1,0 +1,1035 @@
+=== qwen-float context=1 ===
+context=1
+decode_count=32
+capacity=33
+trials=4
+load_ms=33.724804
+backend=halfvec
+session_init_ms=78.07295
+cold_ttfl_ms=44.813737
+trial=0
+reset_ms=7.91e-4
+warm_ttfl_ms=34.9472
+prefill_ms=35.053118
+decode_ms=1135.932675
+prefill_tok_s=28.528132647144258
+decode_tok_s=28.1706836190798
+trial=1
+reset_ms=5.84e-4
+warm_ttfl_ms=34.892532
+prefill_ms=35.074201
+decode_ms=1127.686414
+prefill_tok_s=28.510984469753136
+decode_tok_s=28.37668309445466
+trial=2
+reset_ms=4.58e-4
+warm_ttfl_ms=33.825514
+prefill_ms=33.938683
+decode_ms=1141.096552
+prefill_tok_s=29.46490292507815
+decode_tok_s=28.043201027917927
+trial=3
+reset_ms=5.84e-4
+warm_ttfl_ms=35.143161
+prefill_ms=35.037326
+decode_ms=1142.059609
+prefill_tok_s=28.540990827895943
+decode_tok_s=28.019553224563783
+session_close_ms=0.160419
+mapping_close_ms=4.377822
+M455 PERSISTENT BENCHMARK: PASS
+         169588 combinator file size
+          30883 cells at start
+       50000000 cells heap size (800000000 bytes)
+       90303351 cells allocated (289.2 Mbyte/s)
+              4 GCs
+          65387 max cells used
+       80655302 reductions (16.1 Mred/s)
+            806 yields (0 resched)
+              0 functions compiled (0 bytes of code)
+             24 array alloc
+             23 array free
+         353326 foreign alloc
+         353326 foreign free
+            509 bytestring alloc (max 508)
+          13830 bytestring alloc bytes (max 13830)
+            509 bytestring free
+              1 thread create
+              1 thread reap
+              0 foreign calls on other OS threads (max 0 threads)
+              0 stableptr alloc
+              0 stableptr free
+              0 weakptr alloc
+              0 weakptr free
+             74 case arity entries (3420 bytes)
+           5.00s total expired time
+           0.01s gc expired time = 0.3% (0.00s mark + 0.01s scan)
+           0.00s jit compiler expired time = 0.0%
+ GC reductions A=1265, K=54, I=89, int=11695, flip=54, BI=33, BxI=37, C'BxI=3, CC=9, C'I=0, C'BBCP=0, S'I=0, B'I=0, ZI=0, ZK=0, CI=0, KI=0, BK=1, BB=8, C_C=0
+ special reductions B'=0 K4=0 K3=0 K2=0 C'B=0, Z=0, R=0
+=== qwen-dual context=1 ===
+context=1
+decode_count=32
+capacity=33
+trials=4
+load_ms=24.359276
+backend=dual-d4
+session_init_ms=81.060208
+cold_ttfl_ms=27.226281
+trial=0
+reset_ms=1.0e-3
+warm_ttfl_ms=17.402536
+prefill_ms=17.321868
+decode_ms=570.374127
+prefill_tok_s=57.73049419381328
+decode_tok_s=56.103526589311784
+trial=1
+reset_ms=5.0e-4
+warm_ttfl_ms=17.42437
+prefill_ms=22.633456
+decode_ms=576.320558
+prefill_tok_s=44.18238204541101
+decode_tok_s=55.52465473563759
+trial=2
+reset_ms=3.75e-4
+warm_ttfl_ms=17.036488
+prefill_ms=17.093114
+decode_ms=561.558065
+prefill_tok_s=58.50309077678883
+decode_tok_s=56.98431203191783
+trial=3
+reset_ms=5.0e-4
+warm_ttfl_ms=17.421828
+prefill_ms=17.057989
+decode_ms=606.03263
+prefill_tok_s=58.62355756003829
+decode_tok_s=52.802437386910995
+session_close_ms=0.100376
+mapping_close_ms=4.509782
+M455 PERSISTENT BENCHMARK: PASS
+         169588 combinator file size
+          30881 cells at start
+       50000000 cells heap size (800000000 bytes)
+      110764942 cells allocated (681.9 Mbyte/s)
+              5 GCs
+          66432 max cells used
+       95749607 reductions (36.8 Mred/s)
+            957 yields (0 resched)
+              0 functions compiled (0 bytes of code)
+             26 array alloc
+             25 array free
+         356458 foreign alloc
+         356458 foreign free
+            509 bytestring alloc (max 508)
+          13830 bytestring alloc bytes (max 13830)
+            509 bytestring free
+              1 thread create
+              1 thread reap
+              0 foreign calls on other OS threads (max 0 threads)
+              0 stableptr alloc
+              0 stableptr free
+              0 weakptr alloc
+              0 weakptr free
+             74 case arity entries (3420 bytes)
+           2.60s total expired time
+           0.02s gc expired time = 0.6% (0.00s mark + 0.01s scan)
+           0.00s jit compiler expired time = 0.0%
+ GC reductions A=1265, K=54, I=4415, int=11698, flip=108, BI=33, BxI=39, C'BxI=4, CC=20, C'I=0, C'BBCP=0, S'I=0, B'I=0, ZI=0, ZK=0, CI=0, KI=0, BK=1, BB=8, C_C=0
+ special reductions B'=0 K4=0 K3=0 K2=0 C'B=0, Z=0, R=0
+=== smol-float context=1 ===
+context=1
+decode_count=32
+capacity=33
+trials=4
+load_ms=19.828576
+backend=halfvec
+session_init_ms=46.003256
+cold_ttfl_ms=206.388185
+trial=0
+reset_ms=1.375e-3
+warm_ttfl_ms=53.238334
+prefill_ms=14.620657
+decode_ms=451.648509
+prefill_tok_s=68.39637917776199
+decode_tok_s=70.85155682424715
+trial=1
+reset_ms=7.5e-4
+warm_ttfl_ms=14.574531
+prefill_ms=14.986622
+decode_ms=427.391735
+prefill_tok_s=66.726177520191
+decode_tok_s=74.87276280623443
+trial=2
+reset_ms=5.42e-4
+warm_ttfl_ms=11.978572
+prefill_ms=11.987031
+decode_ms=400.088161
+prefill_tok_s=83.42349327368888
+decode_tok_s=79.98237168532462
+trial=3
+reset_ms=6.25e-4
+warm_ttfl_ms=12.538747
+prefill_ms=12.780961
+decode_ms=447.719819
+prefill_tok_s=78.24137793707375
+decode_tok_s=71.47327109948644
+session_close_ms=1.15e-2
+mapping_close_ms=4.132401
+M455 PERSISTENT BENCHMARK: PASS
+         169588 combinator file size
+          30895 cells at start
+       50000000 cells heap size (800000000 bytes)
+      100186618 cells allocated (744.5 Mbyte/s)
+              5 GCs
+          46186 max cells used
+       88931639 reductions (41.3 Mred/s)
+            889 yields (0 resched)
+              0 functions compiled (0 bytes of code)
+             24 array alloc
+             23 array free
+         443301 foreign alloc
+         443301 foreign free
+            509 bytestring alloc (max 508)
+          13830 bytestring alloc bytes (max 13830)
+            509 bytestring free
+              1 thread create
+              1 thread reap
+              0 foreign calls on other OS threads (max 0 threads)
+              0 stableptr alloc
+              0 stableptr free
+              0 weakptr alloc
+              0 weakptr free
+             74 case arity entries (3420 bytes)
+           2.15s total expired time
+           0.02s gc expired time = 0.9% (0.00s mark + 0.02s scan)
+           0.00s jit compiler expired time = 0.0%
+ GC reductions A=1265, K=54, I=624, int=6889, flip=108, BI=33, BxI=39, C'BxI=4, CC=18, C'I=0, C'BBCP=0, S'I=0, B'I=0, ZI=0, ZK=0, CI=0, KI=0, BK=1, BB=8, C_C=0
+ special reductions B'=0 K4=0 K3=0 K2=0 C'B=0, Z=0, R=0
+=== qwen-float context=32 ===
+context=32
+decode_count=32
+capacity=64
+trials=4
+load_ms=25.070953
+backend=halfvec
+session_init_ms=54.972196
+cold_ttfl_ms=43.532174
+trial=0
+reset_ms=9.16e-4
+warm_ttfl_ms=34.441067
+prefill_ms=1114.475198
+decode_ms=1179.20797
+prefill_tok_s=28.71306607578718
+decode_tok_s=27.13685864928474
+trial=1
+reset_ms=6.25e-4
+warm_ttfl_ms=35.554835
+prefill_ms=1253.5544
+decode_ms=1303.440804
+prefill_tok_s=25.527412292597752
+decode_tok_s=24.550405282540165
+trial=2
+reset_ms=5.83e-4
+warm_ttfl_ms=34.963034
+prefill_ms=1213.484325
+decode_ms=1173.203705
+prefill_tok_s=26.370344750847938
+decode_tok_s=27.275740660911058
+trial=3
+reset_ms=6.67e-4
+warm_ttfl_ms=35.257579
+prefill_ms=1256.073691
+decode_ms=1227.98873
+prefill_tok_s=25.476212286974807
+decode_tok_s=26.058871077750037
+session_close_ms=0.102668
+mapping_close_ms=5.768761
+M455 PERSISTENT BENCHMARK: PASS
+         169588 combinator file size
+          30885 cells at start
+       50000000 cells heap size (800000000 bytes)
+      149300567 cells allocated (238.8 Mbyte/s)
+              5 GCs
+          66003 max cells used
+      133082266 reductions (13.3 Mred/s)
+           1330 yields (0 resched)
+              0 functions compiled (0 bytes of code)
+             24 array alloc
+             23 array free
+         643187 foreign alloc
+         643187 foreign free
+            509 bytestring alloc (max 508)
+          13830 bytestring alloc bytes (max 13830)
+            509 bytestring free
+              1 thread create
+              1 thread reap
+              0 foreign calls on other OS threads (max 0 threads)
+              0 stableptr alloc
+              0 stableptr free
+              0 weakptr alloc
+              0 weakptr free
+             74 case arity entries (3420 bytes)
+          10.00s total expired time
+           0.03s gc expired time = 0.3% (0.00s mark + 0.03s scan)
+           0.00s jit compiler expired time = 0.0%
+ GC reductions A=1265, K=54, I=4415, int=11696, flip=106, BI=33, BxI=39, C'BxI=4, CC=18, C'I=0, C'BBCP=0, S'I=0, B'I=0, ZI=0, ZK=0, CI=0, KI=0, BK=1, BB=8, C_C=0
+ special reductions B'=0 K4=0 K3=0 K2=0 C'B=0, Z=0, R=0
+=== qwen-dual context=32 ===
+context=32
+decode_count=32
+capacity=64
+trials=4
+load_ms=26.030136
+backend=dual-d4
+session_init_ms=69.176888
+cold_ttfl_ms=28.780098
+trial=0
+reset_ms=1.042e-3
+warm_ttfl_ms=17.510871
+prefill_ms=594.718319
+decode_ms=607.365361
+prefill_tok_s=53.80698555545924
+decode_tok_s=52.686573938483136
+trial=1
+reset_ms=7.09e-4
+warm_ttfl_ms=17.862836
+prefill_ms=593.31088
+decode_ms=616.649346
+prefill_tok_s=53.93462530132601
+decode_tok_s=51.89334944985087
+trial=2
+reset_ms=5.42e-4
+warm_ttfl_ms=17.316784
+prefill_ms=707.698635
+decode_ms=659.664012
+prefill_tok_s=45.21698703007955
+decode_tok_s=48.50954337039081
+trial=3
+reset_ms=6.66e-4
+warm_ttfl_ms=18.703391
+prefill_ms=613.695131
+decode_ms=618.175996
+prefill_tok_s=52.14315444845855
+decode_tok_s=51.7651934191246
+session_close_ms=9.7543e-2
+mapping_close_ms=4.365322
+M455 PERSISTENT BENCHMARK: PASS
+         169588 combinator file size
+          30883 cells at start
+       50000000 cells heap size (800000000 bytes)
+      184681896 cells allocated (566.2 Mbyte/s)
+              6 GCs
+          66546 max cells used
+      158692250 reductions (30.4 Mred/s)
+           1586 yields (0 resched)
+              0 functions compiled (0 bytes of code)
+             26 array alloc
+             25 array free
+         646961 foreign alloc
+         646961 foreign free
+            509 bytestring alloc (max 508)
+          13830 bytestring alloc bytes (max 13830)
+            509 bytestring free
+              1 thread create
+              1 thread reap
+              0 foreign calls on other OS threads (max 0 threads)
+              0 stableptr alloc
+              0 stableptr free
+              0 weakptr alloc
+              0 weakptr free
+             74 case arity entries (3420 bytes)
+           5.22s total expired time
+           0.03s gc expired time = 0.5% (0.00s mark + 0.02s scan)
+           0.00s jit compiler expired time = 0.0%
+ GC reductions A=1265, K=54, I=4415, int=11699, flip=108, BI=33, BxI=39, C'BxI=4, CC=20, C'I=0, C'BBCP=0, S'I=0, B'I=0, ZI=0, ZK=0, CI=0, KI=0, BK=1, BB=8, C_C=0
+ special reductions B'=0 K4=0 K3=0 K2=0 C'B=0, Z=0, R=0
+=== smol-float context=32 ===
+context=32
+decode_count=32
+capacity=64
+trials=4
+load_ms=19.082564
+backend=halfvec
+session_init_ms=42.709369
+cold_ttfl_ms=21.923152
+trial=0
+reset_ms=9.59e-4
+warm_ttfl_ms=12.457288
+prefill_ms=394.370234
+decode_ms=404.455608
+prefill_tok_s=81.14202655568575
+decode_tok_s=79.11869527100241
+trial=1
+reset_ms=5.83e-4
+warm_ttfl_ms=12.1512
+prefill_ms=383.920979
+decode_ms=391.620063
+prefill_tok_s=83.35048551748979
+decode_tok_s=81.7118503961836
+trial=2
+reset_ms=5.42e-4
+warm_ttfl_ms=12.37412
+prefill_ms=390.629505
+decode_ms=379.54499
+prefill_tok_s=81.91905524391969
+decode_tok_s=84.31148043872217
+trial=3
+reset_ms=5.84e-4
+warm_ttfl_ms=11.659233
+prefill_ms=382.441829
+decode_ms=380.277419
+prefill_tok_s=83.67285577436144
+decode_tok_s=84.14909327024753
+session_close_ms=5.5626e-2
+mapping_close_ms=3.711852
+M455 PERSISTENT BENCHMARK: PASS
+         169588 combinator file size
+          30897 cells at start
+       50000000 cells heap size (800000000 bytes)
+      172614510 cells allocated (849.8 Mbyte/s)
+              6 GCs
+          46929 max cells used
+      152745717 reductions (47.0 Mred/s)
+           1527 yields (0 resched)
+              0 functions compiled (0 bytes of code)
+             24 array alloc
+             23 array free
+         820648 foreign alloc
+         820648 foreign free
+            509 bytestring alloc (max 508)
+          13830 bytestring alloc bytes (max 13830)
+            509 bytestring free
+              1 thread create
+              1 thread reap
+              0 foreign calls on other OS threads (max 0 threads)
+              0 stableptr alloc
+              0 stableptr free
+              0 weakptr alloc
+              0 weakptr free
+             74 case arity entries (3420 bytes)
+           3.25s total expired time
+           0.03s gc expired time = 1.0% (0.00s mark + 0.03s scan)
+           0.00s jit compiler expired time = 0.0%
+ GC reductions A=1265, K=54, I=624, int=6890, flip=107, BI=33, BxI=39, C'BxI=4, CC=18, C'I=0, C'BBCP=0, S'I=0, B'I=0, ZI=0, ZK=0, CI=0, KI=0, BK=1, BB=8, C_C=0
+ special reductions B'=0 K4=0 K3=0 K2=0 C'B=0, Z=0, R=0
+=== qwen-float context=128 ===
+context=128
+decode_count=32
+capacity=160
+trials=4
+load_ms=24.764449
+backend=halfvec
+session_init_ms=54.918653
+cold_ttfl_ms=42.964623
+trial=0
+reset_ms=9.59e-4
+warm_ttfl_ms=34.787781
+prefill_ms=4883.486702
+decode_ms=1268.488312
+prefill_tok_s=26.21078090528606
+decode_tok_s=25.22687808573202
+trial=1
+reset_ms=8.33e-4
+warm_ttfl_ms=35.538876
+prefill_ms=4798.074964
+decode_ms=1269.225908
+prefill_tok_s=26.67736560191017
+decode_tok_s=25.21221777644331
+trial=2
+reset_ms=5.0e-4
+warm_ttfl_ms=35.646586
+prefill_ms=4797.042782
+decode_ms=1263.767735
+prefill_tok_s=26.683105783483086
+decode_tok_s=25.32110855006122
+trial=3
+reset_ms=4.59e-4
+warm_ttfl_ms=35.195745
+prefill_ms=4828.024332
+decode_ms=1271.017771
+prefill_tok_s=26.51187964228346
+decode_tok_s=25.176673945969554
+session_close_ms=9.0752e-2
+mapping_close_ms=4.702077
+M455 PERSISTENT BENCHMARK: PASS
+         169588 combinator file size
+          30887 cells at start
+       50000000 cells heap size (800000000 bytes)
+      331416178 cells allocated (215.1 Mbyte/s)
+              9 GCs
+          66232 max cells used
+      294865047 reductions (12.0 Mred/s)
+           2948 yields (0 resched)
+              0 functions compiled (0 bytes of code)
+             24 array alloc
+             23 array free
+        1540567 foreign alloc
+        1540567 foreign free
+            509 bytestring alloc (max 508)
+          13830 bytestring alloc bytes (max 13830)
+            509 bytestring free
+              1 thread create
+              1 thread reap
+              0 foreign calls on other OS threads (max 0 threads)
+              0 stableptr alloc
+              0 stableptr free
+              0 weakptr alloc
+              0 weakptr free
+             74 case arity entries (3420 bytes)
+          24.66s total expired time
+           0.06s gc expired time = 0.3% (0.00s mark + 0.06s scan)
+           0.00s jit compiler expired time = 0.0%
+ GC reductions A=1265, K=54, I=4416, int=11696, flip=106, BI=33, BxI=39, C'BxI=4, CC=18, C'I=0, C'BBCP=0, S'I=0, B'I=0, ZI=0, ZK=0, CI=0, KI=0, BK=1, BB=8, C_C=0
+ special reductions B'=0 K4=0 K3=0 K2=0 C'B=0, Z=0, R=0
+=== qwen-dual context=128 ===
+context=128
+decode_count=32
+capacity=160
+trials=4
+load_ms=26.693564
+backend=dual-d4
+session_init_ms=68.886883
+cold_ttfl_ms=28.21113
+trial=0
+reset_ms=1.167e-3
+warm_ttfl_ms=17.600998
+prefill_ms=2573.76748
+decode_ms=693.489234
+prefill_tok_s=49.732542273010615
+decode_tok_s=46.14347048392679
+trial=1
+reset_ms=5.83e-4
+warm_ttfl_ms=18.341469
+prefill_ms=2584.840954
+decode_ms=710.374512
+prefill_tok_s=49.519487766518886
+decode_tok_s=45.04666124620192
+trial=2
+reset_ms=4.58e-4
+warm_ttfl_ms=18.479095
+prefill_ms=2584.002315
+decode_ms=726.09052
+prefill_tok_s=49.53555933637002
+decode_tok_s=44.07163999331654
+trial=3
+reset_ms=3.75e-4
+warm_ttfl_ms=18.603431
+prefill_ms=2558.564355
+decode_ms=709.923505
+prefill_tok_s=50.02805567499591
+decode_tok_s=45.07527892036762
+session_close_ms=0.166586
+mapping_close_ms=4.623784
+M455 PERSISTENT BENCHMARK: PASS
+         169588 combinator file size
+          30885 cells at start
+       50000000 cells heap size (800000000 bytes)
+      413552918 cells allocated (495.8 Mbyte/s)
+             11 GCs
+          66895 max cells used
+      353582614 reductions (26.5 Mred/s)
+           3535 yields (0 resched)
+              0 functions compiled (0 bytes of code)
+             26 array alloc
+             25 array free
+        1546307 foreign alloc
+        1546307 foreign free
+            509 bytestring alloc (max 508)
+          13830 bytestring alloc bytes (max 13830)
+            509 bytestring free
+              1 thread create
+              1 thread reap
+              0 foreign calls on other OS threads (max 0 threads)
+              0 stableptr alloc
+              0 stableptr free
+              0 weakptr alloc
+              0 weakptr free
+             74 case arity entries (3420 bytes)
+          13.35s total expired time
+           0.06s gc expired time = 0.5% (0.01s mark + 0.06s scan)
+           0.00s jit compiler expired time = 0.0%
+ GC reductions A=1265, K=54, I=4416, int=11699, flip=108, BI=33, BxI=39, C'BxI=4, CC=20, C'I=0, C'BBCP=0, S'I=0, B'I=0, ZI=0, ZK=0, CI=0, KI=0, BK=1, BB=8, C_C=0
+ special reductions B'=0 K4=0 K3=0 K2=0 C'B=0, Z=0, R=0
+=== smol-float context=128 ===
+context=128
+decode_count=32
+capacity=160
+trials=4
+load_ms=20.351293
+backend=halfvec
+session_init_ms=45.655625
+cold_ttfl_ms=215.8983
+trial=0
+reset_ms=7.91e-4
+warm_ttfl_ms=12.074116
+prefill_ms=1571.757006
+decode_ms=417.101774
+prefill_tok_s=81.43752470093968
+decode_tok_s=76.71988467735456
+trial=1
+reset_ms=5.83e-4
+warm_ttfl_ms=11.357062
+prefill_ms=1525.800126
+decode_ms=407.560825
+prefill_tok_s=83.89041121366377
+decode_tok_s=78.51588778190347
+trial=2
+reset_ms=5.0e-4
+warm_ttfl_ms=11.250143
+prefill_ms=1539.620479
+decode_ms=407.454824
+prefill_tok_s=83.13737167430858
+decode_tok_s=78.53631400373358
+trial=3
+reset_ms=4.58e-4
+warm_ttfl_ms=11.405979
+prefill_ms=1522.121107
+decode_ms=401.098761
+prefill_tok_s=84.09317721917643
+decode_tok_s=79.78084978427545
+session_close_ms=0.145003
+mapping_close_ms=3.659936
+M455 PERSISTENT BENCHMARK: PASS
+         169588 combinator file size
+          30899 cells at start
+       50000000 cells heap size (800000000 bytes)
+      397420792 cells allocated (781.7 Mbyte/s)
+             10 GCs
+          47202 max cells used
+      350876521 reductions (43.1 Mred/s)
+           3508 yields (0 resched)
+              0 functions compiled (0 bytes of code)
+             24 array alloc
+             23 array free
+        1989203 foreign alloc
+        1989203 foreign free
+            509 bytestring alloc (max 508)
+          13830 bytestring alloc bytes (max 13830)
+            509 bytestring free
+              1 thread create
+              1 thread reap
+              0 foreign calls on other OS threads (max 0 threads)
+              0 stableptr alloc
+              0 stableptr free
+              0 weakptr alloc
+              0 weakptr free
+             74 case arity entries (3420 bytes)
+           8.13s total expired time
+           0.07s gc expired time = 0.9% (0.00s mark + 0.07s scan)
+           0.00s jit compiler expired time = 0.0%
+ GC reductions A=1265, K=54, I=626, int=6893, flip=107, BI=33, BxI=39, C'BxI=4, CC=18, C'I=0, C'BBCP=0, S'I=0, B'I=0, ZI=0, ZK=0, CI=0, KI=0, BK=1, BB=8, C_C=0
+ special reductions B'=0 K4=0 K3=0 K2=0 C'B=0, Z=0, R=0
+=== qwen-float context=512 ===
+context=512
+decode_count=32
+capacity=544
+trials=4
+load_ms=24.323941
+backend=halfvec
+session_init_ms=55.429703
+cold_ttfl_ms=44.001974
+trial=0
+reset_ms=8.33e-4
+warm_ttfl_ms=38.39409
+prefill_ms=22717.361057
+decode_ms=1620.585911
+prefill_tok_s=22.537829051329677
+decode_tok_s=19.745944835626798
+trial=1
+reset_ms=6.66e-4
+warm_ttfl_ms=36.643647
+prefill_ms=22622.76591
+decode_ms=1660.799259
+prefill_tok_s=22.632069042171334
+decode_tok_s=19.26783133276916
+trial=2
+reset_ms=5.42e-4
+warm_ttfl_ms=36.404477
+prefill_ms=22813.711511
+decode_ms=1661.734643
+prefill_tok_s=22.442643747516964
+decode_tok_s=19.25698554507418
+trial=3
+reset_ms=4.59e-4
+warm_ttfl_ms=36.583355
+prefill_ms=23012.997983
+decode_ms=1837.875474
+prefill_tok_s=22.24829639224846
+decode_tok_s=17.41140814636063
+session_close_ms=0.366712
+mapping_close_ms=4.947048
+M455 PERSISTENT BENCHMARK: PASS
+         169588 combinator file size
+          30887 cells at start
+       50000000 cells heap size (800000000 bytes)
+     1059890213 cells allocated (172.6 Mbyte/s)
+             24 GCs
+          67034 max cells used
+      942006524 reductions (9.6 Mred/s)
+           9420 yields (0 resched)
+              0 functions compiled (0 bytes of code)
+             24 array alloc
+             23 array free
+        5130260 foreign alloc
+        5130260 foreign free
+            509 bytestring alloc (max 508)
+          13830 bytestring alloc bytes (max 13830)
+            509 bytestring free
+              1 thread create
+              1 thread reap
+              0 foreign calls on other OS threads (max 0 threads)
+              0 stableptr alloc
+              0 stableptr free
+              0 weakptr alloc
+              0 weakptr free
+             74 case arity entries (3420 bytes)
+          98.23s total expired time
+           0.21s gc expired time = 0.2% (0.01s mark + 0.20s scan)
+           0.00s jit compiler expired time = 0.0%
+ GC reductions A=1265, K=54, I=4416, int=11696, flip=106, BI=33, BxI=39, C'BxI=4, CC=18, C'I=0, C'BBCP=0, S'I=0, B'I=0, ZI=0, ZK=0, CI=0, KI=0, BK=1, BB=8, C_C=0
+ special reductions B'=0 K4=0 K3=0 K2=0 C'B=0, Z=0, R=0
+=== qwen-dual context=512 ===
+context=512
+decode_count=32
+capacity=544
+trials=4
+load_ms=28.581319
+backend=dual-d4
+session_init_ms=78.205924
+cold_ttfl_ms=31.8061
+trial=0
+reset_ms=1.125e-3
+warm_ttfl_ms=19.561107
+prefill_ms=14066.412295
+decode_ms=1121.451908
+prefill_tok_s=36.39876247492005
+decode_tok_s=28.534438054565243
+trial=1
+reset_ms=5.83e-4
+warm_ttfl_ms=19.13456
+prefill_ms=14752.243107
+decode_ms=1219.315648
+prefill_tok_s=34.70658640088801
+decode_tok_s=26.244229746816142
+trial=2
+reset_ms=6.67e-4
+warm_ttfl_ms=19.543397
+prefill_ms=15339.318595
+decode_ms=1347.656413
+prefill_tok_s=33.37827536660536
+decode_tok_s=23.74492466426604
+trial=3
+reset_ms=6.67e-4
+warm_ttfl_ms=22.631013
+prefill_ms=15391.507885
+decode_ms=1325.985661
+prefill_tok_s=33.26509681997931
+decode_tok_s=24.1329909826227
+session_close_ms=0.288919
+mapping_close_ms=5.770557
+M455 PERSISTENT BENCHMARK: PASS
+         169588 combinator file size
+          30885 cells at start
+       50000000 cells heap size (800000000 bytes)
+     1329027891 cells allocated (328.2 Mbyte/s)
+             29 GCs
+          67560 max cells used
+     1133136892 reductions (17.5 Mred/s)
+          11331 yields (0 resched)
+              0 functions compiled (0 bytes of code)
+             26 array alloc
+             25 array free
+        5143687 foreign alloc
+        5143687 foreign free
+            509 bytestring alloc (max 508)
+          13830 bytestring alloc bytes (max 13830)
+            509 bytestring free
+              1 thread create
+              1 thread reap
+              0 foreign calls on other OS threads (max 0 threads)
+              0 stableptr alloc
+              0 stableptr free
+              0 weakptr alloc
+              0 weakptr free
+             74 case arity entries (3420 bytes)
+          64.80s total expired time
+           0.23s gc expired time = 0.4% (0.02s mark + 0.21s scan)
+           0.00s jit compiler expired time = 0.0%
+ GC reductions A=1265, K=54, I=4416, int=11700, flip=109, BI=33, BxI=39, C'BxI=4, CC=20, C'I=0, C'BBCP=0, S'I=0, B'I=0, ZI=0, ZK=0, CI=0, KI=0, BK=1, BB=8, C_C=0
+ special reductions B'=0 K4=0 K3=0 K2=0 C'B=0, Z=0, R=0
+=== smol-float context=512 ===
+context=512
+decode_count=32
+capacity=544
+trials=4
+load_ms=23.534772
+backend=halfvec
+session_init_ms=59.776084
+cold_ttfl_ms=293.456242
+trial=0
+reset_ms=1.708e-3
+warm_ttfl_ms=61.479309
+prefill_ms=11601.048318
+decode_ms=713.792472
+prefill_tok_s=44.133942551173504
+decode_tok_s=44.83095753355045
+trial=1
+reset_ms=1.25e-3
+warm_ttfl_ms=15.512943
+prefill_ms=9440.489006
+decode_ms=688.891687
+prefill_tok_s=54.2344787091636
+decode_tok_s=46.45142422802962
+trial=2
+reset_ms=5.0e-4
+warm_ttfl_ms=18.506556
+prefill_ms=9337.450916
+decode_ms=606.619009
+prefill_tok_s=54.83295222710866
+decode_tok_s=52.75139671727629
+trial=3
+reset_ms=1.042e-3
+warm_ttfl_ms=14.956521
+prefill_ms=9270.440636
+decode_ms=609.050532
+prefill_tok_s=55.229305715172266
+decode_tok_s=52.540796401438826
+session_close_ms=0.17921
+mapping_close_ms=4.303917
+M455 PERSISTENT BENCHMARK: PASS
+         169588 combinator file size
+          30899 cells at start
+       50000000 cells heap size (800000000 bytes)
+     1294056530 cells allocated (484.1 Mbyte/s)
+             28 GCs
+          54180 max cells used
+     1140815879 reductions (26.7 Mred/s)
+          11408 yields (0 resched)
+              0 functions compiled (0 bytes of code)
+             24 array alloc
+             23 array free
+        6663308 foreign alloc
+        6663308 foreign free
+            509 bytestring alloc (max 508)
+          13830 bytestring alloc bytes (max 13830)
+            509 bytestring free
+              1 thread create
+              1 thread reap
+              0 foreign calls on other OS threads (max 0 threads)
+              0 stableptr alloc
+              0 stableptr free
+              0 weakptr alloc
+              0 weakptr free
+             74 case arity entries (3420 bytes)
+          42.77s total expired time
+           0.29s gc expired time = 0.7% (0.03s mark + 0.27s scan)
+           0.00s jit compiler expired time = 0.0%
+ GC reductions A=1265, K=54, I=626, int=6893, flip=108, BI=33, BxI=39, C'BxI=4, CC=18, C'I=0, C'BBCP=0, S'I=0, B'I=0, ZI=0, ZK=0, CI=0, KI=0, BK=1, BB=8, C_C=0
+ special reductions B'=0 K4=0 K3=0 K2=0 C'B=0, Z=0, R=0
+=== qwen-float context=1024 ===
+context=1024
+decode_count=32
+capacity=1056
+trials=4
+load_ms=27.990815
+backend=halfvec
+session_init_ms=63.056657
+cold_ttfl_ms=53.300729
+trial=0
+reset_ms=1.0e-3
+warm_ttfl_ms=38.273666
+prefill_ms=56766.982616
+decode_ms=2282.901798
+prefill_tok_s=18.038654739267074
+decode_tok_s=14.017247709925366
+trial=1
+reset_ms=6.25e-4
+warm_ttfl_ms=37.780452
+prefill_ms=57561.941694
+decode_ms=2339.035788
+prefill_tok_s=17.7895319348954
+decode_tok_s=13.680850957548495
+trial=2
+reset_ms=5.0e-4
+warm_ttfl_ms=39.410337
+prefill_ms=57611.122493
+decode_ms=2295.841207
+prefill_tok_s=17.774345572322783
+decode_tok_s=13.938246209028863
+trial=3
+reset_ms=6.67e-4
+warm_ttfl_ms=38.331659
+prefill_ms=56806.658917
+decode_ms=2364.023821
+prefill_tok_s=18.02605573927808
+decode_tok_s=13.536242619781959
+session_close_ms=0.574588
+mapping_close_ms=5.869219
+M455 PERSISTENT BENCHMARK: PASS
+         169588 combinator file size
+          30889 cells at start
+       50000000 cells heap size (800000000 bytes)
+     2031181351 cells allocated (136.4 Mbyte/s)
+             43 GCs
+          80050 max cells used
+     1804855591 reductions (7.6 Mred/s)
+          18048 yields (0 resched)
+              0 functions compiled (0 bytes of code)
+             24 array alloc
+             23 array free
+        9916451 foreign alloc
+        9916451 foreign free
+            509 bytestring alloc (max 508)
+          13830 bytestring alloc bytes (max 13830)
+            509 bytestring free
+              1 thread create
+              1 thread reap
+              0 foreign calls on other OS threads (max 0 threads)
+              0 stableptr alloc
+              0 stableptr free
+              0 weakptr alloc
+              0 weakptr free
+             74 case arity entries (3420 bytes)
+         238.34s total expired time
+           0.45s gc expired time = 0.2% (0.04s mark + 0.41s scan)
+           0.00s jit compiler expired time = 0.0%
+ GC reductions A=1265, K=54, I=4416, int=11699, flip=108, BI=33, BxI=39, C'BxI=4, CC=18, C'I=0, C'BBCP=0, S'I=0, B'I=0, ZI=0, ZK=0, CI=0, KI=0, BK=1, BB=8, C_C=0
+ special reductions B'=0 K4=0 K3=0 K2=0 C'B=0, Z=0, R=0
+=== qwen-dual context=1024 ===
+context=1024
+decode_count=32
+capacity=1056
+trials=4
+load_ms=36.191408
+backend=dual-d4
+session_init_ms=114.869407
+cold_ttfl_ms=41.044744
+trial=0
+reset_ms=1.959e-3
+warm_ttfl_ms=25.523271
+prefill_ms=39156.149181
+decode_ms=1752.493897
+prefill_tok_s=26.15170340848743
+decode_tok_s=18.25969268981711
+trial=1
+reset_ms=4.58e-4
+warm_ttfl_ms=19.649438
+prefill_ms=41882.229362
+decode_ms=1755.488705
+prefill_tok_s=24.449510343617987
+decode_tok_s=18.22854223377074
+trial=2
+reset_ms=6.25e-4
+warm_ttfl_ms=19.62293
+prefill_ms=37956.467352
+decode_ms=1734.070008
+prefill_tok_s=26.978274624549417
+decode_tok_s=18.453695555756365
+trial=3
+reset_ms=5.42e-4
+warm_ttfl_ms=19.458471
+prefill_ms=39451.194864
+decode_ms=1754.761365
+prefill_tok_s=25.95612131723849
+decode_tok_s=18.236097875337027
+session_close_ms=0.842841
+mapping_close_ms=5.201589
+M455 PERSISTENT BENCHMARK: PASS
+         169588 combinator file size
+          30887 cells at start
+       50000000 cells heap size (800000000 bytes)
+     2549652785 cells allocated (246.2 Mbyte/s)
+             54 GCs
+          81076 max cells used
+     2172535345 reductions (13.1 Mred/s)
+          21725 yields (0 resched)
+              0 functions compiled (0 bytes of code)
+             26 array alloc
+             25 array free
+        9940115 foreign alloc
+        9940115 foreign free
+            509 bytestring alloc (max 508)
+          13830 bytestring alloc bytes (max 13830)
+            509 bytestring free
+              1 thread create
+              1 thread reap
+              0 foreign calls on other OS threads (max 0 threads)
+              0 stableptr alloc
+              0 stableptr free
+              0 weakptr alloc
+              0 weakptr free
+             74 case arity entries (3420 bytes)
+         165.73s total expired time
+           0.48s gc expired time = 0.3% (0.06s mark + 0.43s scan)
+           0.00s jit compiler expired time = 0.0%
+ GC reductions A=1265, K=54, I=4416, int=11703, flip=108, BI=33, BxI=39, C'BxI=4, CC=20, C'I=0, C'BBCP=0, S'I=0, B'I=0, ZI=0, ZK=0, CI=0, KI=0, BK=1, BB=8, C_C=0
+ special reductions B'=0 K4=0 K3=0 K2=0 C'B=0, Z=0, R=0
+=== smol-float context=1024 ===
+context=1024
+decode_count=32
+capacity=1056
+trials=4
+load_ms=23.620467
+backend=halfvec
+session_init_ms=50.784551
+cold_ttfl_ms=280.551833
+trial=0
+reset_ms=6.083e-3
+warm_ttfl_ms=75.64253
+prefill_ms=19886.322725
+decode_ms=715.982884
+prefill_tok_s=51.49267736224973
+decode_tok_s=44.693805836844554
+trial=1
+reset_ms=7.5e-4
+warm_ttfl_ms=12.977953
+prefill_ms=19407.96449
+decode_ms=719.163684
+prefill_tok_s=52.761844269017416
+decode_tok_s=44.49612892299495
+trial=2
+reset_ms=6.25e-4
+warm_ttfl_ms=12.573618
+prefill_ms=18943.452191
+decode_ms=703.142193
+prefill_tok_s=54.05561719560812
+decode_tok_s=45.50999828849696
+trial=3
+reset_ms=5.42e-4
+warm_ttfl_ms=12.489867
+prefill_ms=18731.965745
+decode_ms=716.900405
+prefill_tok_s=54.665912480292114
+decode_tok_s=44.636604717778056
+session_close_ms=0.158418
+mapping_close_ms=4.284624
+M455 PERSISTENT BENCHMARK: PASS
+         169588 combinator file size
+          30901 cells at start
+       50000000 cells heap size (800000000 bytes)
+     2490248921 cells allocated (496.1 Mbyte/s)
+             52 GCs
+          69555 max cells used
+     2194747064 reductions (27.3 Mred/s)
+          21947 yields (0 resched)
+              0 functions compiled (0 bytes of code)
+             24 array alloc
+             23 array free
+       12895399 foreign alloc
+       12895399 foreign free
+            509 bytestring alloc (max 508)
+          13830 bytestring alloc bytes (max 13830)
+            509 bytestring free
+              1 thread create
+              1 thread reap
+              0 foreign calls on other OS threads (max 0 threads)
+              0 stableptr alloc
+              0 stableptr free
+              0 weakptr alloc
+              0 weakptr free
+             74 case arity entries (3420 bytes)
+          80.31s total expired time
+           0.56s gc expired time = 0.7% (0.04s mark + 0.51s scan)
+           0.00s jit compiler expired time = 0.0%
+ GC reductions A=1265, K=54, I=626, int=6895, flip=107, BI=33, BxI=39, C'BxI=4, CC=18, C'I=0, C'BBCP=0, S'I=0, B'I=0, ZI=0, ZK=0, CI=0, KI=0, BK=1, BB=8, C_C=0
+ special reductions B'=0 K4=0 K3=0 K2=0 C'B=0, Z=0, R=0

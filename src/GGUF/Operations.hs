@@ -4,6 +4,7 @@ module GGUF.Operations
     , readRowsInto, readRowInto, embeddingLookup
     ) where
 import GGUF.Storage
+import Runtime.Storage (validFloatCapacity)
 import GGUF.Tensor (GGMLType(F32,Q8_0))
 import Control.Exception (bracket)
 import Control.Monad (unless)
@@ -26,7 +27,7 @@ bad s = ioError (userError ("GGUF operations: " ++ s))
 -- Single-threaded scoped workspace; capacity is in Float elements.
 withFloatBuffer :: Integer -> (FloatBuffer -> IO a) -> IO a
 withFloatBuffer n action = do
-    unless (n > 0 && n*4 <= toInteger (maxBound :: Int)) (bad "invalid capacity")
+    unless (validFloatCapacity n) (bad "invalid capacity")
     bracket (mallocBytes (fromInteger (n*4))) free $ \p -> do
         unless (p /= nullPtr) (bad "allocation failed")
         bracket (newIORef True) (\r -> writeIORef r False) $ \r ->
