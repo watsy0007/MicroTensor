@@ -10,6 +10,7 @@ import Runtime.Session
 import Runtime.Backend (withPrepared)
 import Control.Exception (bracket)
 import Control.Monad (unless, forM_)
+import System.IO (hPutStrLn, stderr)
 import Data.IORef
 import Data.Int (Int64)
 import Data.Word (Word8)
@@ -22,7 +23,10 @@ data Plan
 data Buffer
 type B = Ptr Buffer
 type P = Ptr Plan
-data Weight = Weight StorageView B
+data Weight = Weight StorageView B CSize
+foreign import ccall "mt_metal_buffer_file" fileBuffer :: Ptr Context -> CInt -> CSize -> IO B
+foreign import ccall "mt_plan_matvec_at" matvecAt :: P -> B -> CSize -> B -> B -> CUInt -> CUInt -> CUInt -> IO CInt
+foreign import ccall "mt_plan_copy_at" copyAt :: P -> B -> CSize -> B -> CSize -> CSize -> IO CInt
 foreign import ccall "mt_metal_create" create :: IO (Ptr Context)
 foreign import ccall "mt_metal_destroy" destroy :: Ptr Context -> IO ()
 foreign import ccall "mt_metal_buffer_alloc" alloc :: Ptr Context -> CSize -> IO B
@@ -34,7 +38,6 @@ foreign import ccall "mt_plan_begin" begin :: P -> IO CInt
 foreign import ccall "mt_plan_end" end :: P -> IO CInt
 foreign import ccall "mt_plan_abort" abort :: P -> IO ()
 foreign import ccall "mt_plan_copy" blit :: P -> B -> B -> CSize -> CSize -> IO CInt
-foreign import ccall "mt_plan_matvec" matvec :: P -> B -> B -> B -> CUInt -> CUInt -> CUInt -> IO CInt
 foreign import ccall "mt_plan_op" op :: P -> CUInt -> B -> B -> B -> CUInt -> CUInt -> CUInt -> CFloat -> IO CInt
 foreign import ccall "mt_plan_attention" attention :: P -> B -> B -> B -> B -> B -> CUInt -> CUInt -> CUInt -> CUInt -> IO CInt
 foreign import ccall "mt_q8_dequant" dequant :: Ptr Word8 -> Int64 -> Ptr Float -> Int64 -> IO CInt
@@ -63,6 +66,11 @@ withMetalSession m cap emit action = do
     bracket (checked "Metal context" create) destroy $ \ctx ->
       bracket (checked "Metal plan" (planCreate ctx)) planFree $ \p ->
        bracket (newIORef []) (\r -> readIORef r >>= mapM_ release) $ \arena -> do
+        (shared, base) <- withMappingFile m $ \fd size src -> do
+            b <- fileBuffer ctx fd (fromIntegral size)
+            unless (b == nullPtr) (writeIORef arena [b])
+            return (b, src)
+        hPutStrLn stderr (if shared == nullPtr then "metal_weights=copy" else "metal_weights=mapped")
         let bytes z = do
                 unless (z > 0 && z <= toInteger (maxBound :: Int)) (bad "buffer size overflow")
                 b <- checked "Metal buffer" (alloc ctx (fromInteger z))
@@ -72,12 +80,15 @@ withMetalSession m cap emit action = do
             buf z = bytes (4*z)
             resolve name = do
                 view <- openStorageView m name
-                b <- withStorageBytes view $ \size src -> do
-                    dst <- bytes size
-                    dp <- ptr dst
-                    copyBytes dp src (fromInteger size)
-                    return dst
-                return (Weight view b)
+                withStorageBytes view $ \size src -> do
+                    let off = src `minusPtr` base
+                    if shared /= nullPtr && off >= 0 && off `mod` 4 == 0 then
+                        return (Weight view shared (fromIntegral off))
+                    else do
+                        dst <- bytes size
+                        dp <- ptr dst
+                        copyBytes dp src (fromInteger size)
+                        return (Weight view dst 0)
             prepare plan bind use = mapM (prepareLayer bind) (planLayers plan) >>= use
         emb <- resolve "token_embd.weight"
         out <- if tied then return emb else resolve "output.weight"
@@ -95,17 +106,17 @@ withMetalSession m cap emit action = do
                       apply kind rows cols pos param a b tmp
                       cp (rows*cols) tmp a
                   else apply kind rows cols pos param a b a
-              embed (Weight view _) token dst = withRowBytes view token $ \size src -> do
+              embed (Weight view _ _) token dst = withRowBytes view token $ \size src -> do
                   dp <- ptr dst
                   case storageType (viewLayout view) of
                       F32 -> copyBytes dp src (fromInteger size)
                       Q8_0 -> ok "embedding" (dequant src (fromInteger size) (castPtr dp) (fromInteger d))
                       _ -> bad "unsupported embedding"
-              readWeight (Weight view b) dst = cp (rowWidth (viewLayout view)) b dst
-              project (Weight view b) src dst = do
+              readWeight (Weight view b off) dst = ok "weight copy" (copyAt p b off dst 0 (fromInteger (rowWidth (viewLayout view)*4)))
+              project (Weight view b off) src dst = do
                   let l = viewLayout view
                       variant = if storageType l == Q8_0 then 2 else 0
-                  ok "matvec" (matvec p b src dst (fromInteger (rowCount l)) (fromInteger (rowWidth l)) variant)
+                  ok "matvec" (matvecAt p b off src dst (fromInteger (rowCount l)) (fromInteger (rowWidth l)) variant)
               attend i pos qbuf kbuf vbuf dst = do
                   let (kc,vc) = caches !! fromInteger i
                       offset = fromInteger (pos*v*4)

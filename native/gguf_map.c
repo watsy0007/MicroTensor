@@ -20,6 +20,7 @@ void *mt_gguf_map_open(const char *path) {
     m->fd = fd;
     return m;
 }
+int mt_gguf_map_fd(void *map) { return ((struct mapping *)map)->fd; }
 int64_t mt_gguf_map_size(void *map) { return (int64_t)((struct mapping *)map)->size; }
 const uint8_t *mt_gguf_map_data(void *map) { return ((struct mapping *)map)->data; }
 void mt_gguf_map_close(void *map) { struct mapping *m = map; munmap(m->data,m->size); close(m->fd); free(m); }

@@ -6,6 +6,7 @@
 #include <unistd.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/mman.h>
 struct MTMetal { void *device, *queue, *pipeline; size_t live, peak, count; int profile; };
 struct MTMetalBuffer { void *object; size_t bytes; MTMetal *owner; };
 MTMetal *mt_metal_create(void) {
@@ -48,7 +49,23 @@ MTMetalBuffer *mt_metal_buffer_wrap(MTMetal *c, void *ptr, size_t n) {
     if (!c || !ptr || !n || page <= 0 || (uintptr_t)ptr % page || n % page) return NULL;
     @autoreleasepool { id<MTLDevice> d = (__bridge id)c->device; if (n > d.maxBufferLength) return NULL; return wrap(c, [d newBufferWithBytesNoCopy:ptr length:n options:MTLResourceStorageModeShared deallocator:nil], n); }
 }
-void *mt_metal_buffer_data(MTMetalBuffer *b) { return b ? [(__bridge id<MTLBuffer>)b->object contents] : NULL; }
+MTMetalBuffer *mt_metal_buffer_file(MTMetal *c, int fd, size_t n) {
+    const char *mode = getenv("MT_METAL_WEIGHTS");
+    if (mode && strcmp(mode, "copy") == 0) return NULL;
+    long page = sysconf(_SC_PAGESIZE);
+    if (!c || fd < 0 || !n || page <= 0 || n > SIZE_MAX-(size_t)page+1) return NULL;
+    size_t rounded = ((n+(size_t)page-1)/(size_t)page)*(size_t)page;
+    @autoreleasepool {
+        id<MTLDevice> d = (__bridge id)c->device;
+        if (rounded > d.maxBufferLength) return NULL;
+        void *p = mmap(NULL, rounded, PROT_READ|PROT_WRITE, MAP_PRIVATE, fd, 0);
+        if (p == MAP_FAILED) return NULL;
+        id<MTLBuffer> b = [d newBufferWithBytesNoCopy:p length:rounded options:MTLResourceStorageModeShared deallocator:^(void *address, NSUInteger length) { munmap(address,length); }];
+        if (!b) { munmap(p,rounded); return NULL; }
+        return wrap(c,b,n);
+    }
+}
+void *mt_metal_buffer_data(MTMetalBuffer *b) { @autoreleasepool { return b ? [(__bridge id<MTLBuffer>)b->object contents] : NULL; } }
 void mt_metal_buffer_free(MTMetalBuffer *b) { if (b) { b->owner->live -= b->bytes; b->owner->count--; @autoreleasepool { (void)CFBridgingRelease(b->object); free(b); } } }
 int mt_metal_add_one(MTMetal *c, MTMetalBuffer *b, size_t n, unsigned repeats) {
     if (!c || !b || !n || n > b->bytes / sizeof(float) || n > UINT32_MAX || !repeats) return -1;
