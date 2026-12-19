@@ -86,13 +86,15 @@ withMetalSession m cap emit action = do
           x <- buf d; z <- buf d; w <- buf (max d k)
           vb <- buf v; ab <- buf q; qb <- buf q; kb <- buf v
           y <- buf d; g <- buf f; u <- buf f; logits <- buf n
-          tmp <- buf (maximum [d,f,q,v]); scores <- buf (h*cap)
+          tmp <- buf (max d q); scores <- buf (h*cap)
           caches <- mapM (\_ -> do a <- buf (cap*v); b <- buf (cap*v); return (a,b)) [1..blocks s]
           let cp count src dst = ok "copy" (blit p src dst 0 (fromInteger (count*4)))
               apply kind rows cols pos param a b dst = ok "elementwise" (op p kind a b dst (fromInteger rows) (fromInteger cols) (fromInteger pos) (realToFrac param))
-              inplace kind rows cols pos param a b = do
-                  apply kind rows cols pos param a b tmp
-                  cp (rows*cols) tmp a
+              inplace kind rows cols pos param a b =
+                  if kind == 0 then do
+                      apply kind rows cols pos param a b tmp
+                      cp (rows*cols) tmp a
+                  else apply kind rows cols pos param a b a
               embed (Weight view _) token dst = withRowBytes view token $ \size src -> do
                   dp <- ptr dst
                   case storageType (viewLayout view) of
