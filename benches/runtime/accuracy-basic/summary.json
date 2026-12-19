@@ -1,0 +1,33 @@
+{
+  "dual": {
+    "positions": 21,
+    "passed": 21,
+    "worst_l2": {
+      "group": "A4",
+      "mode": "dual",
+      "position": 0,
+      "token": 100,
+      "relative_l2": 0.004530393576437804,
+      "cosine": 0.9999921085431291,
+      "max_abs": 0.06844949722290039,
+      "top1": 1,
+      "top10": 10,
+      "top100": 100,
+      "passed": true
+    },
+    "worst_cosine": {
+      "group": "A4",
+      "mode": "dual",
+      "position": 0,
+      "token": 100,
+      "relative_l2": 0.004530393576437804,
+      "cosine": 0.9999921085431291,
+      "max_abs": 0.06844949722290039,
+      "top1": 1,
+      "top10": 10,
+      "top100": 100,
+      "passed": true
+    },
+    "top1": 21
+  }
+}

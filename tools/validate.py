@@ -23,9 +23,6 @@ args = parser.parse_args()
 
 base = args.baseline.resolve()
 
-if not base.is_file() or not os.access(base, os.X_OK):
-    parser.error('Historical baseline executable missing or not executable')
-
 if args.reference_only or args.suite in ('all', 'runtime'):
     if not base.is_file() or not os.access(base, os.X_OK):
         parser.error(
@@ -33,15 +30,10 @@ if args.reference_only or args.suite in ('all', 'runtime'):
         )
 
 root = Path('benches/runtime/prefill')
-root.mkdir(parents=True, exist_ok=True)
 
 cache = Path('benches/runtime/reference')
-cache.mkdir(parents=True, exist_ok=True)
 
 summary = root / 'summary.json'
-
-if not args.reference_only:
-    summary.unlink(missing_ok=True)
 
 exe = Path('build/validate-prefill').resolve()
 session = Path('build/validate-session').resolve()
@@ -275,6 +267,11 @@ def equal(got, ref):
     )
 
 def validate_runtime():
+    root.mkdir(parents=True, exist_ok=True)
+    cache.mkdir(parents=True, exist_ok=True)
+    if not args.reference_only:
+        summary.unlink(missing_ok=True)
+
     rows = []
     session_positions = 0
     session_passed = 0
@@ -423,7 +420,8 @@ ACCURACY_FIXTURES = Path(
     'tests/fixtures/accuracy-tokens.json'
 )
 
-ACCURACY_ROOT = Path('benches/runtime/accuracy')
+ACCURACY_ROOT = Path('benches/runtime/accuracy-basic'
+                     if args.basic else 'benches/runtime/accuracy')
 
 
 def accuracy_metrics(x, y):
