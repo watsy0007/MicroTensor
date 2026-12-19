@@ -1,5 +1,5 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
-module StorageCPU (runPersistentResult, nativeArgmax, nativeSample, compileMany, runPersistentManyInto, runManyInto, outputShapes, withPersistentBindings, PersistentSession, runPersistentInto, runPersistent, forcePlan, Plan, Session, Buffer, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
+module StorageCPU (withGeneratedSession, Generated, runPersistentResult, nativeArgmax, nativeSample, compileMany, runPersistentManyInto, runManyInto, outputShapes, withPersistentBindings, PersistentSession, runPersistentInto, runPersistent, forcePlan, Plan, Session, Buffer, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
 import Tensor
 import Runtime.Plan
 import Runtime.Backend (withPrepared)
@@ -201,7 +201,14 @@ runPersistent :: PersistentSession -> IO [Float]
 runPersistent (PersistentSession session pins) = withPins pins (runSession session)
 
 sessionBindings borrow = sessionBindingsMode (if borrow then 1 else 0)
-sessionBindingsMode mode plan@(Plan n ts env out _) bindings action = bracket (mallocArray (max 1 n)) free $ \arena ->
+sessionBindingsMode mode = sessionBindingsGenerated (\_ _ _ _ -> return Nothing) mode
+
+-- Optional prepared dispatch; the default path remains the interpreter.
+type Generated = [(NodeId,View)] -> Task -> Ptr Float -> Ptr (Ptr Float) -> IO (Maybe (IO ()))
+withGeneratedSession :: Generated -> Plan -> (Session -> IO a) -> IO a
+withGeneratedSession gen plan = sessionBindingsGenerated gen 0 plan []
+
+sessionBindingsGenerated gen mode plan@(Plan n ts env out _) bindings action = bracket (mallocArray (max 1 n)) free $ \arena ->
     bracket (mallocArray (maximum (map (numel . shape) out))) free $ \result ->
     inputs ts [] $ \roots ->
     let ptr a = let View r o _ _ = get a env in case lookup r roots of Just p -> advancePtr p o; Nothing -> advancePtr arena o
@@ -238,8 +245,12 @@ sessionBindingsMode mode plan@(Plan n ts env out _) bindings action = bracket (m
           copy a=withInts (sh a) $ \ds -> withInts (steps a) $ \ss -> next (cCopy p (ptr a) count (i64 (length (sh a))) ds ss)
           reduce a axis mx=withInts s $ \ds -> withInts (steps a) $ \ss -> next (cReduce p (ptr a) count rank ds ss (i64 axis) (i64 (sh a !! axis)) mx)
       in case t of
-        Fused _ _ e -> let code=encode env s e; len=length code `div` (length s+2) in
-            withInts s $ \ds -> withInts code $ \cs -> bracket (mallocArray len) free $ \stack -> next (cFuse p table count rank ds cs (i64 len) stack)
+        Fused _ _ e -> do
+            generated <- gen env t p table
+            case generated of
+                Just cmd -> next cmd
+                Nothing -> let code=encode env s e; len=length code `div` (length s+2) in
+                    withInts s $ \ds -> withInts code $ \cs -> bracket (mallocArray len) free $ \stack -> next (cFuse p table count rank ds cs (i64 len) stack)
         Plain (Node _ _ op) -> case op of
             External _ -> next (return ())
             Input _ -> next (return ())
