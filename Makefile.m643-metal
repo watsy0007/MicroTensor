@@ -1,0 +1,8 @@
+include Makefile.m642-metal
+PKG_CONFIG ?= pkg-config
+.PHONY: build-m643-metal
+build-m643-metal: build-m642-metal
+	$(PKG_CONFIG) --exists libpcre2-8 icu-uc
+	xcrun --sdk macosx clang++ -arch arm64 -std=c++17 -O3 $(shell $(PKG_CONFIG) --cflags libpcre2-8 icu-uc) -c native/bpe.cpp -o $(OUT)/bpe.o
+	$(CC) $(FLAGS) $(HEADERS54) -DMT642_METAL -include native/generated_m642.h -include native/generation.h -include native/bpe.h -c $(OUT)/generate-gguf-m643.c -o $(OUT)/generate-gguf-m643.o
+	$(CC) $(FLAGS) $(RTS)/main.c $(OUT)/eval.o $(wildcard $(RTS)/eval_asm.S) $(OUT)/generate-gguf-m643.o $(OUT)/metal-plan.o $(NATIVE54) native/generation.c $(OUT)/bpe.o $(shell $(PKG_CONFIG) --libs libpcre2-8 icu-uc) -lc++ -framework Foundation -framework Metal -lm -o $(OUT)/generate-gguf-m643

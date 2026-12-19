@@ -1,0 +1,7 @@
+include Makefile.m642
+.PHONY: build-m643-cpu export-m643-metal
+build-m643-cpu: LDLIBS += $(BPE_LIBS)
+build-m643-cpu: build-m642-cpu build/bpe.o build/generation.o
+	$(call mhs-build,GenerateGGUFM643,build/generate-gguf-m643,-iapp,$(M642_HEADERS) native/generation.h native/bpe.h,$(M642_OBJECTS) build/generated/m642.o build/generation.o build/bpe.o)
+export-m643-metal: export-m642-metal
+	$(MHS) -isrc -iapp GenerateMetalGGUFM643 -obuild/macos/generate-gguf-m643.c
