@@ -47,7 +47,13 @@ lowerTask env (P.Fused _ s e) = do
         Nothing -> Left "missing kernel view"
     lower (P.U u a) = fmap (Unary u) (lower a)
     lower (P.B b a c) = do x <- lower a; y <- lower c; return (Binary b x y)
+lowerTask env (P.Reduced _ [rows,1] op d e) = lowerReduction (reduceOp op) rows d env e
+lowerTask env (P.RowFused _ [rows,cols] op d e r ep)
+    | cols == d = lowerRowFusion (reduceOp op) rows d env e r ep
 lowerTask _ _ = Left "not a fused task"
+
+reduceOp P.SumRows = ReduceSum
+reduceOp P.MaxRows = ReduceMax
 
 -- Last-axis reduction over a logical [rows, cols] expression.
 -- Slots are already bound to view origins, as in elementwise launches.

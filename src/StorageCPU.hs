@@ -1,5 +1,5 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
-module StorageCPU (withGeneratedSession, Generated, runPersistentResult, nativeArgmax, nativeSample, compileMany, runPersistentManyInto, runManyInto, outputShapes, withPersistentBindings, PersistentSession, runPersistentInto, runPersistent, forcePlan, Plan, Session, Buffer, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
+module StorageCPU (compileGenerated, withGeneratedSession, Generated, runPersistentResult, nativeArgmax, nativeSample, compileMany, runPersistentManyInto, runManyInto, outputShapes, withPersistentBindings, PersistentSession, runPersistentInto, runPersistent, forcePlan, Plan, Session, Buffer, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
 import Tensor
 import Runtime.Plan
 import Runtime.Backend (withPrepared)
@@ -37,6 +37,8 @@ forcePlan (Plan n ts env out mutable) = n `seq` foldl' (\z (t,o) -> forceTask t 
     ints = foldl' (\z x -> x `seq` z) ()
     forceTask (Plain (Node i s op)) = i `seq` ints s `seq` op `seq` ints (refs op)
     forceTask (Fused i s e) = i `seq` ints s `seq` expr e
+    forceTask (Reduced i s op d e) = i `seq` ints s `seq` op `seq` d `seq` expr e
+    forceTask (RowFused i s op d e r ep) = i `seq` ints s `seq` op `seq` d `seq` expr e `seq` r `seq` expr ep
     expr (Load i) = i `seq` ()
     expr (U u a) = u `seq` expr a
     expr (B b a c) = b `seq` expr a `seq` expr c
@@ -78,10 +80,16 @@ leaves (U _ a) = leaves a
 leaves (B _ a b) = leaves a ++ leaves b
 tid (Plain (Node i _ _)) = i
 tid (Fused i _ _) = i
+tid (Reduced i _ _ _ _) = i
+tid (RowFused i _ _ _ _ _ _) = i
 tshape (Plain (Node _ s _)) = s
 tshape (Fused _ s _) = s
+tshape (Reduced _ s _ _ _) = s
+tshape (RowFused _ s _ _ _ _ _) = s
 deps (Plain (Node _ _ op)) = refs op
 deps (Fused _ _ e) = leaves e
+deps (Reduced _ _ _ _ e) = leaves e
+deps (RowFused _ _ _ _ e r ep) = leaves e ++ filter (/= r) (leaves ep)
 data Index a = Empty | Branch Int a (Index a) (Index a)
 index xs = fst (build (length xs) xs) where
     build 0 ys = (Empty,ys)
@@ -99,15 +107,21 @@ compile = compileWith []
 compileWith :: [NodeId] -> Graph Tensor -> Either String Plan
 compileWith mutable g = do
     (out,ns) <- runStorageGraphMany (fmap (:[]) g)
-    compileNodes mutable out ns
+    compileNodes False mutable out ns
 
 compileMany :: Graph [Tensor] -> Either String Plan
 compileMany g = do
     (out,ns) <- runStorageGraphMany g
     let (os,nodes) = cseGraph out ns
-    compileNodes [] os nodes
+    compileNodes False [] os nodes
 
-compileNodes mutable out ns = do
+compileGenerated :: Graph [Tensor] -> Either String Plan
+compileGenerated g = do
+    (out,ns) <- runStorageGraphMany g
+    let (os,nodes) = cseGraph out ns
+    compileNodes True [] os nodes
+
+compileNodes generated mutable out ns = do
     let table = index [(i,(s,op)) | Node i s op <- ns]
         counts = index [(head xs,length xs) | xs <- group (sort (map nodeId out ++ concat [refs op | Node _ _ op <- ns]))]
         uses a = case findIndex a counts of Just n -> n; Nothing -> 0
@@ -115,9 +129,25 @@ compileNodes mutable out ns = do
             Just (_,Unary u b) | depth > 0 && uses a == 1 -> U u (expr (depth-1) b)
             Just (_,Binary b x y) | depth > 0 && uses a == 1 -> B b (expr (depth-1) x) (expr (depth-1) y)
             _ -> Load a
+        reduction a = case findIndex a table of
+            Just ([rows,1],Sum 1 b) -> source rows SumRows b
+            Just ([rows,1],Maximum 1 b) -> source rows MaxRows b
+            _ -> Nothing
+        source rows op b = case findIndex b table of
+            Just ([r,d],_) | r == rows -> Just (rows,d,op,expr 4 b)
+            _ -> Nothing
+        -- Only a single row-local reduction, with matching rank-2 output.
+        -- Other consumers remain reachable through their original dependencies.
+        fuse i s e = case (generated,s,group (sort (leaves e))) of
+            (True,[rows,cols],ls) -> case [(a,d,op,p) | a:_ <- ls, uses a == 1,
+                Just (r,d,op,p) <- [reduction a], r == rows, d == cols] of
+                [(a,d,op,p)] -> RowFused i s op d p a e
+                _ -> Fused i s e
+            _ -> Fused i s e
         task n@(Node i s op) = case op of
-            Unary u a -> Fused i s (U u (expr 4 a))
-            Binary b a c -> Fused i s (B b (expr 4 a) (expr 4 c))
+            Unary u a -> fuse i s (U u (expr 4 a))
+            Binary b a c -> fuse i s (B b (expr 4 a) (expr 4 c))
+            _ | generated, Just (_,d,r,p) <- reduction i -> Reduced i s r d p
             _ -> Plain n
         -- Reverse reachability removes inlined and dead nodes.
         (_,tasks) = foldl' (\(needed,ts) n@(Node i _ _) -> if i `elem` needed then let t=task n in (deps t ++ needed,t:ts) else (needed,ts)) (map nodeId out,[]) (reverse ns)
@@ -242,6 +272,11 @@ sessionBindingsGenerated gen mode plan@(Plan n ts env out _) bindings action = b
           sh a=let View _ _ dims _=get a env in dims
           steps a=let View _ _ _ st=get a env in st
           next cmd=prepare ptr table rest (cmd:acc) k
+          required=do
+              cmd <- gen env t p table
+              case cmd of
+                  Just c -> next c
+                  Nothing -> error "generated reduction requires AOT kernel"
           copy a=withInts (sh a) $ \ds -> withInts (steps a) $ \ss -> next (cCopy p (ptr a) count (i64 (length (sh a))) ds ss)
           reduce a axis mx=withInts s $ \ds -> withInts (steps a) $ \ss -> next (cReduce p (ptr a) count rank ds ss (i64 axis) (i64 (sh a !! axis)) mx)
       in case t of
@@ -251,6 +286,8 @@ sessionBindingsGenerated gen mode plan@(Plan n ts env out _) bindings action = b
                 Just cmd -> next cmd
                 Nothing -> let code=encode env s e; len=length code `div` (length s+2) in
                     withInts s $ \ds -> withInts code $ \cs -> bracket (mallocArray len) free $ \stack -> next (cFuse p table count rank ds cs (i64 len) stack)
+        Reduced _ _ _ _ _ -> required
+        RowFused _ _ _ _ _ _ _ -> required
         Plain (Node _ _ op) -> case op of
             External _ -> next (return ())
             Input _ -> next (return ())
