@@ -3,9 +3,10 @@ module GGUF.Mapped
     ( MappedModel, mappedDescriptor, withMappedModel
     , ResolvedTensor, resolveTensor, resolvedRange
     , withResolvedTensor
-    , withTensorView, tensorChecksum
+    , withTensorView, tensorChecksum, withMetadataArray
     ) where
 import GGUF.Reader
+import GGUF.Metadata
 import GGUF.Model
 import GGUF.Layout
 import Control.Exception (bracket)
@@ -72,3 +73,13 @@ withTensorView (MappedModel m p live) name action = do
 
 tensorChecksum :: MappedModel -> String -> IO Word64
 tensorChecksum m name = withTensorView m name $ \r p -> checksum p (fromInteger (rangeBytes r))
+
+-- Borrow only a validated metadata array, within the mapping lifetime.
+withMetadataArray :: MappedModel -> String -> MetadataType -> (Integer -> Integer -> Ptr Word8 -> IO a) -> IO a
+withMetadataArray (MappedModel m p live) key ty action = do
+    active <- readIORef live
+    unless active (ioError (userError "GGUF: mapping closed"))
+    case lookupMetadata key m of
+        Just (MetadataEntry _ _ (VArray et n off bytes)) | et == ty ->
+            action n bytes (p `plusPtr` fromInteger off)
+        _ -> ioError (userError ("GGUF: missing array " ++ key))

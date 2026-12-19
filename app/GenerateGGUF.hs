@@ -7,13 +7,14 @@ import GGUF.Mapped
 import GGUF.Metadata (MetadataEntry(..), MetadataValue(..))
 import GGUF.Model (lookupMetadata)
 import GGUF.Operations
+import qualified GGUF.Tokenizer as T
 import Control.Monad (unless, when)
 import Data.IORef
 import Data.Int (Int64)
 import Data.List (isSuffixOf)
 import Foreign.Ptr (Ptr)
 import System.Environment (getArgs)
-import System.IO (hFlush, stdout)
+import System.IO (hFlush, stdout, stderr, hPutStrLn)
 
 foreign import ccall "mt_greedy_token"
     greedy :: Ptr Float -> Int64 -> IO Int64
@@ -39,12 +40,25 @@ main = do
                 (Just ids, Just steps, "float") -> run path ids steps FloatActivation
                 (Just ids, Just steps, "dual") -> run path ids steps DualInt8Activation
                 _ -> usage
+        [path,"--encode",prompt] -> withMappedModel path $ \m -> T.withTokenizer m $ \t -> T.encode t prompt >>= print
+        [path,"--prompt",prompt,"--steps",ns,"--mode",ms] ->
+            case (natural ns, ms) of
+                (Just steps, "float") -> textRun path prompt steps FloatActivation
+                (Just steps, "dual") -> textRun path prompt steps DualInt8Activation
+                _ -> usage
         _ -> usage
   where
-    usage = bad "usage: generate-gguf MODEL --tokens ID,ID,... --steps N --mode float|dual"
+    usage = bad "usage: generate-gguf MODEL --tokens ID,ID,... or --prompt TEXT, then --steps N --mode float|dual; or --encode TEXT"
 
 run :: FilePath -> [Integer] -> Integer -> ComputeMode -> IO ()
-run path tokens steps mode = withMappedModel path $ \m -> do
+run path tokens steps mode = withMappedModel path $ \m ->
+    generate m tokens steps mode (\t -> putStrLn ("token=" ++ show t) >> hFlush stdout) putStrLn
+
+textRun path prompt steps mode = withMappedModel path $ \m -> T.withTokenizer m $ \t -> do
+    ids <- T.encode t prompt
+    generate m ids steps mode (T.emitToken t) (\s -> T.finishText t >> hPutStrLn stderr s)
+
+generate m tokens steps mode output status = do
     let desc = mappedDescriptor m
     spec <- readSpec desc
     eos <- case lookupMetadata "tokenizer.ggml.eos_token_id" desc of
@@ -60,13 +74,12 @@ run path tokens steps mode = withMappedModel path $ \m -> do
             t <- withBufferPtr b $ \p -> greedy p (fromInteger n)
             unless (t >= 0) (bad "nonfinite or empty logits")
             writeIORef next (Just (toInteger t))
-        loop session remaining = if remaining == 0 then putStrLn "stop=length" else do
+        loop session remaining = if remaining == 0 then status "stop=length" else do
             v <- readIORef next
             t <- maybe (bad "missing logits") return v
-            if t == eos then putStrLn "stop=eos" else do
-                putStrLn ("token=" ++ show t)
-                hFlush stdout
-                if remaining == 1 then putStrLn "stop=length" else do
+            if t == eos then status "stop=eos" else do
+                output t
+                if remaining == 1 then status "stop=length" else do
                     writeIORef next Nothing
                     decodeToken session t
                     loop session (remaining-1)
