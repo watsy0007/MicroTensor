@@ -4,6 +4,7 @@ module GGUF.Storage
     , StorageView, openStorageView, viewLayout
     , withStorageBytes, withRowBytes, withBlockBytes
     ) where
+import Runtime.Storage
 import GGUF.Tensor (GGMLType, TensorInfo(..), BlockLayout(..), blockLayout)
 import GGUF.Layout (TensorRange(..))
 import GGUF.Mapped
@@ -13,19 +14,7 @@ import GGUF.Mapped
 import Data.Word (Word8)
 import Foreign.Ptr (Ptr, plusPtr)
 
-data StorageLayout = StorageLayout GGMLType Integer Integer Integer Integer
-    deriving (Eq, Show)
-storageType :: StorageLayout -> GGMLType
-storageType (StorageLayout t _ _ _ _) = t
-rowWidth, rowCount, blockElements, blockBytes :: StorageLayout -> Integer
-rowWidth (StorageLayout _ w _ _ _) = w
-rowCount (StorageLayout _ _ r _ _) = r
-blockElements (StorageLayout _ _ _ n _) = n
-blockBytes (StorageLayout _ _ _ _ b) = b
-blocksPerRow, rowBytes, storageBytes :: StorageLayout -> Integer
-blocksPerRow l = rowWidth l `div` blockElements l
-rowBytes l = blocksPerRow l * blockBytes l
-storageBytes l = rowBytes l * rowCount l
+type StorageLayout = PhysicalLayout GGMLType
 
 storageLayout :: TensorInfo -> Maybe StorageLayout
 storageLayout t = case (tensorShape t, blockLayout (tensorType t)) of

@@ -1,6 +1,9 @@
 from pathlib import Path
 out=Path('build/profile-src');out.mkdir(parents=True,exist_ok=True)
-for p in Path("src").glob("*.hs"): (out/p.name).write_text(p.read_text())
+for p in Path("src").rglob("*.hs"):
+    dst = out / p.relative_to("src")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_text(p.read_text())
 def patch(name, changes):
     s=Path('src',name+'.hs').read_text()
     for a,b in changes:

@@ -1,6 +1,9 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
 module StorageCPU (runPersistentResult, nativeArgmax, nativeSample, compileMany, runPersistentManyInto, runManyInto, outputShapes, withPersistentBindings, PersistentSession, runPersistentInto, runPersistent, forcePlan, Plan, Session, Buffer, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
 import Tensor
+import Runtime.Plan
+import Runtime.Backend (withPrepared)
+import Runtime.Storage (validFloatCapacity)
 import Data.Int (Int64)
 import Foreign.Marshal.Utils (with)
 import Foreign.Storable (peek)
@@ -27,10 +30,6 @@ checkedPrefix action = do
     ok <- action
     unless (ok == 1) (error "invalid runtime context extent")
 
-data Expr = Load NodeId | U Unary Expr | B Binary Expr Expr
-data Task = Plain Node | Fused NodeId Shape Expr
-data View = View NodeId Int Shape [Int] deriving (Show)
-data Plan = Plan Int [(Task,Int)] [(NodeId,View)] [Tensor] [NodeId]
 -- Force plan structure without serializing it or forcing input float payloads.
 forcePlan :: Plan -> ()
 forcePlan (Plan n ts env out mutable) = n `seq` foldl' (\z (t,o) -> forceTask t `seq` o `seq` z) () ts `seq` foldl' (\z (i,View r o s st) -> i `seq` r `seq` o `seq` ints s `seq` ints st `seq` z) () env `seq` foldl' (\z t -> nodeId t `seq` ints (shape t) `seq` z) () out `seq` ints mutable
@@ -45,7 +44,7 @@ data Buffer = Buffer Int (MVar (Maybe (Ptr Float)))
 data Session = Session Plan (MVar (Maybe ([(NodeId,Ptr Float)], [IO ()], Ptr Float, [Ptr Float -> IO ()])))
 withBuffer :: Int -> (Buffer -> IO a) -> IO a
 withBuffer n action
-    | n <= 0 || n > (maxBound :: Int) `div` 4 = error "invalid buffer capacity"
+    | not (validFloatCapacity (toInteger n)) = error "invalid buffer capacity"
     | otherwise = bracket (mallocArray n >>= \p -> cFill p (i64 n) 0 >> newMVar (Just p)) close (action . Buffer n)
   where close v = modifyMVar_ v $ \p -> case p of Nothing -> return Nothing; Just q -> free q >> return Nothing
 withPtr (Buffer n v) count f = withMVar v $ \p -> case p of
@@ -177,7 +176,10 @@ withBorrowedBindings plan@(Plan _ ts _ _ _) bindings action = do
 -- execution, so closing a buffer before the session cannot cause a dangling read.
 data PersistentSession = PersistentSession Session [(Buffer,Int,Ptr Float)]
 withPersistentBindings :: Plan -> [(StorageId,Buffer)] -> (PersistentSession -> IO a) -> IO a
-withPersistentBindings plan@(Plan _ ts _ _ _) bindings action = do
+withPersistentBindings = withPrepared preparePersistent
+
+preparePersistent :: Plan -> [(StorageId,Buffer)] -> (PersistentSession -> IO a) -> IO a
+preparePersistent plan@(Plan _ ts _ _ _) bindings action = do
     let keys = [(key,numel sh) | (Plain (Node _ sh (External key)),_) <- ts]
     unless (all ((==1) . length) (group (sort (map fst keys)))) (error "duplicate persistent external key")
     pins <- mapM (\(key,n) -> case lookup key bindings of
