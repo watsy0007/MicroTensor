@@ -1,0 +1,47 @@
+mkdir -p build/macos
+xcrun --sdk macosx clang -arch arm64 -O3 -Wall -Wextra -fobjc-arc -Inative -c native/metal_matvec.m -o build/macos/metal-matvec.o
+xcrun --sdk macosx clang -arch arm64 -O3 -Wall -Wextra -Inative tools/metal_matvec_test.c build/macos/metal-matvec.o -framework Foundation -framework Metal -o build/macos/metal-matvec-test
+build/macos/metal-matvec-test
+PASS m=1 n=1 v=0 rel_l2=1.6215387e-08 max_abs=1.6540156e-09
+BENCH m=1 n=1 v=0 batch=1 median_us=330.000 weight_GB_s=0.000
+BENCH m=1 n=1 v=0 batch=10 median_us=15.100 weight_GB_s=0.000
+PASS m=1 n=1 v=1 rel_l2=1.6215387e-08 max_abs=1.6540156e-09
+BENCH m=1 n=1 v=1 batch=1 median_us=354.000 weight_GB_s=0.000
+BENCH m=1 n=1 v=1 batch=10 median_us=38.900 weight_GB_s=0.000
+PASS m=33 n=65 v=0 rel_l2=1.689217e-07 max_abs=4.0853831e-07
+BENCH m=33 n=65 v=0 batch=1 median_us=420.000 weight_GB_s=0.020
+BENCH m=33 n=65 v=0 batch=10 median_us=72.000 weight_GB_s=0.119
+PASS m=33 n=65 v=1 rel_l2=6.2177988e-08 max_abs=1.2411628e-07
+BENCH m=33 n=65 v=1 batch=1 median_us=360.000 weight_GB_s=0.024
+BENCH m=33 n=65 v=1 batch=10 median_us=41.000 weight_GB_s=0.209
+PASS m=896 n=896 v=0 rel_l2=5.5083131e-07 max_abs=7.8867711e-06
+BENCH m=896 n=896 v=0 batch=1 median_us=707.000 weight_GB_s=4.542
+BENCH m=896 n=896 v=0 batch=10 median_us=308.100 weight_GB_s=10.423
+PASS m=896 n=896 v=1 rel_l2=1.1335978e-07 max_abs=1.0584016e-06
+BENCH m=896 n=896 v=1 batch=1 median_us=430.000 weight_GB_s=7.468
+BENCH m=896 n=896 v=1 batch=10 median_us=211.800 weight_GB_s=15.162
+PASS m=1024 n=1024 v=0 rel_l2=5.8764866e-07 max_abs=9.2958446e-06
+BENCH m=1024 n=1024 v=0 batch=1 median_us=459.000 weight_GB_s=9.138
+BENCH m=1024 n=1024 v=0 batch=10 median_us=343.100 weight_GB_s=12.225
+PASS m=1024 n=1024 v=1 rel_l2=1.2095792e-07 max_abs=1.2858666e-06
+BENCH m=1024 n=1024 v=1 batch=1 median_us=407.000 weight_GB_s=10.305
+BENCH m=1024 n=1024 v=1 batch=10 median_us=248.700 weight_GB_s=16.865
+PASS m=3072 n=1024 v=0 rel_l2=5.7674208e-07 max_abs=9.7758063e-06
+BENCH m=3072 n=1024 v=0 batch=1 median_us=794.000 weight_GB_s=15.847
+BENCH m=3072 n=1024 v=0 batch=10 median_us=306.600 weight_GB_s=41.040
+PASS m=3072 n=1024 v=1 rel_l2=1.1593693e-07 max_abs=1.2388816e-06
+BENCH m=3072 n=1024 v=1 batch=1 median_us=626.000 weight_GB_s=20.100
+BENCH m=3072 n=1024 v=1 batch=10 median_us=265.100 weight_GB_s=47.465
+PASS m=1024 n=3072 v=0 rel_l2=1.0185177e-06 max_abs=3.4590328e-05
+BENCH m=1024 n=3072 v=0 batch=1 median_us=643.000 weight_GB_s=19.569
+BENCH m=1024 n=3072 v=0 batch=10 median_us=311.800 weight_GB_s=40.356
+PASS m=1024 n=3072 v=1 rel_l2=1.8399862e-07 max_abs=3.2008609e-06
+BENCH m=1024 n=3072 v=1 batch=1 median_us=377.000 weight_GB_s=33.376
+BENCH m=1024 n=3072 v=1 batch=10 median_us=161.700 weight_GB_s=77.816
+PASS m=8192 n=1024 v=0 rel_l2=5.8457475e-07 max_abs=1.2176773e-05
+BENCH m=8192 n=1024 v=0 batch=1 median_us=503.000 weight_GB_s=66.709
+BENCH m=8192 n=1024 v=0 batch=10 median_us=329.800 weight_GB_s=101.742
+PASS m=8192 n=1024 v=1 rel_l2=1.191147e-07 max_abs=1.4415498e-06
+BENCH m=8192 n=1024 v=1 batch=1 median_us=520.000 weight_GB_s=64.528
+BENCH m=8192 n=1024 v=1 batch=10 median_us=283.000 weight_GB_s=118.567
+M5.2.1 MATVEC: PASS

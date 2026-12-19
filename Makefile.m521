@@ -1,0 +1,7 @@
+include Makefile.metal
+.PHONY: metal-matvec-check
+metal-matvec-check:
+	mkdir -p $(OUT)
+	$(CC) -arch arm64 -O3 -Wall -Wextra -fobjc-arc -Inative -c native/metal_matvec.m -o $(OUT)/metal-matvec.o
+	$(CC) -arch arm64 -O3 -Wall -Wextra -Inative tools/metal_matvec_test.c $(OUT)/metal-matvec.o -framework Foundation -framework Metal -o $(OUT)/metal-matvec-test
+	$(OUT)/metal-matvec-test
