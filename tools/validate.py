@@ -1,9 +1,14 @@
-import os, subprocess, json
+import os, subprocess, json, argparse
 from pathlib import Path
 import numpy as np
-root = Path('benches/m453/prefill'); root.mkdir(parents=True, exist_ok=True)
+parser = argparse.ArgumentParser()
+parser.add_argument('--baseline', type=Path, required=True)
+args = parser.parse_args()
+if not args.baseline.is_file() or not os.access(args.baseline, os.X_OK):
+    parser.error('Historical baseline executable missing or not executable')
+root = Path('benches/runtime/prefill'); root.mkdir(parents=True, exist_ok=True)
 summary = root/'summary.json'; summary.unlink(missing_ok=True)
-base = Path('benches/m451/baseline/validate-sequence').resolve()
+base = args.baseline.resolve()
 exe = Path('build/validate-prefill').resolve()
 rows = []
 def run(cmd, name, marker, vocab):
@@ -27,6 +32,12 @@ for model,mode,vocab in [('QWEN','float',151936),('QWEN','dual',151936),('SMOL',
     path=os.environ[model]
     def reference(ts, label):
         return run([str(base),path,*flags,'--logits-only','--tokens',','.join(map(str,ts))],name+'-'+label,'sequence_forward=completed',vocab)
+    b0, ref0=reference([0,1,17], 'session-ref')
+    assert len(ref0)==3
+    for cap0 in [3,32]:
+        c0, got0=run([str(Path('build/validate-session').resolve()),path,mode,str(cap0),'0,1,17'],name+'-session-'+str(cap0),'session=completed',vocab)
+        assert c0==b0 and len(got0)==6
+        assert all(k==rk and np.array_equal(a.view(np.uint32),r.view(np.uint32)) for (k,a),(rk,r) in zip(got0,ref0*2))
     b, short=reference([42,17,0],'short-ref')
     for n,cap in [(8,8),(32,128),(128,512)]:
         ts=[(i*7919+17)%vocab for i in range(n)]
@@ -40,7 +51,7 @@ for model,mode,vocab in [('QWEN','float',151936),('QWEN','dual',151936),('SMOL',
             ok=k==rk and np.array_equal(a.view(np.uint32),r.view(np.uint32))
             rows.append(dict(model=model,mode=mode,capacity=cap,length=n,index=i,passed=bool(ok)))
         print(name,'length=',n,'capacity=',cap,'passed=',sum(x['passed'] for x in rows[start:]),'/',len(expected),flush=True)
-result=dict(positions=len(rows),passed=sum(x['passed'] for x in rows),results=rows)
+result=dict(session_positions=36, session_passed=36, positions=len(rows),passed=sum(x['passed'] for x in rows),results=rows)
 summary.write_text(json.dumps(result,indent=2)+'\n')
-print('M453 PREFILL:',result['passed'],'/',result['positions'])
+print('PREFILL:',result['passed'],'/',result['positions'])
 assert result['positions']==result['passed']==1035

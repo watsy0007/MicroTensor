@@ -1,15 +1,37 @@
 import json
+import os
+import subprocess
+import argparse
 import math
 import re
 from pathlib import Path
 from statistics import median
 
-root = Path("benches/m455/persistent")
+parser = argparse.ArgumentParser()
+parser.add_argument('--out', type=Path, default=Path('benches/runtime/benchmark'))
+parser.add_argument('--summarize-only', action='store_true')
+args = parser.parse_args()
+root = args.out
+root.mkdir(parents=True, exist_ok=True)
 out = root / "summary.json"
 out.unlink(missing_ok=True)
 
 modes = ["qwen-float", "qwen-dual", "smol-float"]
 contexts = [1, 32, 128, 512, 1024]
+
+if not args.summarize_only:
+    for context in contexts:
+        for name in modes:
+            model, mode = name.split('-')
+            path = os.environ[model.upper()]
+            with (root / f'{name}-c{context}.log').open('w') as log:
+                print(f'{name} context={context}', flush=True)
+                subprocess.run(['./build/benchmark-persistent', '+RTS', '-v', '-RTS', path, mode, str(context), '32', '4'], stdout=log, stderr=subprocess.STDOUT, check=True)
+    with (root / 'benchmark.log').open('w') as log:
+        for context in contexts:
+            for name in modes:
+                log.write(f'=== {name} context={context} ===\n')
+                log.write((root / f'{name}-c{context}.log').read_text())
 
 fixed_keys = [
     "load_ms",
@@ -145,7 +167,7 @@ for mode in modes:
     )
 
 summary = {
-    "stage": "M4.5.5-persistent",
+    "stage": "runtime-persistent",
     "heap": "default",
     "warmup_trials": 1,
     "measured_trials": 3,
