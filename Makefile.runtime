@@ -1,0 +1,17 @@
+.DEFAULT_GOAL := help
+.PHONY: help cpu metal-export metal metal-check
+help:
+	@printf '%s\n' 'cpu          Docker/Nix: CPU generation, benchmark, acceptance' 'metal-export Docker/Nix: export Metal programs' 'metal        macOS: build Metal programs' 'metal-check  macOS: native plan and attention tests'
+cpu:
+	$(MAKE) -f Makefile -f mk/acceptance.mk generate-gguf benchmark-persistent accept-cpu
+metal-export:
+	$(MAKE) -f Makefile.m542 metal-generate-export
+	$(MAKE) -f Makefile.m55 metal-benchmark-export
+	$(MAKE) -f Makefile.m552 accept-metal-export
+metal:
+	$(MAKE) -f Makefile.m542 metal-generate-build
+	$(MAKE) -f Makefile.m55 metal-benchmark-build
+	$(MAKE) -f Makefile.m552 accept-metal-build
+metal-check:
+	$(MAKE) -f Makefile.m53 metal-plan-check
+	$(MAKE) -f Makefile.m525 metal-attention-check
