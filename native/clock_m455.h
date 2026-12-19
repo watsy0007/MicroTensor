@@ -5,4 +5,6 @@
 
 int64_t mt455_now_ns(void);
 
+int64_t mt455_peak_rss(void);
+
 #endif

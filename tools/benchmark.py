@@ -4,30 +4,39 @@ import subprocess
 import argparse
 import math
 import re
+import platform
 from pathlib import Path
 from statistics import median
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--out', type=Path, default=Path('benches/runtime/benchmark'))
 parser.add_argument('--summarize-only', action='store_true')
+parser.add_argument('--backend', choices=['cpu','metal','all'], default='cpu')
 args = parser.parse_args()
+if args.backend == 'all' and not args.summarize_only:
+    parser.error('run cpu and metal separately, then summarize all')
 root = args.out
 root.mkdir(parents=True, exist_ok=True)
 out = root / "summary.json"
-out.unlink(missing_ok=True)
+
 
 modes = ["qwen-float", "qwen-dual", "smol-float"]
+metal_modes = ["qwen-metal", "smol-metal"]
+if args.backend == "metal": modes = metal_modes
+if args.backend == "all": modes += metal_modes
 contexts = [1, 32, 128, 512, 1024]
 
 if not args.summarize_only:
+    (root / f'environment-{args.backend}.json').write_text(json.dumps({'platform': platform.platform(), 'machine': platform.machine(), 'processor': platform.processor()}, indent=2))
     for context in contexts:
         for name in modes:
             model, mode = name.split('-')
             path = os.environ[model.upper()]
             with (root / f'{name}-c{context}.log').open('w') as log:
                 print(f'{name} context={context}', flush=True)
-                subprocess.run(['./build/benchmark-persistent', '+RTS', '-v', '-RTS', path, mode, str(context), '32', '4'], stdout=log, stderr=subprocess.STDOUT, check=True)
-    with (root / 'benchmark.log').open('w') as log:
+                exe = './build/macos/benchmark-persistent' if mode == 'metal' else './build/benchmark-persistent'
+                subprocess.run([exe, '+RTS', '-v', '-RTS', path, mode, str(context), '32', '4'], stdout=log, stderr=subprocess.STDOUT, check=True)
+    with (root / ('benchmark-' + args.backend + '.log')).open('w') as log:
         for context in contexts:
             for name in modes:
                 log.write(f'=== {name} context={context} ===\n')
@@ -97,6 +106,9 @@ def parse(path):
         m = re.search(pattern, text)
         return int(m[1].replace(",", "")) if m else None
 
+    rss = values("peak_rss_bytes")
+    assert len(rss) == 1 and rss[0] > 0, path
+    result["peak_rss_bytes"] = int(rss[0])
     result["rts"] = {
         "cells_allocated": rts_int(
             r"([\d,]+)\s+cells allocated"
@@ -119,7 +131,7 @@ print(
     f"{'load_ms':>10} {'init_ms':>10} "
     f"{'cold_ms':>10} {'warm_ms':>10} "
     f"{'pp_tok/s':>10} {'tg_tok/s':>10} "
-    f"{'reset_us':>10}"
+    f"{'reset_us':>10} {'rss_MiB':>10}"
 )
 
 for context in contexts:
@@ -141,7 +153,7 @@ for context in contexts:
             f"{row['warm_ttfl_ms']:10.3f} "
             f"{row['prefill_tok_s']:10.3f} "
             f"{row['decode_tok_s']:10.3f} "
-            f"{row['reset_ms']*1000:10.3f}"
+            f"{row['reset_ms']*1000:10.3f} {row['peak_rss_bytes']/1048576:10.2f}"
         )
 
 print("\n=== CONTEXT SCALING ===")
@@ -167,7 +179,8 @@ for mode in modes:
     )
 
 summary = {
-    "stage": "runtime-persistent",
+    "stage": "m551-unified",
+    "environments": {b: json.loads((root / f"environment-{b}.json").read_text()) for b in (["cpu", "metal"] if args.backend == "all" else [args.backend])},
     "heap": "default",
     "warmup_trials": 1,
     "measured_trials": 3,
@@ -176,6 +189,7 @@ summary = {
     "results": results,
 }
 
+out = root / ("summary.json" if args.backend == "all" else f"summary-{args.backend}.json")
 out.write_text(json.dumps(summary, indent=2) + "\n")
 
 print("\nM455 SUMMARY: PASS")
