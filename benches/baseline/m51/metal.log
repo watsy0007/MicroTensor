@@ -1,0 +1,10 @@
+mkdir -p build/macos
+xcrun --sdk macosx clang -arch arm64 -O3 -Wall -Wextra -fobjc-arc -Inative -c native/metal_runtime.m -o build/macos/metal-runtime.o
+xcrun --sdk macosx clang -arch arm64 -O3 -Wall -Wextra -Inative tools/metal_runtime_test.c build/macos/metal-runtime.o -framework Foundation -framework Metal -o build/macos/metal-runtime-test
+build/macos/metal-runtime-test
+CONTEXT LIFECYCLE: PASS
+SHARED BUFFER: PASS
+NOCOPY HEAP: PASS
+NOCOPY FILE MMAP: PASS
+single_us_per_dispatch=458.750 batch10_us_per_dispatch=37.350 speedup=12.282
+M5.1 CORE: PASS
