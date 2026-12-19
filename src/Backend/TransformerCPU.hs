@@ -44,64 +44,24 @@ withSession logger mode policy probe m count emit action = do
                     withFloatBuffer count $ \scores ->
                     withFloatBuffer d $ \y -> withFloatBuffer f $ \g -> withFloatBuffer f $ \u ->
                     withFloatBuffer (vocabulary s) $ \logits -> do
-                        let step pos token = do
-                                embeddingLookup emb token x
-                                emit (show pos ++ "_embedding") d x
-                                forM_ preparedLayers $ \(i, views) -> do
-                                    let normalize weight = do
-                                            readRowInto weight 0 w
-                                            copy d x z
-                                            rms d (epsilon s) w z
-                                        project name weight inp dst = do
-                                            let lastLayer = i == blocks s-1
-                                                gateFloat = policy == LastGateUpFloat || policy == LastFFNFloat || policy == LastFFNOutputFloat
-                                                downFloat = policy == LastDownFloat || policy == LastFFNFloat || policy == LastFFNOutputFloat
-                                                useFloat = lastLayer && ((gateFloat && (name == "ffn_gate" || name == "ffn_up")) || (downFloat && name == "ffn_down"))
-                                            if useFloat then floatMatVecInto fb weight inp dst else multiply weight inp dst
-                                            if lastLayer && (name == "ffn_gate" || name == "ffn_up" || name == "ffn_down") then
-                                                check (show pos ++ "_" ++ name) weight inp dst
-                                            else return ()
-                                    normalize (attnNorm views)
-                                    prepare d z
-                                    project "attn_q" (attnQ views) z qb
-                                    project "attn_k" (attnK views) z kb
-                                    project "attn_v" (attnV views) z vb
-                                    case qkNorm views of
-                                      Just (qn, kn) -> do
-                                        readRowInto qn 0 w
-                                        headNorm k (heads s) (epsilon s) w qb
-                                        readRowInto kn 0 w
-                                        headNorm k (kvHeads s) (epsilon s) w kb
-                                      Nothing -> return ()
-                                    rotate s pos (heads s) qb
-                                    rotate s pos (kvHeads s) kb
-                                    attend s count i pos qb kb vb kc vc scores ab
-                                    prepare q ab
-                                    project "attn_output" (attnOutput views) ab y
-                                    add d y x
-                                    emit (show pos ++ "_attn_" ++ show i) d x
-                                    let traceFF name n buf = if i == blocks s-1 then emit (show pos ++ "_ffn27_" ++ name) n buf else return ()
-                                    normalize (ffnNorm views)
-                                    traceFF "input" d z
-                                    prepare d z
-                                    project "ffn_gate" (ffnGate views) z g
-                                    project "ffn_up" (ffnUp views) z u
-                                    traceFF "gate" f g
-                                    traceFF "up" f u
-                                    gate f g u
-                                    traceFF "hidden" f g
-                                    prepare f g
-                                    project "ffn_down" (ffnDown views) g y
-                                    traceFF "down" d y
-                                    add d y x
-                                    emit (show pos ++ "_layer_" ++ show i) d x
-                                readRowInto finalNorm 0 w
-                                rms d (epsilon s) w x
-                                emit (show pos ++ "_final_norm") d x
-                                prepare d x
-                                if policy == LastFFNOutputFloat then floatMatVecInto fb out x logits else multiply out x logits
-                                check (show pos ++ "_output") out x logits
-                                emit (show pos ++ "_logits") (vocabulary s) logits
+                        let project i pos name weight inp dst = do
+                                let lastLayer = i == blocks s-1
+                                    gateFloat = policy == LastGateUpFloat || policy == LastFFNFloat || policy == LastFFNOutputFloat
+                                    downFloat = policy == LastDownFloat || policy == LastFFNFloat || policy == LastFFNOutputFloat
+                                    useFloat = lastLayer && ((gateFloat && (name == "ffn_gate" || name == "ffn_up")) || (downFloat && name == "ffn_down"))
+                                if useFloat then floatMatVecInto fb weight inp dst else multiply weight inp dst
+                                if lastLayer && (name == "ffn_gate" || name == "ffn_up" || name == "ffn_down") then
+                                    check (show pos ++ "_" ++ name) weight inp dst
+                                else return ()
+                            output pos weight inp dst = do
+                                if policy == LastFFNOutputFloat then floatMatVecInto fb weight inp dst else multiply weight inp dst
+                                check (show pos ++ "_output") weight inp dst
+                            ops = TransformerOps embeddingLookup (\weight -> readRowInto weight 0)
+                                copy add rms headNorm rotate
+                                (\i pos qbuf kbuf vbuf dst -> attend s count i pos qbuf kbuf vbuf kc vc scores dst)
+                                gate prepare project output emit
+                            buffers = TransformerBuffers x z w vb ab qb kb y g u logits
+                            step = transformerStep s preparedLayers emb finalNorm out ops buffers
                         withDecoderState count (vocabulary s) step action
         case mode of
             FloatActivation -> if probe then do
