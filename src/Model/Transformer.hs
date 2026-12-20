@@ -1,13 +1,14 @@
-module Model.Transformer where
+module Model.Transformer
+    ( LayerWeights(..), TransformerOps(..), TransformerBuffers(..)
+    , TransformerPlan(..), transformerPlan, prepareLayer
+    , transformerStep, prepareTransformerStep
+    ) where
+import Model.TransformerTypes
+import Model.FFNPlan
+import System.Environment (lookupEnv)
 import GGUF.Architecture (ModelSpec(..), Architecture(..))
 import Control.Monad (forM_)
 
--- Pure logical weight bindings; the same record holds resolved backend views.
-data LayerWeights w = LayerWeights
-    { attnNorm :: w, attnQ :: w, attnK :: w, attnV :: w, attnOutput :: w
-    , ffnNorm :: w, ffnGate :: w, ffnUp :: w, ffnDown :: w
-    , qkNorm :: Maybe (w,w)
-    }
 data TransformerPlan = TransformerPlan
     { planSpec :: ModelSpec, planTied :: Bool
     , planLayers :: [(Integer, LayerWeights String)]
@@ -38,30 +39,33 @@ prepareLayer resolve (i,l) = do
             return (Just (x,y))
     return (i, LayerWeights a q k v o n g u d norms)
 
--- Backend operations are bound once per prepared session. Projection receives
--- a layer index for precision policy; preparation may cache quantized input.
-data TransformerOps w b = TransformerOps
-    { opEmbedding :: w -> Integer -> b -> IO ()
-    , opReadWeight :: w -> b -> IO ()
-    , opCopy :: Integer -> b -> b -> IO ()
-    , opAdd :: Integer -> b -> b -> IO ()
-    , opRms :: Integer -> Double -> b -> b -> IO ()
-    , opHeadNorm :: Integer -> Integer -> Double -> b -> b -> IO ()
-    , opRotate :: ModelSpec -> Integer -> Integer -> b -> IO ()
-    , opAttention :: Integer -> Integer -> b -> b -> b -> b -> IO ()
-    , opGate :: Integer -> b -> b -> IO ()
-    , opPrepare :: Integer -> b -> IO ()
-    , opProject :: Integer -> Integer -> String -> w -> b -> b -> IO ()
-    , opOutput :: Integer -> w -> b -> b -> IO ()
-    , opEmit :: String -> Integer -> b -> IO ()
-    }
-
--- Logical workspace roles. Physical allocation and KV state belong to backend.
-data TransformerBuffers b = TransformerBuffers b b b b b b b b b b b
-
 transformerStep :: ModelSpec -> [(Integer, LayerWeights w)] -> w -> w -> w
     -> TransformerOps w b -> TransformerBuffers b -> Integer -> Integer -> IO ()
-transformerStep s layers emb finalNorm out ops (TransformerBuffers x z w vb ab qb kb y g u logits) pos token = do
+transformerStep s layers emb finalNorm out ops buffers =
+    transformerStepWith s [(i, views, Nothing) | (i, views) <- layers]
+        emb finalNorm out ops buffers
+
+-- Bind once, after workspace allocation and backend selection.
+prepareTransformerStep :: ModelSpec -> [(Integer, LayerWeights w)] -> w -> w -> w
+    -> TransformerOps w b -> TransformerBuffers b -> IO (Integer -> Integer -> IO ())
+prepareTransformerStep s layers emb finalNorm out ops buffers = do
+    mode <- lookupEnv "MT_FFN_PLAN"
+    case mode of
+        Just "legacy" -> return (transformerStep s layers emb finalNorm out ops buffers)
+        Nothing -> planned
+        Just "planned" -> planned
+        _ -> ioError (userError "MT_FFN_PLAN: expected legacy or planned")
+  where
+    planned = case mapM bind layers of
+        Left err -> ioError (userError err)
+        Right bound -> return (transformerStepWith s bound emb finalNorm out ops buffers)
+    bind (i, views) = do
+        plan <- prepareFFN s i views ops buffers
+        return (i, views, Just plan)
+
+transformerStepWith :: ModelSpec -> [(Integer, LayerWeights w, Maybe (FFNPlan b))] -> w -> w -> w
+    -> TransformerOps w b -> TransformerBuffers b -> Integer -> Integer -> IO ()
+transformerStepWith s layers emb finalNorm out ops (TransformerBuffers x z w vb ab qb kb y g u logits) pos token = do
     let d = embeddingDim s; f = feedForwardDim s; k = headDim s; q = heads s*k
         emit = opEmit ops
         prepare = opPrepare ops
@@ -71,7 +75,7 @@ transformerStep s layers emb finalNorm out ops (TransformerBuffers x z w vb ab q
             opRms ops d (epsilon s) w z
     opEmbedding ops emb token x
     emit (show pos ++ "_embedding") d x
-    forM_ layers $ \(i, views) -> do
+    forM_ layers $ \(i, views, ffnPlan) -> do
         let project = opProject ops i pos
             traceFF name n buf = if i == blocks s-1 then emit (show pos ++ "_ffn27_" ++ name) n buf else return ()
         normalize (attnNorm views)
@@ -93,19 +97,22 @@ transformerStep s layers emb finalNorm out ops (TransformerBuffers x z w vb ab q
         project "attn_output" (attnOutput views) ab y
         opAdd ops d y x
         emit (show pos ++ "_attn_" ++ show i) d x
-        normalize (ffnNorm views)
-        traceFF "input" d z
-        prepare d z
-        project "ffn_gate" (ffnGate views) z g
-        project "ffn_up" (ffnUp views) z u
-        traceFF "gate" f g
-        traceFF "up" f u
-        opGate ops f g u
-        traceFF "hidden" f g
-        prepare f g
-        project "ffn_down" (ffnDown views) g y
-        traceFF "down" d y
-        opAdd ops d y x
+        case ffnPlan of
+            Just plan -> runFFN plan pos traceFF
+            Nothing -> do
+                normalize (ffnNorm views)
+                traceFF "input" d z
+                prepare d z
+                project "ffn_gate" (ffnGate views) z g
+                project "ffn_up" (ffnUp views) z u
+                traceFF "gate" f g
+                traceFF "up" f u
+                opGate ops f g u
+                traceFF "hidden" f g
+                prepare f g
+                project "ffn_down" (ffnDown views) g y
+                traceFF "down" d y
+                opAdd ops d y x
         emit (show pos ++ "_layer_" ++ show i) d x
     opReadWeight ops finalNorm w
     opRms ops d (epsilon s) w x

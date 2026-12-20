@@ -2,8 +2,9 @@ import argparse, os, subprocess, re
 from pathlib import Path
 p = argparse.ArgumentParser()
 p.add_argument('--backend', choices=['cpu','metal'], required=True)
+p.add_argument('--out', type=Path)
 a = p.parse_args()
-out = Path('benches/baseline/m643') / a.backend
+out = a.out or (Path('benches/baseline/m643') / a.backend)
 out.mkdir(parents=True, exist_ok=True)
 exe = 'build/generate-gguf-m643' if a.backend == 'cpu' else 'build/macos/generate-gguf-m643'
 for name, precision in [('QWEN','dual'),('SMOL','float')]:

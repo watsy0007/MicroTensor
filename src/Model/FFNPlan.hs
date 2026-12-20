@@ -1,7 +1,7 @@
 module Model.FFNPlan (FFNPlan, prepareFFN, runFFN) where
 
 import Model.FFNProjection
-import Model.Transformer (TransformerOps(..), LayerWeights(..), TransformerBuffers(..))
+import Model.TransformerTypes (TransformerOps(..), LayerWeights(..), TransformerBuffers(..))
 import GGUF.Architecture (ModelSpec(..))
 
 -- Bound workspace and operations; position remains a runtime parameter.

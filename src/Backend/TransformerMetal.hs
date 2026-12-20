@@ -137,8 +137,9 @@ withMetalSessionKernels select m cap emit action = do
                   (\_ _ -> return ()) (\_ _ _ -> project) (\_ -> project)
                   (\_ _ _ -> return ())
               buffers = TransformerBuffers x z w vb ab qb kb y g u logits
-              step pos token = bracket (ok "begin" (begin p)) (\_ -> abort p) $ \_ -> do
-                  transformerStep s layers emb norm out ops buffers pos token
+          forward <- prepareTransformerStep s layers emb norm out ops buffers
+          let step pos token = bracket (ok "begin" (begin p)) (\_ -> abort p) $ \_ -> do
+                  forward pos token
                   ok "end" (end p)
                   lp <- ptr logits
                   emit n (castPtr lp)
