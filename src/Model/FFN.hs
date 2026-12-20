@@ -20,9 +20,8 @@ ffn eps norm gate up down x = do
     expressFFN ops norm gate up down x
   where
     ops = FFNOps (rmsnorm eps)
-        (\g u z -> do a <- linear g z; b <- linear u z; return (a,b))
-        (\g u -> lower (swigluE (Ref g) (Ref u)))
         linear
+        (\g u -> lower (swigluE (Ref g) (Ref u)))
         (\a b -> do
             check (shape a == shape b) "ffn: residual shape mismatch"
             add a b)

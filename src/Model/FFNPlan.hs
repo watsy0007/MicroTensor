@@ -11,8 +11,7 @@ type Trace b = String -> Integer -> b -> IO ()
 type Step b = Integer -> Trace b -> IO ()
 newtype FFNPlan b = FFNPlan (Step b)
 
--- A value identifies its producer, not an execution prefix. Two values
--- may share a producer (paired projection), even with different buffers.
+-- Each value identifies its logical producer, not its physical buffer.
 data Bound b = Bound b NodeId
 
 -- Small initialization-only builder. Tasks are accumulated in reverse order.
@@ -31,53 +30,45 @@ instance Monad (Build a) where
 emit :: [NodeId] -> a -> Build a NodeId
 emit ds action = Build (\i ts -> Right (i,i+1,Task i ds action:ts))
 
-liftEither :: Either String b -> Build a b
-liftEither result = Build (\i ts -> do
-    x <- result
-    return (x,i,ts))
-
 prepareFFN :: ModelSpec -> Integer -> LayerWeights w -> TransformerOps w b
     -> TransformerBuffers b -> Either String (FFNPlan b)
 prepareFFN s layer weights ops (TransformerBuffers x z w _ _ _ _ y g u _) = do
     if d <= 0 || f <= 0 then Left "ffn: invalid dimensions" else return ()
     if epsilon s <= 0 || isNaN (epsilon s) || isInfinite (epsilon s)
         then Left "ffn: invalid epsilon" else return ()
-    let Build build = expressFFN algebra (ffnNorm weights) (ffnGate weights)
-            (ffnUp weights) (ffnDown weights) (Bound x 0)
+    let Build build = expressFFN algebra (ffnNorm weights) (d, Projection "ffn_gate" f (ffnGate weights) g, "gate")
+            (d, Projection "ffn_up" f (ffnUp weights) u, "up")
+            (f, Projection "ffn_down" d (ffnDown weights) y, "down") (Bound x 0)
     (Bound _ output,_,tasks) <- build 1 []
-    steps <- compileTasks [0] [output] (reverse tasks)
+    live <- compileTasks [0] [output] (reverse tasks)
+    scheduled <- scheduleProjections live
+    let steps = map lower scheduled
     return (FFNPlan (\pos trace -> mapM_ (\step -> step pos trace) steps))
   where
     d = embeddingDim s
     f = feedForwardDim s
-    algebra = FFNOps norm pair activate down residual
+    algebra = FFNOps norm project activate residual
+    lower (Left action) = action
+    lower (Right (group,traces)) = \pos trace -> do
+        runProjectionGroup (opPrepare ops) (opProject ops layer pos) group
+        mapM_ (\action -> action pos trace) traces
     norm weight (Bound input prev) = do
-        i <- emit [prev] (\_ trace -> do
+        i <- emit [prev] (Compute (\_ trace -> do
             opReadWeight ops weight w
             opCopy ops d input z
             opRms ops d (epsilon s) w z
-            trace "input" d z)
+            trace "input" d z))
         return (Bound z i)
-    pair gate up (Bound input prev) = do
-        group <- liftEither (projectionGroup d input [Projection "ffn_gate" f gate g, Projection "ffn_up" f up u])
-        i <- emit [prev] (\pos trace -> do
-            runProjectionGroup (opPrepare ops) (opProject ops layer pos) group
-            trace "gate" f g
-            trace "up" f u)
-        return (Bound g i, Bound u i)
+    project (width,p@(Projection _ n _ buffer),name) (Bound input prev) = do
+        i <- emit [prev] (Project prev width input p (\_ trace -> trace name n buffer))
+        return (Bound buffer i)
     activate (Bound gate prev) (Bound up other) = do
-        i <- emit [prev,other] (\_ trace -> do
+        i <- emit [prev,other] (Compute (\_ trace -> do
             opGate ops f gate up
-            trace "hidden" f gate)
+            trace "hidden" f gate))
         return (Bound gate i)
-    down weight (Bound input prev) = do
-        group <- liftEither (projectionGroup f input [Projection "ffn_down" d weight y])
-        i <- emit [prev] (\pos trace -> do
-            runProjectionGroup (opPrepare ops) (opProject ops layer pos) group
-            trace "down" d y)
-        return (Bound y i)
     residual (Bound input prev) (Bound output next) = do
-        i <- emit [prev,next] (\_ _ -> opAdd ops d output input)
+        i <- emit [prev,next] (Compute (\_ _ -> opAdd ops d output input))
         return (Bound input i)
 
 runFFN :: FFNPlan b -> Integer -> Trace b -> IO ()

@@ -6,6 +6,7 @@ import Control.Monad (unless)
 
 testProjection :: IO ()
 testProjection = do
+    testScheduling
     logRef <- newIORef ([] :: [String])
     let record s = modifyIORef logRef (\xs -> xs ++ [s])
         prepare n b = record ("prepare:" ++ show n ++ ":" ++ b)
@@ -26,3 +27,23 @@ testProjection = do
     actual <- readIORef logRef
     unless (actual == expected ++ expected) (error "projection preparation/order mismatch")
     putStrLn "M712 PROJECTION CONTRACT: PASS"
+
+-- The same physical input may represent different logical versions.
+-- Width changes and compute barriers must also prevent grouping.
+testScheduling :: IO ()
+testScheduling = do
+    let p i n name = Project i n "z" (Projection name 64 name name) name
+        sizes steps = fmap (map size) (scheduleProjections steps)
+        size (Left _) = 0
+        size (Right (_,traces)) = length traces
+        check steps expected = unless (sizes steps == Right expected)
+            (error "projection scheduling mismatch")
+    check [p 1 32 "g",p 1 32 "u"] [2]
+    check [p 1 32 "g",p 2 32 "u"] [1,1]
+    check [p 1 32 "g",p 1 64 "u"] [1,1]
+    check [p 1 32 "g",Compute "barrier",p 1 32 "u"] [1,0,1]
+    check [] []
+    case scheduleProjections [p 1 0 "g"] of
+        Left _ -> return ()
+        Right _ -> error "invalid scheduled projection accepted"
+    putStrLn "M723 PROJECTION SCHEDULING: 6/6 PASS"
