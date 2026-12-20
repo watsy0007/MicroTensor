@@ -57,9 +57,10 @@ prepareAttentionPlan s layer weights ops (TransformerBuffers x z w vb ab qb kb y
         opHeadNorm ops k rows (epsilon s) w input)
     rotate rows (Bound input prev) = task [prev] input (\pos -> opRotate ops s pos rows input)
     -- Atomic stateful intrinsic: cache append and prefix read are inseparable.
-    -- Its result is a mandatory dependency of the exported residual.
-    attend (Bound a i) (Bound b j) (Bound v l) =
-        task [i,j,l] ab (\pos -> opAttention ops layer pos a b v ab)
+    -- Preserve the cache update even if the value output becomes dead.
+    attend (Bound a i) (Bound b j) (Bound v l) = do
+        n <- emitEffect [i,j,l] (Compute (\pos -> opAttention ops layer pos a b v ab))
+        return (Bound ab n)
     residual (Bound input prev) (Bound output next) =
         task [prev,next] input (\_ -> opAdd ops d output input)
 

@@ -6,6 +6,7 @@ import TestProjection (testProjection)
 import TestFFNPlan (testFFNPlan)
 import TestAttentionPlan (testAttentionPlan)
 import TestDependency (testDependency)
+import TestEffects (testEffects)
 import qualified Tensor as T
 import Data.List (isPrefixOf)
 import Compiler.Kernel
@@ -43,6 +44,7 @@ withBuffers [] f = f []
 withBuffers (n:ns) f = S.withBuffer n $ \b -> withBuffers ns (\bs -> f (b:bs))
 main = do
     testDependency
+    testEffects
     testProjection
     testFFNPlan
     testAttentionPlan
