@@ -4,10 +4,12 @@ import qualified Expr as E
 import qualified StorageCPU as S
 import Runtime.Plan
 import Compiler.Kernel
+import CasesFFN (ffnCases)
 
 cases :: [(String,T.Graph [T.Tensor],Bool)]
 cases = [("rms-" ++ show r ++ "-" ++ show d, rms r d,True) | r <- [1,8,32,128], d <- [1,31,32,33,128,512,1024,4096]] ++
-    [("sum", reduction False,False),("shared",reduction True,False),("transpose", transposed,False)]
+    [("sum", reduction False,False),("shared",reduction True,False),("transpose", transposed,False)] ++
+    [(name,g,True) | (name,g,_) <- ffnCases]
   where
     rms r d = do
         x <- T.input [r,d] [fromIntegral (i `mod` 101-50)/32 | i <- [0..r*d-1]]

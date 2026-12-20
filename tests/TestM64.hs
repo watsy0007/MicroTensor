@@ -1,6 +1,10 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
 module TestM64 where
 import CasesM64
+import CasesFFN (ffnCases,invalidFFN)
+import TestProjection (testProjection)
+import qualified Tensor as T
+import Data.List (isPrefixOf)
 import Compiler.Kernel
 import Compiler.C
 import Runtime.Plan
@@ -35,22 +39,31 @@ prepare env task out table = do
 withBuffers [] f = f []
 withBuffers (n:ns) f = S.withBuffer n $ \b -> withBuffers ns (\bs -> f (b:bs))
 main = do
+    testProjection
     args <- getArgs
     let names = filter (/= "--bench") args
         selected = filter
             (\(name,_,_,_) -> null names || name `elem` names)
             plans
     unless (not (null selected)) (error "unknown test case")
+    mapM_ reject invalidFFN
     mapM_ (check ("--bench" `elem` args)) selected
     putStrLn ("M6.4 GRAPH: " ++ show (length selected) ++ " PASS")
   where
+    reject g = case T.runGraph g of
+        Left _ -> return ()
+        Right _ -> error "invalid FFN accepted"
     check bench (name,ref,p@(Plan _ ts _ _ _),row) = do
         let rows = length [() | (RowFused _ _ _ _ _ _ _,_) <- ts]
             reductions = length [() | (Reduced _ _ _ _ _,_) <- ts]
             sizes = map numel (S.outputShapes p)
         traceStage ("BEGIN " ++ name)
         traceStage "PLAN CHECK"
-        unless (if row then rows == 1 && reductions == 0 else rows == 0 && reductions == 1) (error (name ++ ": wrong fusion"))
+        let isFFN = "ffn-" `isPrefixOf` name
+            projections = length [() | (Plain (T.Node _ _ (T.MatMul _ _)),_) <- ts]
+            fused = length [() | (Fused _ _ _,_) <- ts]
+        unless (not isFFN || (projections == 3 && rows + reductions == 1 && fused >= 2)) (error (name ++ ": wrong FFN plan"))
+        unless (isFFN || if row then rows == 1 && reductions == 0 else rows == 0 && reductions == 1) (error (name ++ ": wrong fusion"))
         traceStage "PLAN OK"
         traceStage "NATIVE SESSION BEGIN"
         S.withSession ref $ \a -> do
@@ -68,6 +81,18 @@ main = do
               traceStage "GENERATED RUN OK"
               traceStage "COMPARE BEGIN"
               mapM_ compareOutput (zip3 xs ys sizes)
+              case [expected | (key,_,expected) <- ffnCases, key == name] of
+                [] -> return ()
+                [expected] -> do
+                    let verify session = do
+                            actual <- S.runSession session
+                            unless (length actual == length expected) (error "FFN output size")
+                            withArray expected $ \pe -> withArray actual $ \pa -> do
+                                ok <- compareNative pe pa (fromIntegral (length expected))
+                                unless (ok == 1) (error (name ++ ": independent FFN reference mismatch"))
+                    replicateM_ 3 (verify a >> verify b)
+                    putStrLn ("FFN REFERENCE + REUSE PASS " ++ name ++ " matmul=" ++ show projections ++ " row=" ++ show rows ++ " reduction=" ++ show reductions ++ " fused=" ++ show fused)
+                _ -> error "duplicate FFN case"
               traceStage "COMPARE OK" 
               putStrLn ("OK " ++ name ++ " arena=" ++ show (S.arenaElements ref,S.arenaElements p))
               if bench then do
