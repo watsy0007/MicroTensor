@@ -1,5 +1,6 @@
 module TestFFNPlan (testFFNPlan) where
 import Model.FFNPlan
+import Runtime.ModelPlan
 import Model.Transformer
 import GGUF.Architecture
 import Data.IORef
@@ -7,6 +8,7 @@ import Control.Monad (unless)
 
 testFFNPlan :: IO ()
 testFFNPlan = do
+    testDAG
     ref <- newIORef ([] :: [String])
     let logOp msg = modifyIORef ref (\xs -> xs ++ [msg])
         unused = error "unexpected operation"
@@ -44,3 +46,26 @@ testFFNPlan = do
     actual <- readIORef ref
     unless (actual == expected 3 ++ expected 9) (error "FFN plan execution mismatch")
     putStrLn "M713 FFN PLAN CONTRACT: PASS"
+
+-- Shared producer, repeated operands, multiple outputs, and dead branch.
+testDAG :: IO ()
+testDAG = do
+    ref <- newIORef ([] :: [Int])
+    let task i ds = Task i ds (modifyIORef ref (++ [i]))
+        tasks = [task 1 [0], task 2 [1], task 3 [1],
+                 task 4 [2,3,3], task 5 [0]]
+        reject result = case result of
+            Left _ -> return ()
+            Right _ -> error "invalid DAG accepted"
+    plan <- either error return (compileTasks [0] [4,3,4] tasks)
+    sequence_ plan
+    sequence_ plan
+    actual <- readIORef ref
+    unless (actual == [1,2,3,4,1,2,3,4]) (error "DAG execution mismatch")
+    reject (compileTasks [0] [4] (reverse tasks))
+    reject (compileTasks [0] [4] (tasks ++ [task 4 [0]]))
+    reject (compileTasks [0] [99] tasks)
+    reject (compileTasks [0] [1] [task 1 [1]])
+    reject (compileTasks [0,0] [0] [])
+    reject (compileTasks [0] [1] [task 1 [99]])
+    putStrLn "M722 MODEL DAG: 7/7 PASS"
