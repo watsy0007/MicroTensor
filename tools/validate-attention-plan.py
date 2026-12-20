@@ -11,7 +11,7 @@ p.add_argument('--backend', choices=['cpu', 'metal'], required=True)
 a = p.parse_args()
 root = Path('benches/baseline/m734') / a.backend
 for mode in ('legacy', 'planned'):
-    env = dict(os.environ, MT_FFN_PLAN='planned', MT_ATTENTION_PLAN=mode, MT_GENERATED_OPS='all')
+    env = dict(os.environ, MT_LAYER_PLAN="split", MT_FFN_PLAN='planned', MT_ATTENTION_PLAN=mode, MT_GENERATED_OPS='all')
     for script, sub in [('validate-m642.py', 'logits'), ('validate-m643.py', 'sequence')]:
         subprocess.run([sys.executable, 'tools/' + script, '--backend', a.backend,
                         '--out', str(root / mode / sub)], env=env, check=True)

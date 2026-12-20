@@ -7,6 +7,7 @@ import Model.TransformerTypes
 import Model.FFNPlan
 import Model.AttentionExpression
 import Model.AttentionPlan
+import Model.LayerPlan
 import System.Environment (lookupEnv)
 import GGUF.Architecture (ModelSpec(..), Architecture(..))
 import Control.Monad (forM_)
@@ -44,7 +45,7 @@ prepareLayer resolve (i,l) = do
 transformerStep :: ModelSpec -> [(Integer, LayerWeights w)] -> w -> w -> w
     -> TransformerOps w b -> TransformerBuffers b -> Integer -> Integer -> IO ()
 transformerStep s layers emb finalNorm out ops buffers =
-    transformerStepWith s [(i, views, Nothing, Nothing) | (i, views) <- layers]
+    transformerStepWith s [(i, views, Nothing, Nothing, Nothing) | (i, views) <- layers]
         emb finalNorm out ops buffers
 
 -- Bind once, after workspace allocation and backend selection.
@@ -53,18 +54,23 @@ prepareTransformerStep :: ModelSpec -> [(Integer, LayerWeights w)] -> w -> w -> 
 prepareTransformerStep s layers emb finalNorm out ops buffers = do
     mode <- lookupEnv "MT_FFN_PLAN"
     attentionMode <- lookupEnv "MT_ATTENTION_PLAN"
+    layerMode <- lookupEnv "MT_LAYER_PLAN"
     let valid m = m == Nothing || m == Just "legacy" || m == Just "planned"
-    if valid mode && valid attentionMode then return () else ioError (userError "invalid plan mode")
-    case mapM (bind mode attentionMode) layers of
+    if valid mode && valid attentionMode && (layerMode == Nothing || layerMode == Just "split" || layerMode == Just "unified") then return () else ioError (userError "invalid plan mode")
+    case mapM (bind mode attentionMode layerMode) layers of
         Left err -> ioError (userError err)
         Right bound -> return (transformerStepWith s bound emb finalNorm out ops buffers)
   where
-    bind mode attentionMode (i, views) = do
+    bind mode attentionMode layerMode (i, views)
+      | mode /= Just "legacy" && attentionMode /= Just "legacy" && layerMode /= Just "split" = do
+        plan <- prepareLayerPlan s i views ops buffers
+        return (i, views, Nothing, Nothing, Just plan)
+      | otherwise = do
         ffn <- if mode == Just "legacy" then return Nothing else fmap Just (prepareFFN s i views ops buffers)
         attn <- if attentionMode == Just "legacy" then return Nothing else fmap Just (prepareAttentionPlan s i views ops buffers)
-        return (i, views, ffn, attn)
+        return (i, views, ffn, attn, Nothing)
 
-transformerStepWith :: ModelSpec -> [(Integer, LayerWeights w, Maybe (FFNPlan b), Maybe (AttentionPlan b))] -> w -> w -> w
+transformerStepWith :: ModelSpec -> [(Integer, LayerWeights w, Maybe (FFNPlan b), Maybe (AttentionPlan b), Maybe (LayerPlan b))] -> w -> w -> w
     -> TransformerOps w b -> TransformerBuffers b -> Integer -> Integer -> IO ()
 transformerStepWith s layers emb finalNorm out ops (TransformerBuffers x z w vb ab qb kb y g u logits) pos token = do
     let d = embeddingDim s; f = feedForwardDim s; k = headDim s; q = heads s*k
@@ -76,64 +82,67 @@ transformerStepWith s layers emb finalNorm out ops (TransformerBuffers x z w vb 
             opRms ops d (epsilon s) w z
     opEmbedding ops emb token x
     emit (show pos ++ "_embedding") d x
-    forM_ layers $ \(i, views, ffnPlan, attnPlan) -> do
+    forM_ layers $ \(i, views, ffnPlan, attnPlan, layerPlan) -> do
         let project = opProject ops i pos
             traceFF name n buf = if i == blocks s-1 then emit (show pos ++ "_ffn27_" ++ name) n buf else return ()
-        let normalizeA weight input = do
-                opReadWeight ops weight w
-                opCopy ops d input z
-                opRms ops d (epsilon s) w z
-                return z
-            projectA name weight input = do
-                dst <- case name of
-                    Query -> return qb
-                    Key -> return kb
-                    Value -> return vb
-                    Output -> return y
-                case name of
-                    Query -> prepare d input
-                    Output -> prepare q input
-                    _ -> return ()
-                project (projectionName name) weight input dst
-                return dst
-            headA rows weight input = do
-                opReadWeight ops weight w
-                opHeadNorm ops k rows (epsilon s) w input
-                return input
-            rotateA rows input = do
-                opRotate ops s pos rows input
-                return input
-            attendA a b v = do
-                opAttention ops i pos a b v ab
-                return ab
-            residualA input output = do
-                opAdd ops d output input
-                return input
-            attentionOps = AttentionOps normalizeA projectA headA rotateA attendA residualA
-        case attnPlan of
-            Just plan -> runAttentionPlan plan pos
-            Nothing -> do
-                _ <- expressAttention attentionOps (heads s) (kvHeads s)
-                    (attnNorm views) (attnQ views) (attnK views) (attnV views)
-                    (attnOutput views) (qkNorm views) x
-                return ()
-        emit (show pos ++ "_attn_" ++ show i) d x
-        case ffnPlan of
-            Just plan -> runFFN plan pos traceFF
-            Nothing -> do
-                normalize (ffnNorm views)
-                traceFF "input" d z
-                prepare d z
-                project "ffn_gate" (ffnGate views) z g
-                project "ffn_up" (ffnUp views) z u
-                traceFF "gate" f g
-                traceFF "up" f u
-                opGate ops f g u
-                traceFF "hidden" f g
-                prepare f g
-                project "ffn_down" (ffnDown views) g y
-                traceFF "down" d y
-                opAdd ops d y x
+        case layerPlan of
+          Just plan -> runLayerPlan plan pos traceFF
+          Nothing -> do
+            let normalizeA weight input = do
+                    opReadWeight ops weight w
+                    opCopy ops d input z
+                    opRms ops d (epsilon s) w z
+                    return z
+                projectA name weight input = do
+                    dst <- case name of
+                        Query -> return qb
+                        Key -> return kb
+                        Value -> return vb
+                        Output -> return y
+                    case name of
+                        Query -> prepare d input
+                        Output -> prepare q input
+                        _ -> return ()
+                    project (projectionName name) weight input dst
+                    return dst
+                headA rows weight input = do
+                    opReadWeight ops weight w
+                    opHeadNorm ops k rows (epsilon s) w input
+                    return input
+                rotateA rows input = do
+                    opRotate ops s pos rows input
+                    return input
+                attendA a b v = do
+                    opAttention ops i pos a b v ab
+                    return ab
+                residualA input output = do
+                    opAdd ops d output input
+                    return input
+                attentionOps = AttentionOps normalizeA projectA headA rotateA attendA residualA
+            case attnPlan of
+                Just plan -> runAttentionPlan plan pos
+                Nothing -> do
+                    _ <- expressAttention attentionOps (heads s) (kvHeads s)
+                        (attnNorm views) (attnQ views) (attnK views) (attnV views)
+                        (attnOutput views) (qkNorm views) x
+                    return ()
+            emit (show pos ++ "_attn_" ++ show i) d x
+            case ffnPlan of
+                Just plan -> runFFN plan pos traceFF
+                Nothing -> do
+                    normalize (ffnNorm views)
+                    traceFF "input" d z
+                    prepare d z
+                    project "ffn_gate" (ffnGate views) z g
+                    project "ffn_up" (ffnUp views) z u
+                    traceFF "gate" f g
+                    traceFF "up" f u
+                    opGate ops f g u
+                    traceFF "hidden" f g
+                    prepare f g
+                    project "ffn_down" (ffnDown views) g y
+                    traceFF "down" d y
+                    opAdd ops d y x
         emit (show pos ++ "_layer_" ++ show i) d x
     opReadWeight ops finalNorm w
     opRms ops d (epsilon s) w x
