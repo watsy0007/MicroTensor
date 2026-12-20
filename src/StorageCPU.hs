@@ -3,6 +3,7 @@ module StorageCPU (compileGenerated, withGeneratedSession, Generated, runPersist
 import Tensor
 import Runtime.Plan
 import Runtime.Dependency (useCounts, reachable)
+import Runtime.Memory (allocateSlot)
 import Runtime.Backend (withPrepared)
 import Runtime.Storage (validFloatCapacity)
 import Data.Int (Int64)
@@ -164,9 +165,7 @@ compileNodes generated mutable out ns = do
             else case t of
               Plain (Node _ _ (External _)) -> (total,slots,(t,0):placed,(r,View r 0 s st):env)
               Plain (Node _ _ (Input _)) -> (total,slots,(t,0):placed,(r,View r 0 s st):env)
-              _ -> let { n=numel s; available=[(o,c) | (o,c,end) <- slots, end < j, c >= n];
-                         (o,c,newTotal) = case available of { (p,q):_ -> (p,q,total); [] -> (total,n,total+n) };
-                         slots'=(o,c,lastUse r):filter (\(p,_,_) -> p/=o) slots }
+              _ -> let (o,newTotal,slots') = allocateSlot total slots j (lastUse r) (numel s)
                    in (newTotal,slots',(t,o):placed,(r,View r o s st):env)
         bound=sum [toInteger (numel (tshape t)) | t <- tasks]
     if bound > toInteger (maxBound :: Int) `div` 4 then Left "arena overflow" else

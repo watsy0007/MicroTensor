@@ -1,6 +1,7 @@
 module TestFFNPlan (testFFNPlan) where
 import Model.FFNPlan
 import Runtime.ModelPlan
+import Runtime.Memory
 import Model.Transformer
 import GGUF.Architecture
 import Data.IORef
@@ -9,6 +10,7 @@ import Control.Monad (unless)
 testFFNPlan :: IO ()
 testFFNPlan = do
     testDAG
+    testMemory
     ref <- newIORef ([] :: [String])
     let logOp msg = modifyIORef ref (\xs -> xs ++ [msg])
         unused = error "unexpected operation"
@@ -69,3 +71,29 @@ testDAG = do
     reject (compileTasks [0,0] [0] [])
     reject (compileTasks [0] [1] [task 1 [99]])
     putStrLn "M722 MODEL DAG: 7/7 PASS"
+
+-- Model FFN logical values: x, norm, gate, up, hidden, down, residual.
+-- This is a logical analysis, not a physical binding of in-place operations.
+testMemory :: IO ()
+testMemory = do
+    let nodes = [(1,[0]),(2,[1]),(3,[1]),(4,[2,3]),(5,[4]),(6,[0,5])]
+        ranges = liveRanges [0] [6] nodes
+        expected = [LiveRange 0 0 6, LiveRange 1 1 3, LiveRange 2 2 4,
+                    LiveRange 3 3 4, LiveRange 4 4 5, LiveRange 5 5 6, LiveRange 6 6 7]
+        check ok = unless ok (error "M724 memory contract")
+        reject result = case result of
+            Left _ -> return ()
+            Right _ -> error "invalid workspace accepted"
+    check (ranges == expected)
+    check (liveRanges [0] [0,1,1] [(1,[0,0])] == [LiveRange 0 0 2,LiveRange 1 1 2])
+    check (planWorkspace [(LiveRange 1 1 2,32),(LiveRange 2 2 3,32),(LiveRange 3 3 4,16)]
+        == Right (64,[(1,0),(2,32),(3,0)]))
+    check (planWorkspace [(LiveRange 1 1 1,16),(LiveRange 2 2 2,32)] == Right (48,[(1,0),(2,16)]))
+    check (planWorkspace [] == Right (0,[]))
+    reject (planWorkspace [(LiveRange 1 2 1,32)])
+    reject (planWorkspace [(LiveRange 1 1 2,0)])
+    reject (planWorkspace [(LiveRange 1 1 2,32),(LiveRange 1 2 3,32)])
+    reject (planWorkspace [(LiveRange 1 2 3,32),(LiveRange 2 1 2,32)])
+    live <- either error return (liveTasks [0] [2] [Task 1 [0] (),Task 2 [1] (),Task 3 [0] ()])
+    check (liveRanges [0] [2] [(i,ds) | Task i ds _ <- live] == [LiveRange 0 0 1,LiveRange 1 1 2,LiveRange 2 2 3])
+    putStrLn "M724 MEMORY: 10/10 PASS"

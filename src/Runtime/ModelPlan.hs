@@ -1,4 +1,4 @@
-module Runtime.ModelPlan (Task(..), compileTasks) where
+module Runtime.ModelPlan (Task(..), compileTasks, liveTasks) where
 
 import Tensor (NodeId)
 import Runtime.Dependency (reachable)
@@ -9,9 +9,14 @@ data Task a = Task NodeId [NodeId] a
 -- All effects that must execute must be dependencies of an output.
 compileTasks :: [NodeId] -> [NodeId] -> [Task a] -> Either String [a]
 compileTasks inputs outputs tasks = do
+    live <- liveTasks inputs outputs tasks
+    return [action | Task _ _ action <- live]
+
+liveTasks :: [NodeId] -> [NodeId] -> [Task a] -> Either String [Task a]
+liveTasks inputs outputs tasks = do
     if unique inputs then return () else Left "plan: duplicate input"
     validate inputs tasks
-    return [action | Task _ _ action <- reachable identity deps outputs tasks]
+    return (reachable identity deps outputs tasks)
   where
     unique [] = True
     unique (x:xs) = not (x `elem` xs) && unique xs
