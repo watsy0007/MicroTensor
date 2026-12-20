@@ -4,6 +4,7 @@ import CasesM64
 import CasesFFN (ffnCases,invalidFFN)
 import TestProjection (testProjection)
 import TestFFNPlan (testFFNPlan)
+import TestDependency (testDependency)
 import qualified Tensor as T
 import Data.List (isPrefixOf)
 import Compiler.Kernel
@@ -40,6 +41,7 @@ prepare env task out table = do
 withBuffers [] f = f []
 withBuffers (n:ns) f = S.withBuffer n $ \b -> withBuffers ns (\bs -> f (b:bs))
 main = do
+    testDependency
     testProjection
     testFFNPlan
     args <- getArgs

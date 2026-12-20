@@ -2,6 +2,7 @@
 module StorageCPU (compileGenerated, withGeneratedSession, Generated, runPersistentResult, nativeArgmax, nativeSample, compileMany, runPersistentManyInto, runManyInto, outputShapes, withPersistentBindings, PersistentSession, runPersistentInto, runPersistent, forcePlan, Plan, Session, Buffer, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
 import Tensor
 import Runtime.Plan
+import Runtime.Dependency (useCounts, reachable)
 import Runtime.Backend (withPrepared)
 import Runtime.Storage (validFloatCapacity)
 import Data.Int (Int64)
@@ -35,7 +36,7 @@ forcePlan :: Plan -> ()
 forcePlan (Plan n ts env out mutable) = n `seq` foldl' (\z (t,o) -> forceTask t `seq` o `seq` z) () ts `seq` foldl' (\z (i,View r o s st) -> i `seq` r `seq` o `seq` ints s `seq` ints st `seq` z) () env `seq` foldl' (\z t -> nodeId t `seq` ints (shape t) `seq` z) () out `seq` ints mutable
   where
     ints = foldl' (\z x -> x `seq` z) ()
-    forceTask (Plain (Node i s op)) = i `seq` ints s `seq` op `seq` ints (refs op)
+    forceTask (Plain (Node i s op)) = i `seq` ints s `seq` op `seq` ints (opRefs op)
     forceTask (Fused i s e) = i `seq` ints s `seq` expr e
     forceTask (Reduced i s op d e) = i `seq` ints s `seq` op `seq` d `seq` expr e
     forceTask (RowFused i s op d e r ep) = i `seq` ints s `seq` op `seq` d `seq` expr e `seq` r `seq` expr ep
@@ -70,11 +71,6 @@ inputSlots (Plan _ ts _ _ _) = [(tid t,tshape t) | (t,_) <- ts, Plain (Node _ _ 
 strides s = tail (scanr (*) 1 s)
 i64 :: Int -> Int64
 i64 = fromIntegral
-refs op = case op of
-    External _ -> []; Slice _ _ a -> [a]; Input _ -> []; Fill _ -> []; Unary _ a -> [a]; Binary _ a b -> [a,b]
-    Reshape a -> [a]; Permute _ a -> [a]; Expand a -> [a]
-    PrefixScores a b n -> [a,b,n]; PrefixSoftmax a n -> [a,n]; PrefixValues a b n -> [a,b,n]
-    Sum _ a -> [a]; Maximum _ a -> [a]; MatMul a b -> [a,b]
 leaves (Load a) = [a]
 leaves (U _ a) = leaves a
 leaves (B _ a b) = leaves a ++ leaves b
@@ -86,7 +82,7 @@ tshape (Plain (Node _ s _)) = s
 tshape (Fused _ s _) = s
 tshape (Reduced _ s _ _ _) = s
 tshape (RowFused _ s _ _ _ _ _) = s
-deps (Plain (Node _ _ op)) = refs op
+deps (Plain (Node _ _ op)) = opRefs op
 deps (Fused _ _ e) = leaves e
 deps (Reduced _ _ _ _ e) = leaves e
 deps (RowFused _ _ _ _ e r ep) = leaves e ++ filter (/= r) (leaves ep)
@@ -123,7 +119,7 @@ compileGenerated g = do
 
 compileNodes generated mutable out ns = do
     let table = index [(i,(s,op)) | Node i s op <- ns]
-        counts = index [(head xs,length xs) | xs <- group (sort (map nodeId out ++ concat [refs op | Node _ _ op <- ns]))]
+        counts = index (useCounts (map nodeId out) [(i,opRefs op) | Node i _ op <- ns])
         uses a = case findIndex a counts of Just n -> n; Nothing -> 0
         expr depth a = case findIndex a table of
             Just (_,Unary u b) | depth > 0 && uses a == 1 -> U u (expr (depth-1) b)
@@ -150,7 +146,7 @@ compileNodes generated mutable out ns = do
             _ | generated, Just (_,d,r,p) <- reduction i -> Reduced i s r d p
             _ -> Plain n
         -- Reverse reachability removes inlined and dead nodes.
-        (_,tasks) = foldl' (\(needed,ts) n@(Node i _ _) -> if i `elem` needed then let t=task n in (deps t ++ needed,t:ts) else (needed,ts)) (map nodeId out,[]) (reverse ns)
+        tasks = reachable tid deps (map nodeId out) (map task ns)
         -- Resolve aliases before liveness: every reader extends the root lifetime.
         layout env t = case t of
             Plain (Node _ s (Permute axes a)) -> let View r o _ st = get a env in Just (View r o s (map (st !!) axes))

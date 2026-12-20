@@ -1,4 +1,4 @@
-module Tensor (Shape, NodeId, StorageId, Unary(..), Binary(..), Op(..), Node(..), Tensor, cseGraph, Graph,
+module Tensor (Shape, NodeId, StorageId, Unary(..), Binary(..), Op(..), Node(..), Tensor, cseGraph, opRefs, Graph,
     prefixScores, prefixSoftmax, prefixValues, shape, nodeId, runGraph, runStorageGraph, runStorageGraphMany, validateGraph, numel, validShape, input, external, slice,
     fill, scalar, broadcastShape, unary, binary, add, sub, mul, divide, expT, logT, sqrtT, neg,
     reshape, permute, transpose, expand, sumAlong, maxAlong, meanAlong, matmul, failGraph, check) where
@@ -188,12 +188,7 @@ validateGraph out ns = do
     checkPrefix (Node i _ (PrefixScores _ _ n)) = restricted i (\op -> case op of PrefixSoftmax a z -> a==i && z==n; _ -> False)
     checkPrefix (Node i _ (PrefixSoftmax _ n)) = restricted i (\op -> case op of PrefixValues a b z -> a==i && b/=i && z==n; _ -> False)
     checkPrefix _ = Right ()
-    restricted i allowed = ensure (nodeId out /= i && all (\(Node _ _ op) -> not (i `elem` dependencies op) || allowed op) ns) "prefix intermediate escaped"
-    dependencies op = case op of
-        Unary _ a -> [a]; Binary _ a b -> [a,b]; Reshape a -> [a]; Permute _ a -> [a]; Expand a -> [a]
-        Slice _ _ a -> [a]; Sum _ a -> [a]; Maximum _ a -> [a]; MatMul a b -> [a,b]
-        PrefixScores a b n -> [a,b,n]; PrefixSoftmax a n -> [a,n]; PrefixValues a b n -> [a,b,n]
-        _ -> []
+    restricted i allowed = ensure (nodeId out /= i && all (\(Node _ _ op) -> not (i `elem` opRefs op) || allowed op) ns) "prefix intermediate escaped"
     ensure True _ = Right ()
     ensure False e = Left e
     get env i = maybe (Left "invalid graph reference") Right (lookup i env)
@@ -247,6 +242,13 @@ validateGraph out ns = do
         x <- get env a
         ensure (axis >= 0 && axis < length x) "invalid reduction axis"
         return (take axis x ++ [1] ++ drop (axis+1) x)
+
+opRefs :: Op -> [NodeId]
+opRefs op = case op of
+    External _ -> []; Slice _ _ a -> [a]; Input _ -> []; Fill _ -> []; Unary _ a -> [a]; Binary _ a b -> [a,b]
+    Reshape a -> [a]; Permute _ a -> [a]; Expand a -> [a]
+    PrefixScores a b n -> [a,b,n]; PrefixSoftmax a n -> [a,n]; PrefixValues a b n -> [a,b,n]
+    Sum _ a -> [a]; Maximum _ a -> [a]; MatMul a b -> [a,b]
 
 -- CSE only for immutable pure operations; Input and Fill retain identity.
 -- Canonical references are rewritten before comparing structural keys.
