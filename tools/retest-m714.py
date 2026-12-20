@@ -23,9 +23,9 @@ out = (
 out.mkdir(parents=True, exist_ok=True)
 
 exe = (
-    "build/m642-cpu"
+    "build/validate-runtime"
     if a.backend == "cpu"
-    else "build/macos/m642-metal"
+    else "build/macos/validate-runtime"
 )
 
 args = (

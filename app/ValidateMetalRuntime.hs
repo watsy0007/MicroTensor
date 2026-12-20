@@ -1,5 +1,5 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
-module M642Metal where
+module ValidateMetalRuntime where
 import Backend.TransformerMetal
 import GGUF.Architecture
 import qualified Runtime.Acceptance as A

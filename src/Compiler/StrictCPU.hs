@@ -10,7 +10,7 @@ emitStrictCPU :: [(Int,Int,Launch,[Int])] -> Either String String
 emitStrictCPU entries = do
     bodies <- mapM lower entries
     return (emitC launches ++ unlines
-        (["void mt642_run(int64_t id, float *out, float **table, int64_t n, double eps) {", "  switch (id) {"] ++ bodies ++ ["  }", "}"]))
+        (["void mt_kernel_run(int64_t id, float *out, float **table, int64_t n, double eps) {", "  switch (id) {"] ++ bodies ++ ["  }", "}"]))
   where
     launches = [l | (_,_,l,_) <- entries]
     kernels = nub [k | Launch _ _ k <- launches]

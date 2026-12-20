@@ -4,7 +4,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 
-#include "clock_m455.h"
+#include "clock.h"
 #include <time.h>
 #include <sys/resource.h>
 

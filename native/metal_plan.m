@@ -49,7 +49,9 @@ int mt_plan_register(MTMetalPlan *p, const char *source, const char *name) {
  if(!p || p->command || !source || !name) return -1;
  @autoreleasepool {
   id<MTLDevice>d=(__bridge id)p->ctx->device;
-  MTLCompileOptions *opts=[MTLCompileOptions new]; opts.fastMathEnabled=NO;
+  MTLCompileOptions *opts=[MTLCompileOptions new];
+  opts.mathMode = MTLMathModeSafe;
+  opts.mathFloatingPointFunctions = MTLMathFloatingPointFunctionsPrecise;
   NSError *err=nil;
   id<MTLLibrary>lib=[d newLibraryWithSource:[NSString stringWithUTF8String:source] options:opts error:&err];
   if(!lib){NSLog(@"%@",err);return -1;}

@@ -8,8 +8,8 @@ import Foreign.Storable (poke)
 import Control.Monad (unless)
 
 
-foreign import ccall "mt642_register" register :: P -> CInt -> CInt -> IO CInt
-foreign import ccall "mt642_metal" dispatch :: P -> CInt -> CInt -> CInt -> CInt -> B -> B -> B -> B -> B -> B -> IO CInt
+foreign import ccall "mt_kernel_register" register :: P -> CInt -> CInt -> IO CInt
+foreign import ccall "mt_kernel_metal" dispatch :: P -> CInt -> CInt -> CInt -> CInt -> B -> B -> B -> B -> B -> B -> IO CInt
 
 select s p buf ptr cp _ = do
     let d = embeddingDim s; k = headDim s; f = feedForwardDim s

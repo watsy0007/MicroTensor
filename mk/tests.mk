@@ -1,13 +1,13 @@
 # T0: compiler and plan contracts; no model files required.
-TEST_DIR := $(C1)/tests
-$(TEST_DIR)/config: c1-force
+TEST_DIR := $(OBJ_ROOT)/tests
+$(TEST_DIR)/config: config-force
 	$(call config,$(shell cksum mk/tests.mk))
 TEST_SRC := $(shell find tests -name '*.hs' -type f | sort)
-$(CP)/GenerateM64.c: app/GenerateM64.hs $(HS_SRC) $(TEST_SRC) $(C1)/mhs.config $(TEST_DIR)/config
+$(CP)/GenerateM64.c: app/GenerateM64.hs $(HS_SRC) $(TEST_SRC) $(OBJ_ROOT)/mhs.config $(TEST_DIR)/config
 	@mkdir -p $(@D)
 	$(MHS) -isrc -iapp -itests GenerateM64 -o$@.tmp.c
 	mv $@.tmp.c $@
-$(CP)/TestM64.c: tests/TestM64.hs $(HS_SRC) $(TEST_SRC) $(C1)/mhs.config $(TEST_DIR)/config
+$(CP)/TestM64.c: tests/TestM64.hs $(HS_SRC) $(TEST_SRC) $(OBJ_ROOT)/mhs.config $(TEST_DIR)/config
 	@mkdir -p $(@D)
 	$(MHS) -isrc -itests TestM64 -o$@.tmp.c
 	mv $@.tmp.c $@

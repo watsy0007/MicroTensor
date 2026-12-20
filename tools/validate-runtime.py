@@ -43,8 +43,8 @@ def main():
     p.add_argument('--dry-run', action='store_true')
     a = p.parse_args()
     modes = ('unified',) if a.suite == 'smoke' else tuple(PLANS)
-    jobs = [('validate-m643.py', 'sequence')] if a.suite == 'smoke' else [
-        ('validate-m642.py', 'logits'), ('validate-m643.py', 'sequence')]
+    jobs = [('validate-sequence.py', 'sequence')] if a.suite == 'smoke' else [
+        ('validate-logits.py', 'logits'), ('validate-sequence.py', 'sequence')]
     if a.dry_run:
         for mode in modes:
             print(mode, PLANS[mode], [s for s, _ in jobs])

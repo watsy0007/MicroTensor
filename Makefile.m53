@@ -1,8 +1,0 @@
-CC := xcrun --sdk macosx clang
-OUT := build/macos
-.PHONY: metal-plan-check
-metal-plan-check:
-	mkdir -p $(OUT)
-	$(CC) -arch arm64 -O3 -Wall -Wextra -fobjc-arc -Inative -c native/metal_plan.m -o $(OUT)/metal-plan.o
-	$(CC) -arch arm64 -O3 -Wall -Wextra -Inative tools/metal_plan_test.c $(OUT)/metal-plan.o -framework Foundation -framework Metal -o $(OUT)/metal-plan-test
-	$(OUT)/metal-plan-test

@@ -37,8 +37,7 @@ may require a rebuild with `WIDTHS` including the required widths.
 - `app/`: generation, code generation and acceptance executables.
 - `tests/`, `tools/`: correctness and performance checks.
 
-`Makefile` is the production entry point; `Makefile.runtime` is a compatibility
-alias. Historical CPU targets remain available with `make -f mk/legacy.mk TARGET`.
+`Makefile` is the production entry point. Historical CPU targets remain available with `make -f mk/legacy.mk TARGET`.
 Do not mix historical production builds with the new build in the same build tree:
 old rules can overwrite the shared generated table or versioned executables.
 Run `make clean` before switching back from those historical production builds.
@@ -48,7 +47,7 @@ is a separate step. Metal host builds consume exported files, so rerun
 
 ## Benchmarks
 
-`make bench-cpu` or `bench-metal` runs the M642 A/B suite.
+`make bench-cpu` or `bench-metal` runs the runtime A/B suite.
 Preserve original and recheck logs separately before running again; the scripts
 reuse their default output paths. The archive supplied for M6.5 does not contain
 all M642/M643 acceptance logs, so this change does not fabricate a final baseline.
@@ -63,3 +62,7 @@ See `DESIGN.md` and `docs/` for historical design and measurements.
 - `make bench-cpu` / `make bench-metal`: performance, separately.
 
 Set `QWEN` and `SMOL` to model paths for runtime tests. Run `make cpu` or `make metal` separately to measure build time; then invoke `python3 tools/validate-runtime.py --backend cpu --suite full` (or `metal`) to measure validation alone. Each run creates a fresh directory under `benches/validation` with a `summary.json`. Use `--dry-run` to inspect the matrix without models. The old toolchain smoke is available as `make toolchain-smoke`. Historical independent reference, tokenizer and cross-backend checks remain available through their original scripts; they are not included in this runtime matrix.
+
+`make metal-check` runs independent native Metal plan and attention contracts.
+Metal requires macOS 15 or later. The three historical plan parity scripts are
+replaced by `make check-cpu` and `make check-metal`.

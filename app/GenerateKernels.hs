@@ -1,4 +1,4 @@
-module GenerateM642 where
+module GenerateKernels where
 import qualified Tensor as T
 import qualified Expr as E
 import qualified StorageCPU as S
@@ -48,5 +48,5 @@ main = do
         row (kind,w,l,keys) = "{" ++ intercalate "," (map show [kind,w,index l,length keys]) ++ ",{ " ++ intercalate "," (map show keys) ++ " }}"
     if null widths || any (<=1) widths then error "supply norm widths > 1" else case args of
         "c":_ -> either error putStr (emitStrictCPU entries)
-        "header":_ -> putStrLn (unlines ["#pragma once", "static const char *mt642_source = " ++ show (emitMetal ls) ++ ";", "static const struct { int kind,width,id,count,slots[5]; } mt642_entries[] = {", intercalate ",\n" (map row entries), "};"])
+        "header":_ -> putStrLn (unlines ["#pragma once", "static const char *mt_kernel_source = " ++ show (emitMetal ls) ++ ";", "static const struct { int kind,width,id,count,slots[5]; } mt_kernel_entries[] = {", intercalate ",\n" (map row entries), "};"])
         _ -> error "expected c/header WIDTH..."

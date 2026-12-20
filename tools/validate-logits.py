@@ -5,10 +5,10 @@ from importlib import import_module
 base = import_module('accept-m552')
 p = argparse.ArgumentParser()
 p.add_argument('--backend', choices=['cpu','metal'], required=True)
-p.add_argument('--out', type=Path, default=Path('benches/baseline/m642'))
+p.add_argument('--out', type=Path, default=Path('benches/baseline/logits'))
 a = p.parse_args()
 a.out.mkdir(parents=True, exist_ok=True)
-exe = 'build/m642-cpu' if a.backend == 'cpu' else 'build/macos/m642-metal'
+exe = 'build/validate-runtime' if a.backend == 'cpu' else 'build/macos/validate-runtime'
 for name, var, vocab in base.MODELS:
     files = []
     for mode in ('native','generated'):
@@ -28,4 +28,4 @@ for name, var, vocab in base.MODELS:
             same=top(x)==top(y)
             print(name,pos,rel,err,same,flush=True)
             base.require(rel<=1e-5 and same,'generated logits mismatch')
-print('M642 LOGITS: 14/14 PASS')
+print('LOGITS: 14/14 PASS')

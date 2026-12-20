@@ -49,7 +49,7 @@ for op in ("none", "add", "gate", "rms", "head", "all"):
     with (out / f"{op}.log").open("w") as log:
         subprocess.run(
             [
-                "build/m642-cpu",
+                "build/validate-runtime",
                 "generated", "dual",
                 os.environ[var], str(vocab)
             ],

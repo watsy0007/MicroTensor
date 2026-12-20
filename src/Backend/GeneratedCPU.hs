@@ -11,8 +11,8 @@ import Control.Monad (unless, when)
 
 import System.Environment (lookupEnv)
 
-foreign import ccall "mt642_find" findKernel :: CInt -> CInt -> IO CInt
-foreign import ccall "mt642_cpu" kernel :: CInt -> CInt -> CInt -> Double -> Ptr Float -> Ptr Float -> IO CInt
+foreign import ccall "mt_kernel_find" findKernel :: CInt -> CInt -> IO CInt
+foreign import ccall "mt_kernel_cpu" kernel :: CInt -> CInt -> CInt -> Double -> Ptr Float -> Ptr Float -> IO CInt
 
 select s = do
     env <- lookupEnv "MT_GENERATED_OPS"

@@ -7,9 +7,9 @@ p.add_argument('--steps', type=int, nargs='+', default=[32,64,128])
 a = p.parse_args()
 if any(n <= 0 for n in a.steps) or len(set(a.steps)) != len(a.steps):
     p.error('steps must be positive and unique')
-out = a.out or (Path('benches/baseline/m643') / a.backend)
+out = a.out or (Path('benches/baseline/sequence') / a.backend)
 out.mkdir(parents=True, exist_ok=True)
-exe = 'build/generate-gguf-m643' if a.backend == 'cpu' else 'build/macos/generate-gguf-m643'
+exe = 'build/generate-gguf' if a.backend == 'cpu' else 'build/macos/generate-gguf'
 for name, precision in [('QWEN','dual'),('SMOL','float')]:
     for steps in a.steps:
         results = []
@@ -28,4 +28,4 @@ for name, precision in [('QWEN','dual'),('SMOL','float')]:
             results.append(r.stdout)
         assert results[0]==results[1], (name,steps,'sequence mismatch')
         print(name,steps,'PASS',flush=True)
-print(f'M643 SEQUENCE: {2*len(a.steps)}/{2*len(a.steps)} PASS')
+print(f'SEQUENCE: {2*len(a.steps)}/{2*len(a.steps)} PASS')

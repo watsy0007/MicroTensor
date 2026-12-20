@@ -1,5 +1,5 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
-module M642CPU where
+module ValidateCPU where
 import qualified Backend.TransformerCPU as CPU
 import qualified Backend.CPU as N
 import GGUF.Architecture

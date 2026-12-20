@@ -921,12 +921,12 @@ validate-allocation: $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops
 # Rules from Makefile.m455
 .PHONY: benchmark-persistent
 
-build/clock_m455.o: native/clock_m455.c native/clock_m455.h
+build/clock.o: native/clock.c native/clock.h
 	mkdir -p build
 	$(CC) -std=c11 -O3 -Wall -Wextra -Werror -c $< -o $@
 
-benchmark-persistent: $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o build/clock_m455.o
-	$(call mhs-build,BenchmarkPersistent,build/benchmark-persistent,-iapp,$(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR) native/forward_ops.h native/clock_m455.h,$(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o build/clock_m455.o)
+benchmark-persistent: $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o build/clock.o
+	$(call mhs-build,BenchmarkPersistent,build/benchmark-persistent,-iapp,$(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR) native/forward_ops.h native/clock.h,$(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o build/clock.o)
 
 # M4.6.5.2: deterministic token-ID and text generation.
 .PHONY: generate-gguf

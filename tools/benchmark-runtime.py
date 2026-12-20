@@ -3,9 +3,9 @@ import argparse, os, subprocess, statistics, re
 from pathlib import Path
 p=argparse.ArgumentParser()
 p.add_argument('--backend',choices=['cpu','metal'],required=True)
-p.add_argument('--out',type=Path,default=Path('benches/baseline/m642'))
+p.add_argument('--out',type=Path,default=Path('benches/baseline/runtime'))
 a=p.parse_args(); a.out.mkdir(parents=True,exist_ok=True)
-exe='build/m642-cpu' if a.backend=='cpu' else 'build/macos/m642-metal'
+exe='build/validate-runtime' if a.backend=='cpu' else 'build/macos/validate-runtime'
 for model,var,precision in [('qwen','QWEN','dual'),('smol','SMOL','float')]:
     for ctx in (1,128,1024):
         for repeat in range(2):
