@@ -1,7 +1,9 @@
 module Model.FFN (ffn) where
 
 import Tensor
-import NN (rmsnorm, swiglu)
+import NN (rmsnorm, linear, swigluE)
+import Expr (Expr(Ref), lower)
+import Model.FFNExpression
 
 -- Weights use the checkpoint convention [out,in].
 -- Input is [rows,dim]; the residual must have exactly the same shape.
@@ -11,7 +13,16 @@ ffn eps norm gate up down x = do
     case shape x of
         [_,d] -> check (shape norm == [d]) "ffn: norm shape mismatch"
         _ -> failGraph "ffn: expected rank-2 input"
-    z <- rmsnorm eps norm x
-    y <- swiglu gate down up z
-    check (shape y == shape x) "ffn: residual shape mismatch"
-    add x y
+    check (shape gate == shape up) "ffn: gate/up mismatch"
+    case (shape gate, shape down) of
+        ([h,d], [o,k]) -> check (h == k && d == o) "ffn: down mismatch"
+        _ -> failGraph "ffn: expected rank-2 weights"
+    expressFFN ops norm gate up down x
+  where
+    ops = FFNOps (rmsnorm eps)
+        (\g u z -> do a <- linear g z; b <- linear u z; return (a,b))
+        (\g u -> lower (swigluE (Ref g) (Ref u)))
+        linear
+        (\a b -> do
+            check (shape a == shape b) "ffn: residual shape mismatch"
+            add a b)
