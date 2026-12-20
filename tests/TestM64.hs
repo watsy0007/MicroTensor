@@ -3,6 +3,7 @@ module TestM64 where
 import CasesM64
 import CasesFFN (ffnCases,invalidFFN)
 import TestProjection (testProjection)
+import TestFFNPlan (testFFNPlan)
 import qualified Tensor as T
 import Data.List (isPrefixOf)
 import Compiler.Kernel
@@ -40,6 +41,7 @@ withBuffers [] f = f []
 withBuffers (n:ns) f = S.withBuffer n $ \b -> withBuffers ns (\bs -> f (b:bs))
 main = do
     testProjection
+    testFFNPlan
     args <- getArgs
     let names = filter (/= "--bench") args
         selected = filter
