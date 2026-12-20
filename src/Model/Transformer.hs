@@ -5,6 +5,7 @@ module Model.Transformer
     ) where
 import Model.TransformerTypes
 import Model.FFNPlan
+import Model.AttentionExpression
 import System.Environment (lookupEnv)
 import GGUF.Architecture (ModelSpec(..), Architecture(..))
 import Control.Monad (forM_)
@@ -78,24 +79,37 @@ transformerStepWith s layers emb finalNorm out ops (TransformerBuffers x z w vb 
     forM_ layers $ \(i, views, ffnPlan) -> do
         let project = opProject ops i pos
             traceFF name n buf = if i == blocks s-1 then emit (show pos ++ "_ffn27_" ++ name) n buf else return ()
-        normalize (attnNorm views)
-        prepare d z
-        project "attn_q" (attnQ views) z qb
-        project "attn_k" (attnK views) z kb
-        project "attn_v" (attnV views) z vb
-        case qkNorm views of
-            Just (qn, kn) -> do
-                opReadWeight ops qn w
-                opHeadNorm ops k (heads s) (epsilon s) w qb
-                opReadWeight ops kn w
-                opHeadNorm ops k (kvHeads s) (epsilon s) w kb
-            Nothing -> return ()
-        opRotate ops s pos (heads s) qb
-        opRotate ops s pos (kvHeads s) kb
-        opAttention ops i pos qb kb vb ab
-        prepare q ab
-        project "attn_output" (attnOutput views) ab y
-        opAdd ops d y x
+        let normalizeA weight input = do
+                opReadWeight ops weight w
+                opCopy ops d input z
+                opRms ops d (epsilon s) w z
+                return z
+            projectA name weight input = do
+                dst <- case name of
+                    "attn_q" -> return qb
+                    "attn_k" -> return kb
+                    "attn_v" -> return vb
+                    "attn_output" -> return y
+                    _ -> ioError (userError "attention: unknown projection")
+                project name weight input dst
+                return dst
+            headA rows weight input = do
+                opReadWeight ops weight w
+                opHeadNorm ops k rows (epsilon s) w input
+                return input
+            rotateA rows input = do
+                opRotate ops s pos rows input
+                return input
+            attendA a b v = do
+                opAttention ops i pos a b v ab
+                return ab
+            residualA input output = do
+                opAdd ops d output input
+                return input
+            attentionOps = AttentionOps normalizeA prepare projectA headA rotateA attendA residualA
+        _ <- expressAttention attentionOps d q (heads s) (kvHeads s)
+            (attnNorm views) (attnQ views) (attnK views) (attnV views)
+            (attnOutput views) (qkNorm views) x
         emit (show pos ++ "_attn_" ++ show i) d x
         case ffnPlan of
             Just plan -> runFFN plan pos traceFF
