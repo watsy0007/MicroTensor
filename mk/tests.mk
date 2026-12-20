@@ -23,9 +23,6 @@ $(eval $(call cpu_app,TestM64,$(STORAGE_H) native/generated_m61.h native/validat
 test graph: $(TEST_DIR)/compiler
 	./$(TEST_DIR)/compiler +RTS -H20M -RTS
 smoke: smoke-cpu
-.PHONY: toolchain-smoke
-toolchain-smoke:
-	$(MAKE) -f mk/legacy.mk smoke
 smoke-cpu: cpu
 	$(PYTHON) tools/validate-runtime.py --backend cpu --suite smoke
 smoke-metal: metal

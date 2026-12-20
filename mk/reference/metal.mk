@@ -1,5 +1,5 @@
 CC := xcrun --sdk macosx clang
-OUT := build/macos
+OUT := build/reference/macos
 
 MHS ?= mhs
 
@@ -21,7 +21,7 @@ metal-check:
 .PHONY: metal-export metal-hs-check
 
 metal-export:
-	$(MAKE) -f Makefile.macos export
+	$(MAKE) -f mk/reference/macos.mk export
 	$(MHS) -isrc -iapp ValidateMetal \
 		-o$(OUT)/validate-metal.c
 

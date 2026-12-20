@@ -63,7 +63,7 @@ def main():
                 require('M552 RUNTIME: PASS' in (a.out/f'{name}-{backend}.log').read_text(), 'missing runtime PASS')
             compare(a.out/f'{name}-cpu.bin', a.out/f'{name}-metal.bin', vocab)
             continue
-        exe = 'build/accept-cpu' if a.backend == 'cpu' else 'build/macos/accept-metal'
+        exe = 'build/accept-cpu' if a.backend == 'cpu' else 'build/reference/macos/accept-metal'
         dest = a.out/f'{name}-{a.backend}.bin'
         dest.unlink(missing_ok=True)
         env = dict(os.environ, MT_VALIDATION_BIN=str(dest.resolve()))

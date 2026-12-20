@@ -1,4 +1,4 @@
-include Makefile.m54
+include mk/reference/m54.mk
 .PHONY: metal-benchmark-export metal-benchmark-build
 metal-benchmark-export: export
 	$(MHS) -isrc -iapp BenchmarkMetal -o$(OUT)/benchmark-metal.c

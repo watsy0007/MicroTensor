@@ -1,4 +1,4 @@
-include mk/compiler.mk
+include mk/reference/compiler.mk
 .PHONY: generate-m63-fusion test-m63-fusion benchmark-m63-fusion
 generate-m63-fusion: $(STORAGE_OBJS)
 	$(call mhs-build,GenerateM63Fusion,build/generate-m63-fusion,-iapp,$(STORAGE_HEADERS),$(STORAGE_OBJS))

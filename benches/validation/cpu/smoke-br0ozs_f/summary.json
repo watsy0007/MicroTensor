@@ -1,0 +1,14 @@
+{
+  "backend": "cpu",
+  "suite": "smoke",
+  "status": "pass",
+  "jobs": [
+    {
+      "plan": "unified",
+      "kind": "sequence",
+      "seconds": 1.4472129729692824
+    }
+  ],
+  "parity": {},
+  "seconds": 1.4472742659854703
+}

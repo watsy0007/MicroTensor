@@ -65,3 +65,17 @@ $(MP)/metal-attention-test: tools/metal_attention_test.c $(MP)/metal-attention.o
 	$(METAL_CC) -arch arm64 -O3 -Wall -Wextra -Inative $(filter %.c %.o,$^) -framework Foundation -framework Metal -o $@
 $(MP)/metal-plan-test: native/metal_plan.h
 $(MP)/metal-attention-test: native/metal_attention.h native/metal_runtime.h
+
+# Independent reference kernels, each linked separately because the implementations
+# include metal_runtime.m directly.
+METAL_REFERENCE_TESTS := $(addprefix $(MP)/metal-,$(addsuffix -test,runtime matvec lowp ops))
+.SECONDARY: $(patsubst %-test,%.o,$(METAL_REFERENCE_TESTS))
+metal-check: metal-reference-check
+.PHONY: metal-reference-check
+metal-reference-check: $(METAL_REFERENCE_TESTS)
+	@set -e; for test in $^; do ./$$test; done
+$(MP)/metal-%.o: native/metal_%.m native/metal_%.h native/metal_runtime.m native/metal_runtime.h $(MP)/config
+	@mkdir -p $(@D)
+	$(METAL_CC) -arch arm64 -O3 -Wall -Wextra -fobjc-arc -Inative -MMD -MP -c $< -o $@
+$(MP)/metal-%-test: tools/metal_%_test.c $(MP)/metal-%.o native/metal_%.h native/metal_runtime.h $(MP)/config
+	$(METAL_CC) -arch arm64 -O3 -Wall -Wextra -Inative $(filter %.c %.o,$^) -framework Foundation -framework Metal -o $@

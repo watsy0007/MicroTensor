@@ -34,7 +34,7 @@ if not args.summarize_only:
             path = os.environ[model.upper()]
             with (root / f'{name}-c{context}.log').open('w') as log:
                 print(f'{name} context={context}', flush=True)
-                exe = './build/macos/benchmark-persistent' if mode == 'metal' else './build/benchmark-persistent'
+                exe = './build/reference/macos/benchmark-persistent' if mode == 'metal' else './build/benchmark-persistent'
                 subprocess.run([exe, '+RTS', '-v', '-RTS', path, mode, str(context), '32', '4'], stdout=log, stderr=subprocess.STDOUT, check=True)
     with (root / ('benchmark-' + args.backend + '.log')).open('w') as log:
         for context in contexts:

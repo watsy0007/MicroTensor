@@ -1,5 +1,5 @@
 SHELL := /bin/sh
-OUT := build/macos
+OUT := build/reference/macos
 MHS ?= mhs
 RTS := $(OUT)/runtime
 CC := xcrun --sdk macosx clang

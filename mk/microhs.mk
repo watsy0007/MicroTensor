@@ -3,7 +3,12 @@
 MHS ?= mhs
 CC ?= cc
 
-MHS_VERSION ?= 0.18.0.1
+MHS_PATH := $(shell command -v $(MHS) 2>/dev/null)
+ifneq ($(MHS_PATH),)
+ifndef MHS_VERSION
+MHS_VERSION := $(shell $(MHS) --version | awk '{gsub(/,/, "", $$3); print $$3}')
+endif
+endif
 
 MHS_RTS ?= $(HOME)/.mcabal/mhs-$(MHS_VERSION)/packages/MicroHs-$(MHS_VERSION)/data/src/runtime
 

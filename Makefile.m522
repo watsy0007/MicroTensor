@@ -1,7 +1,0 @@
-include Makefile.metal
-.PHONY: metal-lowp-check
-metal-lowp-check:
-	mkdir -p $(OUT)
-	$(CC) -arch arm64 -O3 -Wall -Wextra -fobjc-arc -Inative -c native/metal_lowp.m -o $(OUT)/metal-lowp.o
-	$(CC) -arch arm64 -O3 -Wall -Wextra -Inative tools/metal_lowp_test.c $(OUT)/metal-lowp.o -framework Foundation -framework Metal -o $(OUT)/metal-lowp-test
-	$(OUT)/metal-lowp-test

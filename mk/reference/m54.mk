@@ -1,4 +1,4 @@
-include Makefile.macos
+include mk/reference/macos.mk
 NATIVE54 := native/gguf_map.c native/gguf_scan.c native/quant_q8.c native/validation.c
 HEADERS54 := -include native/metal_plan.h -include native/gguf_map.h -include native/gguf_scan.h -include native/quant_q8.h -include native/validation.h
 .PHONY: metal-gguf-export metal-gguf-build

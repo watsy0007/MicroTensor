@@ -37,7 +37,7 @@ may require a rebuild with `WIDTHS` including the required widths.
 - `app/`: generation, code generation and acceptance executables.
 - `tests/`, `tools/`: correctness and performance checks.
 
-`Makefile` is the production entry point. Historical CPU targets remain available with `make -f mk/legacy.mk TARGET`.
+`Makefile` is the production entry point. Historical CPU targets remain available with `make -f mk/reference/legacy.mk TARGET`.
 Do not mix historical production builds with the new build in the same build tree:
 old rules can overwrite the shared generated table or versioned executables.
 Run `make clean` before switching back from those historical production builds.
@@ -66,3 +66,14 @@ Set `QWEN` and `SMOL` to model paths for runtime tests. Run `make cpu` or `make 
 `make metal-check` runs independent native Metal plan and attention contracts.
 Metal requires macOS 15 or later. The three historical plan parity scripts are
 replaced by `make check-cpu` and `make check-metal`.
+
+Historical CPU generation is available only as `make -f mk/reference/legacy.mk generate-gguf-reference`. Historical Metal GGUF builds use `build/reference/macos/`; production binaries are not overwritten. `make metal-check` also runs the independent runtime, matvec, lowp and ops native tests.
+
+## Toolchain and historical checks
+
+Run `make toolchain-info` in the development shell to report the installed
+compiler version and configured RTS path. The flake lock pins the source revision;
+`MHS_VERSION` selects the installed RTS directory and can be overridden.
+Historical standalone build recipes are under `mk/reference/` and must be
+invoked from the repository root (for example `make -f mk/reference/m63.mk test-m63`).
+They are not included by the production Makefile.

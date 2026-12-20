@@ -1,4 +1,4 @@
-include Makefile.m54
+include mk/reference/m54.mk
 .PHONY: accept-metal-export accept-metal-build
 accept-metal-export: export
 	$(MHS) -isrc -iapp AcceptMetal -o$(OUT)/accept-metal.c

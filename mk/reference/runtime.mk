@@ -929,7 +929,7 @@ benchmark-persistent: $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_op
 	$(call mhs-build,BenchmarkPersistent,build/benchmark-persistent,-iapp,$(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR) native/forward_ops.h native/clock.h,$(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o build/clock.o)
 
 # M4.6.5.2: deterministic token-ID and text generation.
-.PHONY: generate-gguf
+.PHONY: generate-gguf-reference
 build/generation.o: native/generation.c native/generation.h
 	mkdir -p build
 	$(CC) -std=c99 -O3 -Wall -Wextra -Werror -c $< -o $@
@@ -938,6 +938,6 @@ BPE_LIBS = $(shell pkg-config --libs libpcre2-8 icu-uc) $(if $(filter Darwin,$(s
 build/bpe.o: native/bpe.cpp native/bpe.h
 	mkdir -p build
 	$(CXX) -std=c++17 -O3 -Wall -Wextra -Werror $(BPE_CFLAGS) -c $< -o $@
-generate-gguf: LDLIBS += $(BPE_LIBS)
-generate-gguf: build/bpe.o $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o build/generation.o
-	$(call mhs-build,GenerateGGUF,build/generate-gguf,-iapp,$(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR) native/forward_ops.h native/generation.h native/bpe.h,$(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o build/generation.o build/bpe.o)
+generate-gguf-reference: LDLIBS += $(BPE_LIBS)
+generate-gguf-reference: build/bpe.o $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o build/generation.o
+	$(call mhs-build,GenerateGGUF,build/generate-gguf-reference,-iapp,$(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR) native/forward_ops.h native/generation.h native/bpe.h,$(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o build/generation.o build/bpe.o)
