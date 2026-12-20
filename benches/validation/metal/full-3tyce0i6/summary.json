@@ -1,0 +1,53 @@
+{
+  "backend": "metal",
+  "suite": "full",
+  "status": "pass",
+  "jobs": [
+    {
+      "plan": "legacy-ffn",
+      "kind": "logits",
+      "seconds": 137.05498508299934
+    },
+    {
+      "plan": "legacy-ffn",
+      "kind": "sequence",
+      "seconds": 13.896025708003435
+    },
+    {
+      "plan": "legacy-attention",
+      "kind": "logits",
+      "seconds": 164.34705362503882
+    },
+    {
+      "plan": "legacy-attention",
+      "kind": "sequence",
+      "seconds": 17.590623040974606
+    },
+    {
+      "plan": "split",
+      "kind": "logits",
+      "seconds": 161.6906028749654
+    },
+    {
+      "plan": "split",
+      "kind": "sequence",
+      "seconds": 17.704406333039515
+    },
+    {
+      "plan": "unified",
+      "kind": "logits",
+      "seconds": 162.0677600830095
+    },
+    {
+      "plan": "unified",
+      "kind": "sequence",
+      "seconds": 16.474143540952355
+    }
+  ],
+  "parity": {
+    "FFN": 16,
+    "Attention": 16,
+    "Layer": 16
+  },
+  "seconds": 690.8546264579636
+}

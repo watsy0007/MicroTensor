@@ -32,7 +32,7 @@ $(eval $(call hs_export,build/macos/m642-metal.c,M642Metal))
 $(eval $(call hs_export,build/macos/generate-gguf-m643.c,GenerateMetalGGUFM643))
 endif
 # Host-only builds consume exported files; never invoke MicroHs on macOS.
-ifeq ($(filter metal check-metal bench-metal,$(MAKECMDGOALS)),)
+ifeq ($(filter metal check-metal bench-metal smoke-metal,$(MAKECMDGOALS)),)
 $(GEN)/m642.c: $(C1)/cpu/GenerateM642 $(C1)/widths.config
 	@mkdir -p $(@D)
 	$< c $(WIDTHS) > $@.tmp

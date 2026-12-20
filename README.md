@@ -54,3 +54,12 @@ reuse their default output paths. The archive supplied for M6.5 does not contain
 all M642/M643 acceptance logs, so this change does not fabricate a final baseline.
 
 See `DESIGN.md` and `docs/` for historical design and measurements.
+
+## Test tiers
+
+- `make test` (alias `make graph`): incremental compiler and plan contracts, no models.
+- `make smoke-cpu` / `make smoke-metal`: both models, unified plan, native/generated, 8 tokens.
+- `make check-cpu` / `make check-metal`: current runtime matrix, four explicit plan configurations, full logits/reset and sequence parity. CPU also runs compiler contracts.
+- `make bench-cpu` / `make bench-metal`: performance, separately.
+
+Set `QWEN` and `SMOL` to model paths for runtime tests. Run `make cpu` or `make metal` separately to measure build time; then invoke `python3 tools/validate-runtime.py --backend cpu --suite full` (or `metal`) to measure validation alone. Each run creates a fresh directory under `benches/validation` with a `summary.json`. Use `--dry-run` to inspect the matrix without models. The old toolchain smoke is available as `make toolchain-smoke`. Historical independent reference, tokenizer and cross-backend checks remain available through their original scripts; they are not included in this runtime matrix.

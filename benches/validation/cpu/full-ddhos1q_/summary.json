@@ -1,0 +1,53 @@
+{
+  "backend": "cpu",
+  "suite": "full",
+  "status": "pass",
+  "jobs": [
+    {
+      "plan": "legacy-ffn",
+      "kind": "logits",
+      "seconds": 204.46595490496838
+    },
+    {
+      "plan": "legacy-ffn",
+      "kind": "sequence",
+      "seconds": 16.258644230023492
+    },
+    {
+      "plan": "legacy-attention",
+      "kind": "logits",
+      "seconds": 230.06132955098292
+    },
+    {
+      "plan": "legacy-attention",
+      "kind": "sequence",
+      "seconds": 19.68321912898682
+    },
+    {
+      "plan": "split",
+      "kind": "logits",
+      "seconds": 239.81912400200963
+    },
+    {
+      "plan": "split",
+      "kind": "sequence",
+      "seconds": 19.080669397022575
+    },
+    {
+      "plan": "unified",
+      "kind": "logits",
+      "seconds": 246.01771374698728
+    },
+    {
+      "plan": "unified",
+      "kind": "sequence",
+      "seconds": 21.493490495020524
+    }
+  ],
+  "parity": {
+    "FFN": 16,
+    "Attention": 16,
+    "Layer": 16
+  },
+  "seconds": 996.9737697070232
+}

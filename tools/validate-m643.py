@@ -3,12 +3,15 @@ from pathlib import Path
 p = argparse.ArgumentParser()
 p.add_argument('--backend', choices=['cpu','metal'], required=True)
 p.add_argument('--out', type=Path)
+p.add_argument('--steps', type=int, nargs='+', default=[32,64,128])
 a = p.parse_args()
+if any(n <= 0 for n in a.steps) or len(set(a.steps)) != len(a.steps):
+    p.error('steps must be positive and unique')
 out = a.out or (Path('benches/baseline/m643') / a.backend)
 out.mkdir(parents=True, exist_ok=True)
 exe = 'build/generate-gguf-m643' if a.backend == 'cpu' else 'build/macos/generate-gguf-m643'
 for name, precision in [('QWEN','dual'),('SMOL','float')]:
-    for steps in (32,64,128):
+    for steps in a.steps:
         results = []
         for mode in ('native','generated'):
             env = dict(os.environ, MT_KERNELS=mode, MT_GENERATED_OPS='all')
@@ -25,4 +28,4 @@ for name, precision in [('QWEN','dual'),('SMOL','float')]:
             results.append(r.stdout)
         assert results[0]==results[1], (name,steps,'sequence mismatch')
         print(name,steps,'PASS',flush=True)
-print('M643 SEQUENCE: 6/6 PASS')
+print(f'M643 SEQUENCE: {2*len(a.steps)}/{2*len(a.steps)} PASS')
