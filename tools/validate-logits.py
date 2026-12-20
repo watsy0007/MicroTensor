@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 import argparse, os, subprocess, math, sys
 from pathlib import Path
-from importlib import import_module
-base = import_module('accept-m552')
+import logits as base
 p = argparse.ArgumentParser()
 p.add_argument('--backend', choices=['cpu','metal'], required=True)
 p.add_argument('--out', type=Path, default=Path('benches/baseline/logits'))

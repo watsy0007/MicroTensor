@@ -1,0 +1,14 @@
+{
+  "backend": "metal",
+  "suite": "smoke",
+  "status": "pass",
+  "jobs": [
+    {
+      "plan": "unified",
+      "kind": "sequence",
+      "seconds": 1.5536145839723758
+    }
+  ],
+  "parity": {},
+  "seconds": 1.553658208984416
+}

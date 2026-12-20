@@ -2,9 +2,8 @@ import os
 import math
 import subprocess
 from pathlib import Path
-from importlib import import_module
 
-base = import_module("accept-m552")
+import logits as base
 
 root = Path("benches/baseline/m642")
 out = root / "ablation"
