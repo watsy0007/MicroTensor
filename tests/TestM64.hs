@@ -4,6 +4,7 @@ import CasesM64
 import CasesFFN (ffnCases,invalidFFN)
 import TestProjection (testProjection)
 import TestFFNPlan (testFFNPlan)
+import TestAttentionPlan (testAttentionPlan)
 import TestDependency (testDependency)
 import qualified Tensor as T
 import Data.List (isPrefixOf)
@@ -44,6 +45,7 @@ main = do
     testDependency
     testProjection
     testFFNPlan
+    testAttentionPlan
     args <- getArgs
     let names = filter (/= "--bench") args
         selected = filter

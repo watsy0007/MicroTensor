@@ -8,11 +8,9 @@ projectionName Key = "attn_k"
 projectionName Value = "attn_v"
 projectionName Output = "attn_output"
 
--- Preparation and prefix update remain explicit until scheduling and state
--- dependencies are represented by the model compiler.
+-- Projection preparation belongs to the interpreter; prefix update remains atomic.
 data AttentionOps m v w = AttentionOps
     { normalizeAttention :: w -> v -> m v
-    , prepareAttention :: Integer -> v -> m v
     , projectAttention :: AttentionProjection -> w -> v -> m v
     , normalizeHead :: Integer -> w -> v -> m v
     , rotateAttention :: Integer -> v -> m v
@@ -21,14 +19,13 @@ data AttentionOps m v w = AttentionOps
     }
 
 expressAttention :: Monad m => AttentionOps m v w
-    -> Integer -> Integer -> Integer -> Integer
+    -> Integer -> Integer
     -> w -> w -> w -> w -> w -> Maybe (w,w) -> v -> m v
-expressAttention ops d q h kh norm wq wk wv wo norms x = do
+expressAttention ops h kh norm wq wk wv wo norms x = do
     z <- normalizeAttention ops norm x
-    p <- prepareAttention ops d z
-    a <- projectAttention ops Query wq p
-    b <- projectAttention ops Key wk p
-    v <- projectAttention ops Value wv p
+    a <- projectAttention ops Query wq z
+    b <- projectAttention ops Key wk z
+    v <- projectAttention ops Value wv z
     (qn,kn) <- case norms of
         Nothing -> return (a,b)
         Just (nw,kw) -> do
@@ -38,6 +35,5 @@ expressAttention ops d q h kh norm wq wk wv wo norms x = do
     qr <- rotateAttention ops h qn
     kr <- rotateAttention ops kh kn
     y <- attendPrefix ops qr kr v
-    p2 <- prepareAttention ops q y
-    o <- projectAttention ops Output wo p2
+    o <- projectAttention ops Output wo y
     residualAttention ops x o

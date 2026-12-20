@@ -1,6 +1,7 @@
 module Model.AttentionPlan (AttentionPlan, prepareAttentionPlan, runAttentionPlan) where
 
 import Model.AttentionExpression
+import Model.Projection
 import Model.TransformerTypes
 import Runtime.ModelPlan
 import Runtime.PlanBuilder
@@ -17,34 +18,40 @@ prepareAttentionPlan s layer weights ops (TransformerBuffers x z w vb ab qb kb y
         then Left "attention: invalid dimensions" else return ()
     if epsilon s <= 0 || isNaN (epsilon s) || isInfinite (epsilon s)
         then Left "attention: invalid epsilon" else return ()
-    let Build build = expressAttention algebra d (h*k) h kh
+    let Build build = expressAttention algebra h kh
             (attnNorm weights) (attnQ weights) (attnK weights) (attnV weights)
             (attnOutput weights) (qkNorm weights) (Bound x 0)
     (Bound _ output,_,tasks) <- build 1 []
-    steps <- compileTasks [0] [output] (reverse tasks)
+    live <- compileTasks [0] [output] (reverse tasks)
+    scheduled <- scheduleProjections live
+    let steps = map lower scheduled
     return (AttentionPlan (\pos -> mapM_ (\step -> step pos) steps))
   where
     d = embeddingDim s
     k = headDim s
     h = heads s
     kh = kvHeads s
-    algebra = AttentionOps norm prepare project headNorm rotate attend residual
+    algebra = AttentionOps norm project headNorm rotate attend residual
     task ds dst action = do
-        i <- emit ds action
+        i <- emit ds (Compute action)
         return (Bound dst i)
     norm weight (Bound input prev) = task [prev] z (\_ -> do
         opReadWeight ops weight w
         opCopy ops d input z
         opRms ops d (epsilon s) w z)
-    -- Preparation is a producer of a logical prepared value, not a new buffer.
-    prepare n (Bound input prev) = task [prev] input (\_ -> opPrepare ops n input)
-    project kind weight (Bound input prev) =
-        let dst = case kind of
-                Query -> qb
-                Key -> kb
-                Value -> vb
-                Output -> y
-        in task [prev] dst (\pos -> opProject ops layer pos (projectionName kind) weight input dst)
+    lower (Left action) = action
+    lower (Right (group,actions)) = \pos -> do
+        runProjectionGroup (opPrepare ops) (opProject ops layer pos) group
+        mapM_ (\action -> action pos) actions
+    project kind weight (Bound input prev) = do
+        let (width,n,dst) = case kind of
+                Query -> (d,h*k,qb)
+                Key -> (d,kh*k,kb)
+                Value -> (d,kh*k,vb)
+                Output -> (h*k,d,y)
+        i <- emit [prev] (Project prev width input
+            (Projection (projectionName kind) n weight dst) (\_ -> return ()))
+        return (Bound dst i)
     headNorm rows weight (Bound input prev) = task [prev] input (\_ -> do
         opReadWeight ops weight w
         opHeadNorm ops k rows (epsilon s) w input)

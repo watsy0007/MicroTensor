@@ -42,8 +42,11 @@ testScheduling = do
     check [p 1 32 "g",p 2 32 "u"] [1,1]
     check [p 1 32 "g",p 1 64 "u"] [1,1]
     check [p 1 32 "g",Compute "barrier",p 1 32 "u"] [1,0,1]
+    check [Project 1 32 "z" (Projection "q" 64 "q" "q") "q",
+           Project 1 32 "z" (Projection "k" 16 "k" "k") "k",
+           Project 1 32 "z" (Projection "v" 16 "v" "v") "v"] [3]
     check [] []
     case scheduleProjections [p 1 0 "g"] of
         Left _ -> return ()
         Right _ -> error "invalid scheduled projection accepted"
-    putStrLn "M723 PROJECTION SCHEDULING: 6/6 PASS"
+    putStrLn "M733 PROJECTION SCHEDULING: 7/7 PASS"

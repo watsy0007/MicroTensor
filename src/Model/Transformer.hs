@@ -90,6 +90,10 @@ transformerStepWith s layers emb finalNorm out ops (TransformerBuffers x z w vb 
                     Key -> return kb
                     Value -> return vb
                     Output -> return y
+                case name of
+                    Query -> prepare d input
+                    Output -> prepare q input
+                    _ -> return ()
                 project (projectionName name) weight input dst
                 return dst
             headA rows weight input = do
@@ -105,11 +109,11 @@ transformerStepWith s layers emb finalNorm out ops (TransformerBuffers x z w vb 
             residualA input output = do
                 opAdd ops d output input
                 return input
-            attentionOps = AttentionOps normalizeA (\n input -> prepare n input >> return input) projectA headA rotateA attendA residualA
+            attentionOps = AttentionOps normalizeA projectA headA rotateA attendA residualA
         case attnPlan of
             Just plan -> runAttentionPlan plan pos
             Nothing -> do
-                _ <- expressAttention attentionOps d q (heads s) (kvHeads s)
+                _ <- expressAttention attentionOps (heads s) (kvHeads s)
                     (attnNorm views) (attnQ views) (attnK views) (attnV views)
                     (attnOutput views) (qkNorm views) x
                 return ()
