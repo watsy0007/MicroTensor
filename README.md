@@ -37,8 +37,9 @@ may require a rebuild with `WIDTHS` including the required widths.
 - `app/`: generation, code generation and acceptance executables.
 - `tests/`, `tools/`: correctness and performance checks.
 
-`Makefile.runtime` is the supported M6 workflow. The historical makefiles and
-M5 entry points remain available for regression and baseline reproduction.
+`Makefile.runtime` is the supported M6 workflow. The active compiler and generated Metal build rules live in `mk/compiler.mk`
+and `mk/generated-metal.mk`. Older standalone regression makefiles and M5
+entry points remain available for baseline reproduction.
 Running a legacy build may overwrite the canonical executable; rebuild via
 `Makefile.runtime` before using M6. The versioned M643 binaries remain available.
 

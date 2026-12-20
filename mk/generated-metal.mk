@@ -1,4 +1,12 @@
-include Makefile.m642-metal
+include Makefile.m54
+
+.PHONY: build-m642-metal
+build-m642-metal:
+	$(CC) -arch arm64 -O3 -Wall -Wextra -fobjc-arc -Inative -c native/metal_plan.m -o $(OUT)/metal-plan.o
+	$(CC) $(FLAGS) -c $(RTS)/eval.c -o $(OUT)/eval.o
+	$(CC) $(FLAGS) $(HEADERS54) -DMT642_METAL -include native/generated_m642.h -include native/clock_m455.h -c $(OUT)/m642-metal.c -o $(OUT)/m642-metal.o
+	$(CC) $(FLAGS) $(RTS)/main.c $(OUT)/eval.o $(wildcard $(RTS)/eval_asm.S) $(OUT)/m642-metal.o $(OUT)/metal-plan.o $(NATIVE54) native/clock_m455.c -framework Foundation -framework Metal -lm -o $(OUT)/m642-metal
+
 PKG_CONFIG ?= pkg-config
 # Respect explicit paths; append Homebrew keg-only paths when available.
 BREW_PKG_PATH := $(shell if command -v brew >/dev/null 2>&1; then for f in icu4c pcre2; do p=$$(brew --prefix $$f 2>/dev/null) || continue; if test -d "$$p/lib/pkgconfig"; then printf '%s:' "$$p/lib/pkgconfig"; fi; done; fi)
