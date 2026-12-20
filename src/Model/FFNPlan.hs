@@ -2,6 +2,7 @@ module Model.FFNPlan (FFNPlan, prepareFFN, runFFN) where
 
 import Model.FFNExpression
 import Model.Projection
+import Runtime.PlanBuilder
 import Runtime.ModelPlan
 import Runtime.Memory (LiveRange(..), liveRanges)
 import Control.Monad (unless)
@@ -33,22 +34,6 @@ checkBindings bindings aliases ranges = do
     safe (LiveRange i a b,r) (LiveRange j c e,t) =
         r /= t || b < c || e < a ||
         (b == c && (i,j) `elem` aliases)
-
--- Small initialization-only builder. Tasks are accumulated in reverse order.
-newtype Build a b = Build (NodeId -> [Task a] -> Either String (b,NodeId,[Task a]))
-
-instance Functor (Build a) where
-    fmap f m = m >>= (return . f)
-instance Applicative (Build a) where
-    pure x = Build (\i ts -> Right (x,i,ts))
-    f <*> x = f >>= \g -> fmap g x
-instance Monad (Build a) where
-    Build m >>= f = Build (\i ts -> do
-        (x,j,us) <- m i ts
-        case f x of Build n -> n j us)
-
-emit :: [NodeId] -> a -> Build a NodeId
-emit ds action = Build (\i ts -> Right (i,i+1,Task i ds action:ts))
 
 prepareFFN :: ModelSpec -> Integer -> LayerWeights w -> TransformerOps w b
     -> TransformerBuffers b -> Either String (FFNPlan b)

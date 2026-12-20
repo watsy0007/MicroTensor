@@ -6,6 +6,7 @@ module Model.Transformer
 import Model.TransformerTypes
 import Model.FFNPlan
 import Model.AttentionExpression
+import Model.AttentionPlan
 import System.Environment (lookupEnv)
 import GGUF.Architecture (ModelSpec(..), Architecture(..))
 import Control.Monad (forM_)
@@ -43,7 +44,7 @@ prepareLayer resolve (i,l) = do
 transformerStep :: ModelSpec -> [(Integer, LayerWeights w)] -> w -> w -> w
     -> TransformerOps w b -> TransformerBuffers b -> Integer -> Integer -> IO ()
 transformerStep s layers emb finalNorm out ops buffers =
-    transformerStepWith s [(i, views, Nothing) | (i, views) <- layers]
+    transformerStepWith s [(i, views, Nothing, Nothing) | (i, views) <- layers]
         emb finalNorm out ops buffers
 
 -- Bind once, after workspace allocation and backend selection.
@@ -51,20 +52,19 @@ prepareTransformerStep :: ModelSpec -> [(Integer, LayerWeights w)] -> w -> w -> 
     -> TransformerOps w b -> TransformerBuffers b -> IO (Integer -> Integer -> IO ())
 prepareTransformerStep s layers emb finalNorm out ops buffers = do
     mode <- lookupEnv "MT_FFN_PLAN"
-    case mode of
-        Just "legacy" -> return (transformerStep s layers emb finalNorm out ops buffers)
-        Nothing -> planned
-        Just "planned" -> planned
-        _ -> ioError (userError "MT_FFN_PLAN: expected legacy or planned")
-  where
-    planned = case mapM bind layers of
+    attentionMode <- lookupEnv "MT_ATTENTION_PLAN"
+    let valid m = m == Nothing || m == Just "legacy" || m == Just "planned"
+    if valid mode && valid attentionMode then return () else ioError (userError "invalid plan mode")
+    case mapM (bind mode attentionMode) layers of
         Left err -> ioError (userError err)
         Right bound -> return (transformerStepWith s bound emb finalNorm out ops buffers)
-    bind (i, views) = do
-        plan <- prepareFFN s i views ops buffers
-        return (i, views, Just plan)
+  where
+    bind mode attentionMode (i, views) = do
+        ffn <- if mode == Just "legacy" then return Nothing else fmap Just (prepareFFN s i views ops buffers)
+        attn <- if attentionMode == Just "legacy" then return Nothing else fmap Just (prepareAttentionPlan s i views ops buffers)
+        return (i, views, ffn, attn)
 
-transformerStepWith :: ModelSpec -> [(Integer, LayerWeights w, Maybe (FFNPlan b))] -> w -> w -> w
+transformerStepWith :: ModelSpec -> [(Integer, LayerWeights w, Maybe (FFNPlan b), Maybe (AttentionPlan b))] -> w -> w -> w
     -> TransformerOps w b -> TransformerBuffers b -> Integer -> Integer -> IO ()
 transformerStepWith s layers emb finalNorm out ops (TransformerBuffers x z w vb ab qb kb y g u logits) pos token = do
     let d = embeddingDim s; f = feedForwardDim s; k = headDim s; q = heads s*k
@@ -76,7 +76,7 @@ transformerStepWith s layers emb finalNorm out ops (TransformerBuffers x z w vb 
             opRms ops d (epsilon s) w z
     opEmbedding ops emb token x
     emit (show pos ++ "_embedding") d x
-    forM_ layers $ \(i, views, ffnPlan) -> do
+    forM_ layers $ \(i, views, ffnPlan, attnPlan) -> do
         let project = opProject ops i pos
             traceFF name n buf = if i == blocks s-1 then emit (show pos ++ "_ffn27_" ++ name) n buf else return ()
         let normalizeA weight input = do
@@ -86,12 +86,11 @@ transformerStepWith s layers emb finalNorm out ops (TransformerBuffers x z w vb 
                 return z
             projectA name weight input = do
                 dst <- case name of
-                    "attn_q" -> return qb
-                    "attn_k" -> return kb
-                    "attn_v" -> return vb
-                    "attn_output" -> return y
-                    _ -> ioError (userError "attention: unknown projection")
-                project name weight input dst
+                    Query -> return qb
+                    Key -> return kb
+                    Value -> return vb
+                    Output -> return y
+                project (projectionName name) weight input dst
                 return dst
             headA rows weight input = do
                 opReadWeight ops weight w
@@ -106,10 +105,14 @@ transformerStepWith s layers emb finalNorm out ops (TransformerBuffers x z w vb 
             residualA input output = do
                 opAdd ops d output input
                 return input
-            attentionOps = AttentionOps normalizeA prepare projectA headA rotateA attendA residualA
-        _ <- expressAttention attentionOps d q (heads s) (kvHeads s)
-            (attnNorm views) (attnQ views) (attnK views) (attnV views)
-            (attnOutput views) (qkNorm views) x
+            attentionOps = AttentionOps normalizeA (\n input -> prepare n input >> return input) projectA headA rotateA attendA residualA
+        case attnPlan of
+            Just plan -> runAttentionPlan plan pos
+            Nothing -> do
+                _ <- expressAttention attentionOps d q (heads s) (kvHeads s)
+                    (attnNorm views) (attnQ views) (attnK views) (attnV views)
+                    (attnOutput views) (qkNorm views) x
+                return ()
         emit (show pos ++ "_attn_" ++ show i) d x
         case ffnPlan of
             Just plan -> runFFN plan pos traceFF
