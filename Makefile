@@ -1,34 +1,39 @@
-.PHONY: toolchain smoke clean
-# Install using upstream's supported installer, outside the immutable Nix store.
-toolchain:
-	@test -n "$$MHS_SOURCE" || (echo 'Enter nix develop first'; exit 1)
-	@set -eu; tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
-	  cp -R "$$MHS_SOURCE/." "$$tmp/"; chmod -R u+w "$$tmp"; \
-	  $(MAKE) -C "$$tmp" install; \
-	  mkdir -p "$$HOME/.mcabal"; printf '%s\n' "$$MHS_SOURCE" > "$$HOME/.mcabal/microtensor-source"
-smoke:
-	@test "$$(cat "$$HOME/.mcabal/microtensor-source" 2>/dev/null)" = "$$MHS_SOURCE" || (echo 'Run make toolchain for this source first'; exit 1)
-	mkdir -p build
-	mhs -iapp Main -obuild/smoke
-	./build/smoke
+.DEFAULT_GOAL := help
+PYTHON ?= python3
+.PHONY: help all cpu metal-export metal clean toolchain graph check-cpu check-metal bench-cpu bench-metal metal-check legacy smoke
+help:
+	@printf '%s\n' 'cpu          Build CPU generation and acceptance' 'metal-export Export Metal C and RTS in Docker/Nix' 'metal        Build exported Metal programs on macOS' 'check-cpu / check-metal  Existing regression suites' 'graph        Existing compiler regression' 'bench-cpu / bench-metal  Existing benchmarks' 'legacy       Historical rules: make -f mk/legacy.mk TARGET' 'clean        Remove build outputs'
+all: cpu
+ifneq ($(filter metal check-metal bench-metal,$(MAKECMDGOALS)),)
+ifneq ($(filter cpu all check-cpu bench-cpu metal-export,$(MAKECMDGOALS)),)
+$(error Run CPU/export and Metal host builds in separate make invocations)
+endif
+endif
+include mk/build-common.mk
+include mk/cpu.mk
+include mk/metal.mk
 clean:
 	rm -rf build
-
-include mk/runtime.mk
-.DEFAULT_GOAL := all
-BASELINE ?= benches/m451/baseline/validate-sequence
-.PHONY: all test check check-fast bench memcheck
-all: inspect-real-gguf validate-sequence validate-prefill validate-lifecycle benchmark-persistent
-test: test-all-m4 test-m4363c4a
-check: validate-sequence validate-prefill validate-session validate-lifecycle
-	@test -f "$$QWEN" || { echo 'Set QWEN to a valid GGUF model'; exit 1; }
-	@test -f "$$SMOL" || { echo 'Set SMOL to a valid GGUF model'; exit 1; }
-	@test -x "$(BASELINE)" || { echo 'Missing baseline: $(BASELINE)'; exit 1; }
-	$(PYTHON) tools/validate.py --baseline "$(BASELINE)"
-check-fast: validate-sequence validate-lifecycle
-	$(PYTHON) tools/validate.py --suite accuracy --basic
-	$(PYTHON) tools/validate.py --suite lifecycle
-bench: benchmark-persistent
-	$(PYTHON) tools/benchmark.py
-memcheck: validate-lifecycle
-	bash tools/check-m454-memory.sh
+toolchain:
+	$(MAKE) -f mk/legacy.mk toolchain
+smoke:
+	$(MAKE) -f mk/legacy.mk smoke
+legacy:
+	@echo 'Use make -f mk/legacy.mk TARGET'
+graph:
+	$(MAKE) -f mk/compiler.mk build-m64
+	./build/test-m64 +RTS -H20M -RTS
+check-cpu: cpu
+	env MT_GENERATED_OPS=all $(PYTHON) tools/validate-m642.py --backend cpu
+	$(PYTHON) tools/validate-m643.py --backend cpu
+	$(MAKE) graph
+check-metal: metal
+	$(PYTHON) tools/validate-m642.py --backend metal
+	$(PYTHON) tools/validate-m643.py --backend metal
+bench-cpu: cpu
+	env MT_GENERATED_OPS=all $(PYTHON) tools/benchmark-m642.py --backend cpu
+bench-metal: metal
+	$(PYTHON) tools/benchmark-m642.py --backend metal
+metal-check:
+	$(MAKE) -f Makefile.m53 metal-plan-check
+	$(MAKE) -f Makefile.m525 metal-attention-check

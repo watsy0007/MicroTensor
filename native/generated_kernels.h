@@ -2,7 +2,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <stdio.h>
-#include "../build/generated/m642_table.h"
+#include <kernel_table.h>
 static inline int mt642_find(int kind,int width) {
     for(size_t i=0;i<sizeof(mt642_entries)/sizeof(mt642_entries[0]);++i)
         if(mt642_entries[i].kind==kind && mt642_entries[i].width==(kind==2?width:0)) return (int)i;

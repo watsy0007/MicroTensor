@@ -1,4 +1,4 @@
-include Makefile
+include mk/legacy.mk
 
 .PHONY: test-m60
 test-m60: $(STORAGE_OBJS)
@@ -44,18 +44,19 @@ benchmark-m64: build-m64
 
 WIDTHS ?= 64 128 576 1024
 .PHONY: generate-m642 build-m642-cpu export-m642-metal
-M642_HEADERS = $(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR) native/forward_ops.h $(VALIDATION_HDR) native/clock_m455.h native/generated_m642.h
+M642_HEADERS = $(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR) native/forward_ops.h $(VALIDATION_HDR) native/clock_m455.h native/generated_kernels.h
 M642_OBJECTS = $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o $(VALIDATION_OBJ) build/clock_m455.o
 
 generate-m642: $(STORAGE_OBJS)
 	$(call mhs-build,GenerateM642,build/generate-m642,-iapp,$(STORAGE_HEADERS),$(STORAGE_OBJS))
 	mkdir -p build/generated
 	./build/generate-m642 c $(WIDTHS) > build/generated/m642.c.tmp
-	./build/generate-m642 header $(WIDTHS) > build/generated/m642_table.h.tmp
+	./build/generate-m642 header $(WIDTHS) > build/generated/kernel_table.h.tmp
 	mv build/generated/m642.c.tmp build/generated/m642.c
-	mv build/generated/m642_table.h.tmp build/generated/m642_table.h
+	mv build/generated/kernel_table.h.tmp build/generated/kernel_table.h
 	$(CC) -O3 -ffp-contract=off -c build/generated/m642.c -o build/generated/m642.o
 
+build-m642-cpu build-m643-cpu: CPPFLAGS += -Ibuild/generated
 build-m642-cpu: generate-m642 $(M642_OBJECTS)
 	$(call mhs-build,M642CPU,build/m642-cpu,-iapp,$(M642_HEADERS),$(M642_OBJECTS) build/generated/m642.o)
 

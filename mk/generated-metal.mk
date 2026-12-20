@@ -4,7 +4,7 @@ include Makefile.m54
 build-m642-metal:
 	$(CC) -arch arm64 -O3 -Wall -Wextra -fobjc-arc -Inative -c native/metal_plan.m -o $(OUT)/metal-plan.o
 	$(CC) $(FLAGS) -c $(RTS)/eval.c -o $(OUT)/eval.o
-	$(CC) $(FLAGS) $(HEADERS54) -DMT642_METAL -include native/generated_m642.h -include native/clock_m455.h -c $(OUT)/m642-metal.c -o $(OUT)/m642-metal.o
+	$(CC) $(FLAGS) $(HEADERS54) -DMT642_METAL -Ibuild/generated -include native/generated_kernels.h -include native/clock_m455.h -c $(OUT)/m642-metal.c -o $(OUT)/m642-metal.o
 	$(CC) $(FLAGS) $(RTS)/main.c $(OUT)/eval.o $(wildcard $(RTS)/eval_asm.S) $(OUT)/m642-metal.o $(OUT)/metal-plan.o $(NATIVE54) native/clock_m455.c -framework Foundation -framework Metal -lm -o $(OUT)/m642-metal
 
 PKG_CONFIG ?= pkg-config
@@ -16,5 +16,5 @@ TOKENIZER_PKG = env PKG_CONFIG_PATH="$(TOKENIZER_PKG_PATH)" $(PKG_CONFIG)
 build-m643-metal: build-m642-metal
 	$(TOKENIZER_PKG) --exists libpcre2-8 icu-uc
 	xcrun --sdk macosx clang++ -arch arm64 -std=c++17 -O3 $(shell $(TOKENIZER_PKG) --cflags libpcre2-8 icu-uc) -c native/bpe.cpp -o $(OUT)/bpe.o
-	$(CC) $(FLAGS) $(HEADERS54) -DMT642_METAL -include native/generated_m642.h -include native/generation.h -include native/bpe.h -c $(OUT)/generate-gguf-m643.c -o $(OUT)/generate-gguf-m643.o
+	$(CC) $(FLAGS) $(HEADERS54) -DMT642_METAL -Ibuild/generated -include native/generated_kernels.h -include native/generation.h -include native/bpe.h -c $(OUT)/generate-gguf-m643.c -o $(OUT)/generate-gguf-m643.o
 	$(CC) $(FLAGS) $(RTS)/main.c $(OUT)/eval.o $(wildcard $(RTS)/eval_asm.S) $(OUT)/generate-gguf-m643.o $(OUT)/metal-plan.o $(NATIVE54) native/generation.c $(OUT)/bpe.o $(shell $(TOKENIZER_PKG) --libs libpcre2-8 icu-uc) -lc++ -framework Foundation -framework Metal -lm -o $(OUT)/generate-gguf-m643
