@@ -26,3 +26,5 @@
 M9：Reverse-mode AD；M10：Training/LoRA；M11：按真实需求扩展 dtype、量化、batched MatMul 和 scheduling；M12：WebGPU/WASM；M13：分布式执行。M8.4 暂不作为独立大规模重构。模型扩展可独立安排。
 
 原始设计及阶段报告见 [历史档案](docs/history/README.md)。当前构建和验收入口见 README。
+
+C2 最终验收见 [验收流程](docs/c2-acceptance.md)，阶段变更见 [C2 历史](docs/history/C2.md)。在 CPU、Metal 验收证据齐备前不标记 C2 完成。

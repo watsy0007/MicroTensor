@@ -87,3 +87,6 @@ log labels and native ABI symbols remain stable.
 
 C2 is a source-readability candidate: rerun CPU and Metal validation before
 marking it accepted. No performance improvement is claimed.
+
+The [C2 acceptance procedure](docs/c2-acceptance.md) records the final checks
+required before starting M9. See the [C2 change history](docs/history/C2.md).

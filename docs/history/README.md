@@ -47,3 +47,21 @@ These documents preserve the original milestone reports and design draft. Paths 
 The exported FFI symbols, historical targets and benchmark paths are unchanged.
 C2.4 adds directory guides for native code, tools and reference build rules;
 numbered experiment scripts remain in place to preserve reproducibility.
+
+## Milestone overview
+
+This is a navigation summary, not a replacement for original reports or logs.
+
+| Stage | Focus |
+| --- | --- |
+| M1–M3 | Tensor engine, reference model, CPU runtime and persistent sessions |
+| M4 | GGUF, quantization, CPU kernels, KV cache and unified runtime |
+| M5 | Metal backend and CPU/GPU parity |
+| M6 | Tensor IR, code generation, reduction fusion and runtime integration |
+| M7 | Symbolic FFN/attention, model DAG and memory planning |
+| C1 | Build and runtime convergence |
+| M8 | Compiler cost analysis, prefill and backend scheduling |
+| C2 | [Readability and documentation](C2.md); final acceptance pending |
+
+Not every milestone has a standalone report in this archive. Original reports
+and existing benchmark evidence remain unchanged.
