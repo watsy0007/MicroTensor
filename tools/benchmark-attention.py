@@ -24,7 +24,13 @@ p.add_argument('--ordered-neon', action='store_true',
                help='compare baseline with explicit ordered AArch64 NEON QK')
 p.add_argument('--parallel-fp64', action='store_true',
                help='compare baseline with parallel FP64 QK')
+p.add_argument('--grouped-av', action='store_true',
+               help='compare A2 with paired GQA value reduction')
 a = p.parse_args()
+if a.grouped_av:
+    if a.ordered_neon or a.parallel_fp64:
+        p.error('choose one candidate')
+    a.parallel_fp64 = True
 if a.ordered_neon and a.parallel_fp64:
     p.error('choose one candidate')
 compare = a.ordered_neon or a.parallel_fp64
@@ -92,6 +98,75 @@ if compare:
     start = source.index('static inline double dot_ordered(')
     end = source.index('void mt_fw_attend(', start)
     source = source[:start] + (parallel_fp64 if a.parallel_fp64 else ordered_neon) + source[end:]
+# Pair adjacent query heads within each KV group. Keep the per-head
+# reduction order and the public scratch buffer's final-head contents.
+grouped = r"""
+#include <stdlib.h>
+#ifndef TICK
+#define TICK() ((void)0)
+#define PHASE(i) ((void)0)
+#endif
+void mt_fw_attend(int64_t k,int64_t h,int64_t kv,int64_t count,int64_t layer,int64_t pos,const float *q,const float *key,const float *v,float *kc,float *vc,float *scores,float *out) {
+    TICK();
+    int64_t width=kv*k, group=h/kv;
+    kc+=layer*count*width; vc+=layer*count*width;
+    memcpy(kc+pos*width,key,(size_t)width*sizeof(float));
+    memcpy(vc+pos*width,v,(size_t)width*sizeof(float));
+    float *extra=group>1 ? malloc((size_t)(pos+1)*sizeof(float)) : NULL;
+    if(group>1 && !extra) abort();
+    PHASE(0);
+    for(int64_t g=0;g<kv;g++) {
+        for(int64_t offset=0;offset<group;offset+=2) {
+            int64_t head=g*group+offset, pair=offset+1<group;
+            float *s[2]={pair?extra:scores,scores};
+            double total[2]={0,0};
+            for(int b=0;b<=pair;b++) {
+                TICK();
+                float top=-INFINITY;
+                for(int64_t t=0;t<=pos;t++) {
+                    double sum=dot_ordered(k,q+(head+b)*k,kc+t*width+g*k);
+                    s[b][t]=(float)(sum/sqrt((double)k));
+                    if(s[b][t]>top) top=s[b][t];
+                }
+                PHASE(1); TICK();
+                for(int64_t t=0;t<=pos;t++) {
+                    s[b][t]=(float)exp((double)(s[b][t]-top));
+                    total[b]+=s[b][t];
+                }
+                PHASE(2);
+            }
+            TICK();
+            double a[k], b[k];
+            for(int64_t i=0;i<k;i++) a[i]=b[i]=0;
+            if(pair) {
+                for(int64_t t=0;t<=pos;t++) {
+                    const float *row=vc+t*width+g*k;
+                    double x=s[0][t], y=s[1][t];
+                    for(int64_t i=0;i<k;i++) {
+                        double value=row[i];
+                        a[i]+=x*value; b[i]+=y*value;
+                    }
+                }
+            } else {
+                for(int64_t t=0;t<=pos;t++) {
+                    const float *row=vc+t*width+g*k;
+                    double x=s[0][t];
+                    for(int64_t i=0;i<k;i++) a[i]+=x*row[i];
+                }
+            }
+            for(int64_t i=0;i<k;i++) {
+                out[head*k+i]=(float)(a[i]/total[0]);
+                if(pair) out[(head+1)*k+i]=(float)(b[i]/total[1]);
+            }
+            PHASE(3);
+        }
+    }
+    TICK(); free(extra); PHASE(0);
+}
+"""
+if a.grouped_av:
+    original = source  # A2 is the reference, not A0.
+    source = source[:source.index('void mt_fw_attend(')] + grouped
 candidate = source
 # Instrument a temporary copy only. The production source remains unchanged.
 replacements = [
@@ -101,7 +176,7 @@ replacements = [
     ('double acc[k];', 'phase[2]+=now_ns()-tick;tick=now_ns();double acc[k];'),
     ('out[head*k+j] = (float)(acc[j] / total);', 'out[head*k+j] = (float)(acc[j] / total);\n        phase[3]+=now_ns()-tick;'),
 ]
-for old,new in replacements:
+for old,new in ([] if a.grouped_av else replacements):
     if source.count(old) != 1:
         raise SystemExit('production source changed; inspect instrumentation anchor: '+old)
     source=source.replace(old,new)
@@ -116,6 +191,9 @@ static uint64_t now_ns(void) {
 void phase_reset(void) { for(int i=0;i<4;i++) phase[i]=0; }
 uint64_t phase_get(int i) { return phase[i]; }
 """ + source
+if a.grouped_av:
+    source = source.replace('#ifndef TICK', '#define TICK() (tick=now_ns())\n#define PHASE(i) (phase[i]+=now_ns()-tick)\n#ifndef TICK')
+    source = source.replace('    TICK();\n    int64_t width', '    uint64_t tick; TICK();\n    int64_t width', 1)
 
 with tempfile.TemporaryDirectory() as tmp:
     tmp=Path(tmp)
@@ -132,7 +210,7 @@ with tempfile.TemporaryDirectory() as tmp:
         sources=[('baseline',base_src),('profile',instrumented),('candidate',candidate_src)]
     for name,src in sources:
         lib=tmp/(name+'.so')
-        subprocess.run([os.environ.get('CC','cc'),'-std=c99','-O3','-ffp-contract=off','-shared','-fPIC','-I'+str(root/'native'),str(src),'-lm','-o',str(lib)],check=True)
+        subprocess.run([os.environ.get('CC','cc'),'-std=c99','-O3','-ffp-contract=off','-DMT_ATTENTION_ORDERED','-shared','-fPIC','-I'+str(root/'native'),str(src),'-lm','-o',str(lib)],check=True)
         dll=C.CDLL(str(lib))
         dll.mt_fw_attend.argtypes=[C.c_int64]*6+[C.POINTER(C.c_float)]*7
         dll.mt_fw_attend.restype=None
@@ -161,6 +239,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 elif struct.pack('d',ref) != struct.pack('d',got):
                     raise RuntimeError(f'dot bitwise mismatch: dim={dim}')
         print(f'PARALLEL DOT NUMERICAL: PASS max_abs={max_dot_error:.3g}' if a.parallel_fp64 else 'ORDERED DOT BITWISE: PASS')
+    if a.grouped_av: print('baseline=A2 candidate=A3-paired-AV')
     print(f'heads={h} kv_heads={j} head_dim={d} trials={a.trials} iterations={a.iterations}')
     print('context baseline_us profiled_us append_us qk_us softmax_us av_us overhead_pct' + (' candidate_us speedup candidate_profile_overhead_pct' if compare else ''))
     for n in a.contexts:
@@ -181,7 +260,11 @@ with tempfile.TemporaryDirectory() as tmp:
         if (bytes(out),bytes(scores),bytes(kc),bytes(vc))!=candidate_expected: raise RuntimeError(f'context {n}: instrumentation bitwise parity failed')
         if compare:
             libs[2].mt_fw_attend(*args)
-            if a.parallel_fp64:
+            if a.grouped_av:
+                if (bytes(out),bytes(scores),bytes(kc),bytes(vc)) != expected:
+                    raise RuntimeError(f'context {n}: grouped AV bitwise mismatch')
+                errors = [0,0]
+            elif a.parallel_fp64:
                 if (bytes(kc),bytes(vc)) != expected[2:]:
                     raise RuntimeError('KV mismatch')
                 errors = []
@@ -210,5 +293,6 @@ with tempfile.TemporaryDirectory() as tmp:
         if a.parallel_fp64:
             print(f'  numerical context={n} output_max_abs={errors[0]:.3g} score_max_abs={errors[1]:.3g} paired_speedup_min={min(x/y for x,y in zip(samples[0],samples[2])):.3f} paired_speedup_max={max(x/y for x,y in zip(samples[0],samples[2])):.3f}',flush=True)
     print('ATTENTION PROFILE BITWISE: PASS')
-    if a.parallel_fp64: print('PARALLEL ATTENTION NUMERICAL: PASS')
+    if a.grouped_av: print('GROUPED AV BITWISE: PASS')
+    elif a.parallel_fp64: print('PARALLEL ATTENTION NUMERICAL: PASS')
     elif a.ordered_neon: print('ORDERED ATTENTION BITWISE: PASS')

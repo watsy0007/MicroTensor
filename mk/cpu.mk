@@ -1,6 +1,10 @@
 CP := $(OBJ_ROOT)/cpu
 CPU_TARGET := $(shell $(CC) -dumpmachine 2>/dev/null)
 KERNEL_FLAGS ?= -std=c99 -O3 -ffp-contract=off
+CPU_ATTENTION ?= parallel
+ifeq ($(filter $(CPU_ATTENTION),ordered parallel),)
+$(error CPU_ATTENTION must be ordered or parallel)
+endif
 CPU_WARN := -std=c11 -O3 -Wall -Wextra -Werror
 CPU_BPE_FLAGS = $(shell pkg-config --cflags libpcre2-8 icu-uc)
 CPU_BPE_LIBS = $(shell pkg-config --libs libpcre2-8 icu-uc) $(if $(filter Darwin,$(shell uname -s)),-lc++,-lstdc++)
@@ -15,7 +19,7 @@ CPU_HEADERS := $(addprefix native/,gguf_scan.h gguf_map.h quant_q8.h activation_
 STORAGE := $(addprefix $(CP)/,storage.o session.o kernels.o)
 STORAGE_H := $(addprefix native/,storage.h session.h kernels.h)
 $(CP)/config: config-force
-	$(call config,$(shell cksum mk/cpu.mk mk/microhs.mk)|$(KERNEL_FLAGS)|$(CC)|$(CXX)|$(CPU_TARGET)|$(shell $(CC) --version 2>/dev/null | head -1)|$(shell $(CXX) --version 2>/dev/null | head -1)|$(MHS_RTS)|$(MHS_CFLAGS)|$(CPPFLAGS)|$(LDFLAGS)|$(LDLIBS)|$(CPU_BPE_FLAGS)|$(CPU_BPE_LIBS))
+	$(call config,$(shell cksum mk/cpu.mk mk/microhs.mk)|$(KERNEL_FLAGS)|$(CPU_ATTENTION)|$(CC)|$(CXX)|$(CPU_TARGET)|$(shell $(CC) --version 2>/dev/null | head -1)|$(shell $(CXX) --version 2>/dev/null | head -1)|$(MHS_RTS)|$(MHS_CFLAGS)|$(CPPFLAGS)|$(LDFLAGS)|$(LDLIBS)|$(CPU_BPE_FLAGS)|$(CPU_BPE_LIBS))
 $(CP)/%.o: native/%.c $(CP)/config
 	@mkdir -p $(@D)
 	$(CC) $(CPU_WARN) $(EXTRA) -MMD -MP -c $< -o $@
@@ -23,7 +27,7 @@ $(STORAGE): $(CP)/%.o: native/%.c $(CP)/config
 	@mkdir -p $(@D)
 	$(CC) $(KERNEL_FLAGS) -MMD -MP -c $< -o $@
 $(CP)/validation.o: EXTRA := -fno-fast-math
-$(CP)/forward_ops.o: EXTRA := -ffp-contract=off
+$(CP)/forward_ops.o: EXTRA := -ffp-contract=off $(if $(filter ordered,$(CPU_ATTENTION)),-DMT_ATTENTION_ORDERED)
 $(CP)/generation.o: EXTRA := -std=c99
 $(CP)/quant_q8_special.o: native/quant_q8.c
 $(CP)/activation_q8_special.o: native/activation_q8.c
