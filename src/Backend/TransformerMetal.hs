@@ -103,6 +103,10 @@ withMetalSessionKernels select m cap emit action = do
           y <- buf d; g <- buf f; u <- buf f; logits <- buf n
           tmp <- buf (max d q); scores <- buf (h*cap)
           caches <- mapM (\_ -> do a <- buf (cap*v); b <- buf (cap*v); return (a,b)) [1..blocks s]
+          schedule <- lookupEnv "MT_METAL_PREFILL"
+          unless (schedule `elem` [Nothing, Just "token", Just "chunk"]) (bad "invalid MT_METAL_PREFILL")
+          staging <- if schedule == Just "chunk" then mapM (\_ -> buf d) [1..8 :: Integer] else return []
+          slot <- newIORef Nothing
           let cp count src dst = ok "copy" (blit p src dst 0 (fromInteger (count*4)))
               apply kind rows cols pos param a b dst = ok "elementwise" (op p kind a b dst (fromInteger rows) (fromInteger cols) (fromInteger pos) (realToFrac param))
               inplace kind rows cols pos param a b =
@@ -111,11 +115,16 @@ withMetalSessionKernels select m cap emit action = do
                       cp (rows*cols) tmp a
                   else apply kind rows cols pos param a b a
               embed (Weight view _ _) token dst = withRowBytes view token $ \size src -> do
-                  dp <- ptr dst
+                  selected <- readIORef slot
+                  let target = maybe dst id selected
+                  dp <- ptr target
                   case storageType (viewLayout view) of
                       F32 -> copyBytes dp src (fromInteger size)
                       Q8_0 -> ok "embedding" (dequant src (fromInteger size) (castPtr dp) (fromInteger d))
                       _ -> bad "unsupported embedding"
+                  case selected of
+                      Nothing -> return ()
+                      Just b -> cp d b dst
               readWeight (Weight view b off) dst = ok "weight copy" (copyAt p b off dst 0 (fromInteger (rowWidth (viewLayout view)*4)))
               project (Weight view b off) src dst = do
                   let l = viewLayout view
@@ -146,10 +155,27 @@ withMetalSessionKernels select m cap emit action = do
                   when wantLogits $ do
                       lp <- ptr logits
                       emit n (castPtr lp)
+              batch mode pos tokens
+                  | schedule /= Just "chunk" || mode == AllLogits = selectiveBatch step mode pos tokens
+                  | otherwise = chunks pos tokens
+              chunks _ [] = return ()
+              chunks pos tokens = do
+                  let (ts,rest) = splitAt 8 tokens
+                      lastChunk = null rest
+                      count = length ts
+                  bracket (ok "begin chunk" (begin p)) (\_ -> abort p >> writeIORef slot Nothing) $ \_ -> do
+                      forM_ (zip (zip [0..] ts) staging) $ \((i,t),b) -> do
+                          writeIORef slot (Just b)
+                          forward (lastChunk && i == count-1) (pos + toInteger i) t
+                      ok "end chunk" (end p)
+                      when lastChunk $ do
+                          lp <- ptr logits
+                          emit n (castPtr lp)
+                  chunks (pos + toInteger count) rest
           enabled <- lookupEnv "MT_METAL_PROFILE"
           let names = ["command_buffers","compute_encoders","blit_encoders","dispatches","barriers","encode_ns","submit_wait_ns","gpu_ns"]
               snapshot = if enabled /= Just "1" then return [] else do
                   values <- mapM (profileField p) [0..7]
                   unless (all (>=0) values) (bad "Metal profile unavailable")
                   return [("metal_"++name,toInteger value) | (name,value) <- zip names values]
-          withBatchDecoderState cap n (step True) (selectiveBatch step) snapshot action
+          withBatchDecoderState cap n (step True) batch snapshot action

@@ -35,6 +35,8 @@ def check_profile(log, context):
                                   ('prefill', context, a.trials), ('decode', a.decode_count, a.trials)]:
         name = 'cpu_lm_head_calls' if a.backend == 'cpu' else 'metal_command_buffers'
         expected = 1 if a.backend == 'cpu' and scope == 'prefill' and a.logits == 'last' else tokens
+        if a.backend == 'metal' and scope == 'prefill' and a.logits == 'last' and env.get('MT_METAL_PREFILL') == 'chunk':
+            expected = (context + 7) // 8
         if scopes.get((scope, name)) != [expected] * trials:
             raise RuntimeError(f'{log}: invalid {scope} token count')
         if a.backend == 'metal':
