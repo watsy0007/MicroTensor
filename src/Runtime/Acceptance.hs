@@ -57,17 +57,19 @@ runArgs args open =
             check "invalid vocabulary" (vocab > 0)
             if selective == Just "1" then do
                 -- Compare output rows externally, preserving the native float bytes.
-                open m 32 emit $ \s -> do
+                longBatch <- lookupEnv "MT_VALIDATE_LAYER_BATCH"
+                let first = if longBatch == Just "1" then 35 else 8
+                open m 64 emit $ \s -> do
                     let runMode mode = do
                             resetDecoder s
                             writeIORef count 0
-                            prefillWith mode s (take 8 ids)
-                            pos s 8
-                            prefillWith mode s (take 8 (drop 8 ids))
-                            pos s 16
-                            decodeToken s (ids !! 16)
-                            pos s 17
-                            readIORef count >>= check "selective callback count" . (== if mode == AllLogits then 17 else 3)
+                            prefillWith mode s (take first ids)
+                            pos s (toInteger first)
+                            prefillWith mode s (take 8 (drop first ids))
+                            pos s (toInteger first + 8)
+                            decodeToken s (ids !! (first+8))
+                            pos s (toInteger first + 9)
+                            readIORef count >>= check "selective callback count" . (== if mode == AllLogits then toInteger first + 9 else 3)
                     runMode AllLogits
                     runMode LastLogits
                 putStrLn "SELECTIVE LOGITS: PASS"

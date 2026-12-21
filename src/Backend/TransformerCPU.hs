@@ -7,7 +7,8 @@ import GGUF.Tensor (GGMLType(Q8_0))
 import GGUF.Operations
 import GGUF.Activation (floatMatVecInto, withActivationWorkspace, withActivationWorkspaceMode, quantizeInto, quantizedMatVecInto)
 import GGUF.Backend
-import Control.Monad (forM_, unless)
+import Control.Monad (forM_, unless, when)
+import System.Environment (lookupEnv)
 import Backend.CPU
 import Model.Transformer
 import Runtime.Session
@@ -67,7 +68,16 @@ withSessionKernels select logger mode policy probe m count emit action = do
                             buffers = TransformerBuffers x z w vb ab qb kb y g u logits
                         (profiled, snapshot) <- profileOps ops
                         step <- prepareTransformerStepSelective s preparedLayers emb finalNorm out profiled buffers
-                        withBatchDecoderState count (vocabulary s) (step True) (selectiveBatch step) snapshot action
+                        batchMode <- lookupEnv "MT_CPU_PREFILL"
+                        case batchMode of
+                            Nothing -> withBatchDecoderState count (vocabulary s) (step True) (selectiveBatch step) snapshot action
+                            Just "token" -> withBatchDecoderState count (vocabulary s) (step True) (selectiveBatch step) snapshot action
+                            Just "layer" -> do
+                                phases <- prepareTransformerPhases s preparedLayers emb finalNorm out profiled buffers
+                                withHiddenBuffers d (min 32 count) $ \slots ->
+                                    withBatchDecoderState count (vocabulary s) (step True)
+                                        (layerBatch d x slots phases) snapshot action
+                            _ -> ioError (userError "invalid MT_CPU_PREFILL")
         case mode of
             FloatActivation -> if probe then do
                 ib <- selectBackend Int8Activation
@@ -95,3 +105,24 @@ withSessionKernels select logger mode policy probe m count emit action = do
 
 prepareLayers :: TransformerPlan -> (String -> IO w) -> ([(Integer, LayerWeights w)] -> IO a) -> IO a
 prepareLayers plan resolve action = mapM (prepareLayer resolve) (planLayers plan) >>= action
+
+-- Scoped persistent hidden states; all other workspace remains single-token.
+withHiddenBuffers :: Integer -> Integer -> ([FloatBuffer] -> IO a) -> IO a
+withHiddenBuffers d n action
+    | n <= 0 = action []
+    | otherwise = withFloatBuffer d $ \buf ->
+        withHiddenBuffers d (n-1) (action . (buf:))
+
+layerBatch d x slots (embed, layers, finish) mode = go
+  where
+    go _ [] = return ()
+    go pos tokens = do
+        let (chunk, rest) = splitAt (length slots) tokens
+            rows = zip3 [pos..] chunk slots
+        forM_ rows $ \(p,t,h) -> embed p t >> copy d x h
+        forM_ layers $ \layer ->
+            forM_ rows $ \(p,_,h) -> copy d h x >> layer p >> copy d x h
+        let next = pos + toInteger (length chunk)
+        forM_ rows $ \(p,_,h) ->
+            when (mode == AllLogits || (null rest && p == next-1)) (copy d h x >> finish p)
+        go next rest

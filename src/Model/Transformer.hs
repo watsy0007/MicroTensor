@@ -2,6 +2,7 @@ module Model.Transformer
     ( LayerWeights(..), TransformerOps(..), TransformerBuffers(..)
     , TransformerPlan(..), transformerPlan, prepareLayer
     , transformerStep, prepareTransformerStep, prepareTransformerStepSelective
+    , prepareTransformerPhases
     ) where
 import Model.TransformerTypes
 import Model.FFNPlan
@@ -58,6 +59,13 @@ prepareTransformerStep s layers emb finalNorm out ops buffers = do
 prepareTransformerStepSelective :: ModelSpec -> [(Integer, LayerWeights w)] -> w -> w -> w
     -> TransformerOps w b -> TransformerBuffers b -> IO (Bool -> Integer -> Integer -> IO ())
 prepareTransformerStepSelective s layers emb finalNorm out ops buffers = do
+    phases <- prepareTransformerPhases s layers emb finalNorm out ops buffers
+    return (runPhases phases)
+
+prepareTransformerPhases :: ModelSpec -> [(Integer, LayerWeights w)] -> w -> w -> w
+    -> TransformerOps w b -> TransformerBuffers b
+    -> IO (Integer -> Integer -> IO (), [Integer -> IO ()], Integer -> IO ())
+prepareTransformerPhases s layers emb finalNorm out ops buffers = do
     mode <- lookupEnv "MT_FFN_PLAN"
     attentionMode <- lookupEnv "MT_ATTENTION_PLAN"
     layerMode <- lookupEnv "MT_LAYER_PLAN"
@@ -65,7 +73,7 @@ prepareTransformerStepSelective s layers emb finalNorm out ops buffers = do
     if valid mode && valid attentionMode && (layerMode == Nothing || layerMode == Just "split" || layerMode == Just "unified") then return () else ioError (userError "invalid plan mode")
     case mapM (bind mode attentionMode layerMode) layers of
         Left err -> ioError (userError err)
-        Right bound -> return (transformerStepWith s bound emb finalNorm out ops buffers)
+        Right bound -> return (transformerPhases s bound emb finalNorm out ops buffers)
   where
     bind mode attentionMode layerMode (i, views)
       | mode /= Just "legacy" && attentionMode /= Just "legacy" && layerMode /= Just "split" = do
@@ -78,17 +86,28 @@ prepareTransformerStepSelective s layers emb finalNorm out ops buffers = do
 
 transformerStepWith :: ModelSpec -> [(Integer, LayerWeights w, Maybe (FFNPlan b), Maybe (AttentionPlan b), Maybe (LayerPlan b))] -> w -> w -> w
     -> TransformerOps w b -> TransformerBuffers b -> Bool -> Integer -> Integer -> IO ()
-transformerStepWith s layers emb finalNorm out ops (TransformerBuffers x z w vb ab qb kb y g u logits) wantLogits pos token = do
-    let d = embeddingDim s; f = feedForwardDim s; k = headDim s; q = heads s*k
-        emit = opEmit ops
-        prepare = opPrepare ops
-        normalize weight = do
-            opReadWeight ops weight w
-            opCopy ops d x z
-            opRms ops d (epsilon s) w z
-    opEmbedding ops emb token x
-    emit (show pos ++ "_embedding") d x
-    forM_ layers $ \(i, views, ffnPlan, attnPlan, layerPlan) -> do
+transformerStepWith s layers emb finalNorm out ops buffers =
+    runPhases (transformerPhases s layers emb finalNorm out ops buffers)
+
+runPhases (embed, layers, finish) wantLogits pos token = do
+    embed pos token
+    forM_ layers ($ pos)
+    when wantLogits (finish pos)
+
+transformerPhases s layers emb finalNorm out ops (TransformerBuffers x z w vb ab qb kb y g u logits) =
+    (embed, map layer layers, finish)
+  where
+    d = embeddingDim s; f = feedForwardDim s; k = headDim s; q = heads s*k
+    emit = opEmit ops
+    prepare = opPrepare ops
+    normalize weight = do
+        opReadWeight ops weight w
+        opCopy ops d x z
+        opRms ops d (epsilon s) w z
+    embed pos token = do
+        opEmbedding ops emb token x
+        emit (show pos ++ "_embedding") d x
+    layer (i, views, ffnPlan, attnPlan, layerPlan) pos = do
         let project = opProject ops i pos
             traceFF name n buf = if i == blocks s-1 then emit (show pos ++ "_ffn27_" ++ name) n buf else return ()
         case layerPlan of
@@ -150,7 +169,7 @@ transformerStepWith s layers emb finalNorm out ops (TransformerBuffers x z w vb 
                     traceFF "down" d y
                     opAdd ops d y x
         emit (show pos ++ "_layer_" ++ show i) d x
-    when wantLogits $ do
+    finish pos = do
         opReadWeight ops finalNorm w
         opRms ops d (epsilon s) w x
         emit (show pos ++ "_final_norm") d x
