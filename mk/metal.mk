@@ -1,3 +1,9 @@
+METAL_AV ?= serial
+ifeq ($(METAL_AV),parallel)
+METAL_AV_FLAGS := -DMT_METAL_PARALLEL_AV
+else ifneq ($(METAL_AV),serial)
+$(error METAL_AV must be serial or parallel)
+endif
 MO := build/macos
 MP := $(OBJ_ROOT)/metal
 MR := $(MO)/runtime
@@ -18,13 +24,13 @@ export-runtime:
 	@test -n "$$MHS_SOURCE" || { echo 'Enter nix develop first'; exit 1; }
 	$(PYTHON) tools/sync-metal-runtime.py "$$MHS_SOURCE/src/runtime" $(MR)
 $(MP)/config: config-force
-	$(call config,$(shell cksum mk/metal.mk)|$(METAL_CC)|$(shell $(METAL_CC) --version 2>/dev/null | head -1)|$(shell xcrun --sdk macosx --show-sdk-path 2>/dev/null)|$(METAL_FLAGS)|$(METAL_BPE_FLAGS)|$(METAL_BPE_LIBS))
+	$(call config,$(shell cksum mk/metal.mk)|$(METAL_CC)|$(shell $(METAL_CC) --version 2>/dev/null | head -1)|$(shell xcrun --sdk macosx --show-sdk-path 2>/dev/null)|$(METAL_FLAGS)|$(METAL_AV_FLAGS)|$(METAL_BPE_FLAGS)|$(METAL_BPE_LIBS))
 $(MP)/%.o: native/%.c $(MP)/config
 	@mkdir -p $(@D)
 	$(METAL_CC) $(METAL_FLAGS) -MMD -MP -c $< -o $@
 $(MP)/metal-plan.o: native/metal_plan.m $(MP)/config
 	@mkdir -p $(@D)
-	$(METAL_CC) -arch arm64 -O3 -Wall -Wextra -fobjc-arc -Inative -MMD -MP -c $< -o $@
+	$(METAL_CC) -arch arm64 -O3 -Wall -Wextra -fobjc-arc $(METAL_AV_FLAGS) -Inative -MMD -MP -c $< -o $@
 $(MP)/bpe.o: native/bpe.cpp $(MP)/config
 	@mkdir -p $(@D)
 	$(TOKENIZER_PKG) --exists libpcre2-8 icu-uc
