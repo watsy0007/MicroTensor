@@ -1,3 +1,5 @@
+/* Metal pipeline registry and command-buffer encoding. The context must outlive
+ * the plan. Begin/end delimit a synchronous submission; abort discards pending work. */
 #pragma once
 #include "metal_runtime.h"
 typedef struct MTMetalPlan MTMetalPlan;

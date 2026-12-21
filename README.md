@@ -75,6 +75,9 @@ from Git.
 
 ## Code navigation (C2)
 
+See also the [native interfaces](native/README.md), [validation tools](tools/README.md)
+and [reference build rules](mk/reference/README.md).
+
 See [current architecture](DESIGN.md), [compiler and mathematics](docs/compiler-and-math.md),
 and [historical records and renamed modules](docs/history/README.md).
 The model-free compiler test entry point is `tests/TestCompilerContracts.hs`;

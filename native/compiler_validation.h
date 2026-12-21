@@ -1,3 +1,5 @@
+/* Compiler contract comparison: finite outputs, relative L2 and maximum
+ * absolute error thresholds. Historical symbol name is retained. */
 #ifndef MT_VALIDATE_M64_H
 #define MT_VALIDATE_M64_H
 

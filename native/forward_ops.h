@@ -1,3 +1,5 @@
+/* Native transformer operators. Norm, gate and RoPE update activations in place.
+ * Attention appends K/V at pos and attends over the inclusive prefix [0,pos]. */
 #ifndef MT_FORWARD_OPS_H
 #define MT_FORWARD_OPS_H
 #include <stdint.h>

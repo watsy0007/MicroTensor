@@ -11,7 +11,7 @@
 - `Tensor`：逻辑 shape、显式 DAG、节点与外部存储引用。
 - `Expr` / `NN` / `Attention`：数学表达与参考计算。
 - `Runtime.Plan` / `StorageCPU`：Tensor 图编译、融合、视图和存储执行。
-- `Compiler.Kernel`：标量与索引 IR、末轴归约和 row fusion；`Compiler.C` / `Compiler.Metal`：代码生成；`Compiler.Cost`：逻辑成本估算。
+- `Compiler.Kernel`：标量与索引 IR、末轴归约和 row fusion；`Compiler.CodeGen`：共享标量代码生成；`Compiler.C` / `Compiler.Metal`：目标代码生成；`Compiler.Cost`：逻辑成本估算。
 - `Model.*` / `Runtime.ModelPlan`：Transformer 表达、模型任务及 effect 依赖；与 Tensor task IR 不同层级。
 - `Backend.*`：CPU/Metal 执行与 prefill 策略；`GGUF.*`：模型格式、权重与量化存储。
 

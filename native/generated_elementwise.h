@@ -1,3 +1,5 @@
+/* Generated elementwise kernel lookup and execution ABI. Historical symbol
+ * names are retained for compatibility with generated code. */
 #ifndef MT_GENERATED_M61_H
 #define MT_GENERATED_M61_H
 #include <stdint.h>

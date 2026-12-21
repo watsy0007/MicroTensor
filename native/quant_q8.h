@@ -1,3 +1,5 @@
+/* GGUF weight decoding and matrix-vector kernels. Q8_0 stores 32 signed
+ * bytes and one little-endian binary16 scale per 34-byte block. */
 #ifndef MT_QUANT_Q8_H
 #define MT_QUANT_Q8_H
 #include <stdint.h>

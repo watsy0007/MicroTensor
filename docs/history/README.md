@@ -38,3 +38,12 @@ These documents preserve the original milestone reports and design draft. Paths 
 - `GenerateM63Fusion` → `GenerateRowFusionKernels`
 - `GenerateM64` → `GenerateCompilerTestKernels`
 - `BenchmarkM2` → `BenchmarkReferenceForward`
+
+## C2 native header names
+
+- `native/generated_m61.h` → `native/generated_elementwise.h`
+- `native/validate_m64.h` → `native/compiler_validation.h`
+
+The exported FFI symbols, historical targets and benchmark paths are unchanged.
+C2.4 adds directory guides for native code, tools and reference build rules;
+numbered experiment scripts remain in place to preserve reproducibility.

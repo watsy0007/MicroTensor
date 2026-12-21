@@ -1,3 +1,5 @@
+/* Bridge between generated kernel metadata and native CPU/Metal dispatch.
+ * Kernel table entries determine input slots and runtime launch parameters. */
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
@@ -9,7 +11,7 @@ static inline int mt_kernel_find(int kind,int width) {
     return -1;
 }
 #ifndef MT_BACKEND_METAL
-#include "generated_m61.h"
+#include "generated_elementwise.h"
 void mt_kernel_run(int64_t id, float *out, float **table, int64_t n, double eps);
 static inline int mt_kernel_cpu(int kind,int width,int rows,double eps,float *x,float *y) {
     int i=mt_kernel_find(kind,width); if(i<0 || width<=0 || rows<=0) return -1;

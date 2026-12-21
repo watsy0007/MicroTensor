@@ -1,3 +1,5 @@
+/* Read-only GGUF file mapping. The handle owns the mapping and file descriptor;
+ * data and fd are borrowed until mt_gguf_map_close. */
 #ifndef MT_GGUF_MAP_H
 #define MT_GGUF_MAP_H
 #include <stdint.h>

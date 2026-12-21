@@ -18,7 +18,7 @@ $(TEST_DIR)/kernels.c: $(TEST_DIR)/generate
 	mv $@.tmp $@
 $(TEST_DIR)/kernels.o: $(TEST_DIR)/kernels.c $(CP)/config
 	$(CC) -O3 -ffp-contract=off -MMD -MP -c $< -o $@
-$(eval $(call cpu_app,TestCompilerContracts,$(STORAGE_H) native/generated_m61.h native/validate_m64.h,,$(TEST_DIR)/compiler,$(STORAGE) $(TEST_DIR)/kernels.o,))
+$(eval $(call cpu_app,TestCompilerContracts,$(STORAGE_H) native/generated_elementwise.h native/compiler_validation.h,,$(TEST_DIR)/compiler,$(STORAGE) $(TEST_DIR)/kernels.o,))
 -include $(wildcard $(TEST_DIR)/*.d)
 .PHONY: test graph smoke smoke-cpu smoke-metal check-cpu check-metal
 test graph: $(TEST_DIR)/compiler

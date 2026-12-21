@@ -9,7 +9,8 @@ void mt_fw_rope(int64_t n,int64_t heads,int64_t pos,double theta,int64_t neox,fl
 #if defined(__aarch64__) && !defined(MT_ATTENTION_ORDERED)
 #include <arm_neon.h>
 #endif
-/* A2 on AArch64; ordered reference elsewhere or by build-time override. */
+/* AArch64 uses four FP64 vector accumulators; the reference accumulates
+ * products in feature order. MT_ATTENTION_ORDERED selects the reference. */
 static inline double dot_ordered(int64_t n, const float *q, const float *key)
 {
 #if defined(__aarch64__) && !defined(MT_ATTENTION_ORDERED)
