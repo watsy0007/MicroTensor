@@ -1,10 +1,10 @@
 -- | Emit Metal kernels from the shared scalar/index IR.
 module Compiler.Metal (emitMetal) where
 import Compiler.Kernel
-import Compiler.C (scalar, arity)
-import Data.List (nub, intercalate)
+import Compiler.CodeGen (scalar, arity, reductionIdentity)
+import Data.List (intercalate)
 emitMetal :: [Launch] -> String
-emitMetal ls = unlines (["#include <metal_stdlib>", "using namespace metal;"] ++ concat [emit i k | (i,k) <- zip [0::Int ..] (nub [k | Launch _ _ k <- ls])])
+emitMetal ls = unlines (["#include <metal_stdlib>", "using namespace metal;"] ++ concat [emit i k | (i,k) <- zip [0::Int ..] (uniqueKernels ls)])
   where
     emit i (Kernel body) =
         ["kernel void k" ++ show i ++ "(" ++ intercalate ", " (["device float *out [[buffer(0)]]"] ++
@@ -16,7 +16,7 @@ emitMetal ls = unlines (["#include <metal_stdlib>", "using namespace metal;"] ++
          ["device const float *a" ++ show j ++ " [[buffer(" ++ show (j+1) ++ ")]]" | j <- [0..arity body-1]] ++
          ["constant uint &n [[buffer(" ++ show (arity body+1) ++ ")]]", "uint i [[threadgroup_position_in_grid]]", "uint lane [[thread_index_in_simdgroup]]", "uint width [[threads_per_simdgroup]]"]) ++ ") {",
          "  if (i >= n) return;",
-         "  float acc = " ++ (if op == ReduceSum then "0.0f" else "-INFINITY") ++ ";",
+         "  float acc = " ++ reductionIdentity op ++ ";",
          "  for (uint j = lane; j < " ++ show d ++ "; j += width) {",
          "    float v = " ++ scalar True body ++ ";",
          if op == ReduceSum then "    acc += v;" else "    acc = max(acc, v);",
@@ -27,7 +27,7 @@ emitMetal ls = unlines (["#include <metal_stdlib>", "using namespace metal;"] ++
          ["device const float *a" ++ show j ++ " [[buffer(" ++ show (j+1) ++ ")]]" | j <- [0..max (arity body) (arity ep)-1]] ++
          ["constant uint &n [[buffer(" ++ show (max (arity body) (arity ep)+1) ++ ")]]", "uint i [[threadgroup_position_in_grid]]", "uint lane [[thread_index_in_simdgroup]]", "uint width [[threads_per_simdgroup]]"]) ++ ") {",
          "  if (i >= n) return;",
-         "  float acc = " ++ (if op == ReduceSum then "0.0f" else "-INFINITY") ++ ";",
+         "  float acc = " ++ reductionIdentity op ++ ";",
          "  for (uint j = lane; j < " ++ show d ++ "; j += width) {",
          "    float v = " ++ scalar True body ++ ";",
          if op == ReduceSum then "    acc += v;" else "    acc = max(acc, v);",

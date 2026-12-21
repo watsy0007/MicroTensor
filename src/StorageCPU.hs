@@ -45,6 +45,7 @@ forcePlan (Plan n ts env out mutable) = n `seq` foldl' (\z (t,o) -> forceTask t 
     expr (Load i) = i `seq` ()
     expr (U u a) = u `seq` expr a
     expr (B b a c) = b `seq` expr a `seq` expr c
+-- A scoped allocation; Nothing marks a closed handle.
 data Buffer = Buffer Int (MVar (Maybe (Ptr Float)))
 data Session = Session Plan (MVar (Maybe ([(NodeId,Ptr Float)], [IO ()], Ptr Float, [Ptr Float -> IO ()])))
 withBuffer :: Int -> (Buffer -> IO a) -> IO a
@@ -119,6 +120,8 @@ compileGenerated g = do
     let (os,nodes) = cseGraph out ns
     compileNodes True [] os nodes
 
+-- Compile in dependency order: fuse, prune, resolve views, compute last uses,
+-- then allocate arena slots. External and input roots own no arena space.
 compileNodes generated mutable out ns = do
     let table = index [(i,(s,op)) | Node i s op <- ns]
         counts = index (useCounts (map nodeId out) [(i,opRefs op) | Node i _ op <- ns])
@@ -174,8 +177,11 @@ compileNodes generated mutable out ns = do
         in if all (`elem` [i | (Plain (Node i _ (Input _)),_) <- ts]) mutable
            then Right (Plan n (reverse ts) env out mutable) else Left "invalid mutable slot"
 
+-- Right-align source axes; missing and singleton axes broadcast with stride zero.
 broadcastSteps target source st = let pad=length target-length source in replicate pad 0 ++ zipWith (\d k -> if d==1 then 0 else k) source st
 withInts xs = withArray (map i64 xs)
+-- Postorder instruction stream consumed by the native fused interpreter.
+-- Keep opcode numbers and instruction widths synchronized with the native ABI.
 encode env s e = case e of
     Load a -> let View _ _ sh st=get a env in let bs = broadcastSteps s sh st; op = if all (==0) bs then 10 else if bs == strides s then 9 else 0 in [op,a] ++ bs
     U u a -> encode env s a ++ instr (case u of Neg->1; Exp->2; Log->3; Sqrt->4)

@@ -29,6 +29,25 @@ modI x n = ModI x n
 strides :: Shape -> [Int]
 strides = tail . scanr (*) 1
 
+-- Map a linear output element to the input view, relative to its origin.
+-- Broadcast axes have zero stride. The first coordinate needs no modulo
+-- because the launch extent already bounds the linear index.
+viewIndex :: Shape -> [Int] -> Index
+viewIndex outputShape inputStrides
+    | inputStrides == strides outputShape = Linear
+    | otherwise = foldl addI (Constant 0)
+        [ mulI (coordinate axis dimension outputStride) inputStride
+        | (axis,(dimension,outputStride,inputStride)) <-
+            zip [0::Int ..] (zip3 outputShape (strides outputShape) inputStrides)
+        , inputStride /= 0, dimension /= 1 ]
+  where
+    coordinate 0 _ stride = divI Linear stride
+    coordinate _ dimension stride = modI (divI Linear stride) dimension
+
+-- First occurrence determines the generated kernel ID on both backends.
+uniqueKernels :: [Launch] -> [Kernel]
+uniqueKernels launches = nub [kernel | Launch _ _ kernel <- launches]
+
 lowerTask :: [(NodeId,P.View)] -> P.Task -> Either String Launch
 lowerTask env (P.Fused _ s e) = do
     body <- lower e
@@ -43,9 +62,7 @@ lowerTask env (P.Fused _ s e) = do
             target <- broadcastShape s sh
             if target /= s || length sh /= length st then Left "invalid kernel layout" else do
                 let bs = replicate (length s - length sh) 0 ++ zipWith (\d k -> if d == 1 then 0 else k) sh st
-                    ix = if bs == strides s then Linear else foldl addI (Constant 0)
-                         [mulI (if axis == 0 then divI Linear q else modI (divI Linear q) d) k
-                          | (axis,(d,q,k)) <- zip [0::Int ..] (zip3 s (strides s) bs), k /= 0, d /= 1]
+                    ix = viewIndex s bs
                 return (Read (length (takeWhile (/= a) slots)) ix)
         Nothing -> Left "missing kernel view"
     lower (P.U u a) = fmap (Unary u) (lower a)

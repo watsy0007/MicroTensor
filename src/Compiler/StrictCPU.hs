@@ -5,7 +5,6 @@ module Compiler.StrictCPU (emitStrictCPU) where
 import Compiler.Kernel
 import Compiler.C (emitC)
 import qualified Tensor as T
-import Data.List (nub)
 
 emitStrictCPU :: [(Int,Int,Launch,[Int])] -> Either String String
 emitStrictCPU entries = do
@@ -14,7 +13,7 @@ emitStrictCPU entries = do
         (["void mt_kernel_run(int64_t id, float *out, float **table, int64_t n, double eps) {", "  switch (id) {"] ++ bodies ++ ["  }", "}"]))
   where
     launches = [l | (_,_,l,_) <- entries]
-    kernels = nub [k | Launch _ _ k <- launches]
+    kernels = uniqueKernels launches
     lower (kind,width,Launch _ _ k,keys) = do
         let slot key = length (takeWhile (/=key) keys)
             rd key ix = Read (slot key) ix
