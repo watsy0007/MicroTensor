@@ -8,6 +8,7 @@ import TestAttentionPlan (testAttentionPlan)
 import TestDependency (testDependency)
 import TestEffects (testEffects)
 import TestCost (testCost)
+import TestPrefillContract (testPrefillContract)
 import qualified Tensor as T
 import Data.List (isPrefixOf)
 import Compiler.Kernel
@@ -46,6 +47,7 @@ withBuffers [] f = f []
 withBuffers (n:ns) f = S.withBuffer n $ \b -> withBuffers ns (\bs -> f (b:bs))
 main = do
     testCost
+    testPrefillContract
     testDependency
     testEffects
     testProjection

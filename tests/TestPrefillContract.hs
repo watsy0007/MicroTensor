@@ -1,0 +1,49 @@
+module TestPrefillContract (testPrefillContract) where
+import Runtime.Session
+import Data.IORef
+import Control.Monad (unless)
+import Control.Exception (try, IOException)
+
+check msg ok = unless ok (ioError (userError msg))
+reject action = do
+    r <- try action :: IO (Either IOException ())
+    case r of
+        Left _ -> return ()
+        Right _ -> check "expected rejection" False
+
+testPrefillContract :: IO ()
+testPrefillContract = do
+    calls <- newIORef []
+    steps <- newIORef []
+    saved <- newIORef Nothing
+    let step p t = modifyIORef steps (++ [(p,t)])
+        batch mode p ts = do
+            modifyIORef calls (++ [(mode,p,ts)])
+            unless (ts /= [9]) (ioError (userError "injected batch failure"))
+        pos s n = decoderPosition s >>= check "batch position" . (== n)
+    withBatchDecoderState 5 10 step batch (return []) $ \s -> do
+        writeIORef saved (Just s)
+        prefill s []
+        reject (prefill s [1,10])
+        reject (prefill s [0,1,2,3,4,5])
+        pos s 0
+        readIORef calls >>= check "invalid batch dispatched" . null
+        decodeToken s 2
+        prefill s [3,4]
+        prefillWith LastLogits s [5,6]
+        pos s 5
+        readIORef calls >>= check "batch dispatch" . (== [(AllLogits,1,[3,4]),(LastLogits,3,[5,6])])
+        reject (prefill s [0])
+        resetDecoder s
+        pos s 0
+        reject (prefill s [9])
+        reject (decoderPosition s >> return ())
+        reject (resetDecoder s)
+        reject (prefill s [])
+    readIORef saved >>= maybe (check "missing session" False) (\s -> reject (prefill s []))
+    withDecoderState 5 10 step $ \s -> do
+        prefill s [7,8]
+        prefillWith LastLogits s [9]
+        pos s 3
+    readIORef steps >>= check "legacy fallback" . (== [(0,2),(0,7),(1,8),(2,9)])
+    putStrLn "PREFILL CONTRACT: PASS"
