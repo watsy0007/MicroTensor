@@ -9,7 +9,7 @@ import Model.Transformer
 import Runtime.Session
 import Runtime.Backend (withPrepared)
 import Control.Exception (bracket)
-import Control.Monad (unless, forM_)
+import Control.Monad (unless, forM_, when)
 import System.IO (hPutStrLn, stderr)
 import Data.IORef
 import System.Environment (lookupEnv)
@@ -139,16 +139,17 @@ withMetalSessionKernels select m cap emit action = do
                   (\_ _ -> return ()) (\_ _ _ -> project) (\_ -> project)
                   (\_ _ _ -> return ())
               buffers = TransformerBuffers x z w vb ab qb kb y g u logits
-          forward <- prepareTransformerStep s layers emb norm out ops buffers
-          let step pos token = bracket (ok "begin" (begin p)) (\_ -> abort p) $ \_ -> do
-                  forward pos token
+          forward <- prepareTransformerStepSelective s layers emb norm out ops buffers
+          let step wantLogits pos token = bracket (ok "begin" (begin p)) (\_ -> abort p) $ \_ -> do
+                  forward wantLogits pos token
                   ok "end" (end p)
-                  lp <- ptr logits
-                  emit n (castPtr lp)
+                  when wantLogits $ do
+                      lp <- ptr logits
+                      emit n (castPtr lp)
           enabled <- lookupEnv "MT_METAL_PROFILE"
           let names = ["command_buffers","compute_encoders","blit_encoders","dispatches","barriers","encode_ns","submit_wait_ns","gpu_ns"]
               snapshot = if enabled /= Just "1" then return [] else do
                   values <- mapM (profileField p) [0..7]
                   unless (all (>=0) values) (bad "Metal profile unavailable")
                   return [("metal_"++name,toInteger value) | (name,value) <- zip names values]
-          withProfiledDecoderState cap n step snapshot action
+          withBatchDecoderState cap n (step True) (selectiveBatch step) snapshot action

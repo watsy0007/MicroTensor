@@ -14,12 +14,13 @@ p.add_argument('--repeats', type=int, default=2)
 p.add_argument('--trials', type=int, default=3)
 p.add_argument('--decode-count', type=int, default=32)
 p.add_argument('--profile', action='store_true')
+p.add_argument('--logits', choices=['all', 'last'], default='all')
 a = p.parse_args()
 if min(a.contexts) < 1 or a.repeats < 1 or a.trials < 2 or a.decode_count < 1:
     p.error('positive contexts/repeats/decode-count and at least two trials required')
 a.out.mkdir(parents=True, exist_ok=True)
 exe = 'build/validate-runtime' if a.backend == 'cpu' else 'build/macos/validate-runtime'
-env = dict(os.environ, MT_PROFILE=str(int(a.profile)), MT_METAL_PROFILE=str(int(a.profile)),
+env = dict(os.environ, MT_PREFILL_LOGITS=a.logits, MT_PROFILE=str(int(a.profile)), MT_METAL_PROFILE=str(int(a.profile)),
            MT_FFN_PLAN='planned', MT_ATTENTION_PLAN='planned', MT_LAYER_PLAN='unified', MT_GENERATED_OPS='all')
 
 
@@ -33,7 +34,8 @@ def check_profile(log, context):
     for scope, tokens, trials in [('cold', 1, 1), ('warm', 1, a.trials),
                                   ('prefill', context, a.trials), ('decode', a.decode_count, a.trials)]:
         name = 'cpu_lm_head_calls' if a.backend == 'cpu' else 'metal_command_buffers'
-        if scopes.get((scope, name)) != [tokens] * trials:
+        expected = 1 if a.backend == 'cpu' and scope == 'prefill' and a.logits == 'last' else tokens
+        if scopes.get((scope, name)) != [expected] * trials:
             raise RuntimeError(f'{log}: invalid {scope} token count')
         if a.backend == 'metal':
             ds = scopes.get((scope, 'metal_dispatches'), [])

@@ -46,4 +46,11 @@ testPrefillContract = do
         prefillWith LastLogits s [9]
         pos s 3
     readIORef steps >>= check "legacy fallback" . (== [(0,2),(0,7),(1,8),(2,9)])
+    selected <- newIORef []
+    let record want p t = modifyIORef selected (++ [(want,p,t)])
+    selectiveBatch record AllLogits 2 [3,4]
+    selectiveBatch record LastLogits 4 [5,6,7]
+    selectiveBatch record LastLogits 7 [8]
+    selectiveBatch record LastLogits 8 []
+    readIORef selected >>= check "selective logits schedule" . (== [(True,2,3),(True,3,4),(False,4,5),(False,5,6),(True,6,7),(True,7,8)])
     putStrLn "PREFILL CONTRACT: PASS"

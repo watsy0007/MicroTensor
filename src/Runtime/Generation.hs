@@ -64,5 +64,5 @@ generate prepare m tokens steps output status = do
                                     loop session (remaining-1)
 
     prepare m cap emit $ \session -> do
-        prefill session tokens
+        prefillWith LastLogits session tokens
         loop session steps

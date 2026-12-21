@@ -1,7 +1,7 @@
 module Model.Transformer
     ( LayerWeights(..), TransformerOps(..), TransformerBuffers(..)
     , TransformerPlan(..), transformerPlan, prepareLayer
-    , transformerStep, prepareTransformerStep
+    , transformerStep, prepareTransformerStep, prepareTransformerStepSelective
     ) where
 import Model.TransformerTypes
 import Model.FFNPlan
@@ -10,7 +10,7 @@ import Model.AttentionPlan
 import Model.LayerPlan
 import System.Environment (lookupEnv)
 import GGUF.Architecture (ModelSpec(..), Architecture(..))
-import Control.Monad (forM_)
+import Control.Monad (forM_, when)
 
 data TransformerPlan = TransformerPlan
     { planSpec :: ModelSpec, planTied :: Bool
@@ -46,12 +46,18 @@ transformerStep :: ModelSpec -> [(Integer, LayerWeights w)] -> w -> w -> w
     -> TransformerOps w b -> TransformerBuffers b -> Integer -> Integer -> IO ()
 transformerStep s layers emb finalNorm out ops buffers =
     transformerStepWith s [(i, views, Nothing, Nothing, Nothing) | (i, views) <- layers]
-        emb finalNorm out ops buffers
+        emb finalNorm out ops buffers True
 
 -- Bind once, after workspace allocation and backend selection.
 prepareTransformerStep :: ModelSpec -> [(Integer, LayerWeights w)] -> w -> w -> w
     -> TransformerOps w b -> TransformerBuffers b -> IO (Integer -> Integer -> IO ())
 prepareTransformerStep s layers emb finalNorm out ops buffers = do
+    step <- prepareTransformerStepSelective s layers emb finalNorm out ops buffers
+    return (step True)
+
+prepareTransformerStepSelective :: ModelSpec -> [(Integer, LayerWeights w)] -> w -> w -> w
+    -> TransformerOps w b -> TransformerBuffers b -> IO (Bool -> Integer -> Integer -> IO ())
+prepareTransformerStepSelective s layers emb finalNorm out ops buffers = do
     mode <- lookupEnv "MT_FFN_PLAN"
     attentionMode <- lookupEnv "MT_ATTENTION_PLAN"
     layerMode <- lookupEnv "MT_LAYER_PLAN"
@@ -71,8 +77,8 @@ prepareTransformerStep s layers emb finalNorm out ops buffers = do
         return (i, views, ffn, attn, Nothing)
 
 transformerStepWith :: ModelSpec -> [(Integer, LayerWeights w, Maybe (FFNPlan b), Maybe (AttentionPlan b), Maybe (LayerPlan b))] -> w -> w -> w
-    -> TransformerOps w b -> TransformerBuffers b -> Integer -> Integer -> IO ()
-transformerStepWith s layers emb finalNorm out ops (TransformerBuffers x z w vb ab qb kb y g u logits) pos token = do
+    -> TransformerOps w b -> TransformerBuffers b -> Bool -> Integer -> Integer -> IO ()
+transformerStepWith s layers emb finalNorm out ops (TransformerBuffers x z w vb ab qb kb y g u logits) wantLogits pos token = do
     let d = embeddingDim s; f = feedForwardDim s; k = headDim s; q = heads s*k
         emit = opEmit ops
         prepare = opPrepare ops
@@ -144,9 +150,10 @@ transformerStepWith s layers emb finalNorm out ops (TransformerBuffers x z w vb 
                     traceFF "down" d y
                     opAdd ops d y x
         emit (show pos ++ "_layer_" ++ show i) d x
-    opReadWeight ops finalNorm w
-    opRms ops d (epsilon s) w x
-    emit (show pos ++ "_final_norm") d x
-    prepare d x
-    opOutput ops pos out x logits
-    emit (show pos ++ "_logits") (vocabulary s) logits
+    when wantLogits $ do
+        opReadWeight ops finalNorm w
+        opRms ops d (epsilon s) w x
+        emit (show pos ++ "_final_norm") d x
+        prepare d x
+        opOutput ops pos out x logits
+        emit (show pos ++ "_logits") (vocabulary s) logits

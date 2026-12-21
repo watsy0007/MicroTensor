@@ -5,6 +5,7 @@ import Runtime.Session
 import Control.Monad (unless, forM_)
 import Data.Int (Int64)
 import Data.IORef
+import System.Environment (lookupEnv)
 foreign import ccall "mt455_peak_rss" peakRSS :: IO Int64
 foreign import ccall "mt455_now_ns"
     nowNative :: IO Int64
@@ -45,6 +46,10 @@ run path prepare context count trials = do
     check "decode count" (count >= 1)
     check "trials" (trials >= 2)
 
+    mode <- lookupEnv "MT_PREFILL_LOGITS"
+    check "invalid MT_PREFILL_LOGITS" (mode `elem` [Nothing, Just "all", Just "last"])
+    let logitsMode = if mode == Just "last" then LastLogits else AllLogits
+    putStrLn ("prefill_logits=" ++ show logitsMode)
     let capacity = context + count
 
         -- Fixed deterministic tokens.
@@ -103,7 +108,7 @@ run path prepare context count trials = do
 
                 prefillBefore <- decoderProfile s
                 tPrefill <- now
-                prefill s prompt
+                prefillWith logitsMode s prompt
                 tPrefillDone <- now
                 prefillAfter <- decoderProfile s
 

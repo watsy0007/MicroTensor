@@ -66,8 +66,8 @@ withSessionKernels select logger mode policy probe m count emit action = do
                                 gateK prepare project output emit
                             buffers = TransformerBuffers x z w vb ab qb kb y g u logits
                         (profiled, snapshot) <- profileOps ops
-                        step <- prepareTransformerStep s preparedLayers emb finalNorm out profiled buffers
-                        withProfiledDecoderState count (vocabulary s) step snapshot action
+                        step <- prepareTransformerStepSelective s preparedLayers emb finalNorm out profiled buffers
+                        withBatchDecoderState count (vocabulary s) (step True) (selectiveBatch step) snapshot action
         case mode of
             FloatActivation -> if probe then do
                 ib <- selectBackend Int8Activation
