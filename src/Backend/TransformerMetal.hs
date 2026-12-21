@@ -12,6 +12,7 @@ import Control.Exception (bracket)
 import Control.Monad (unless, forM_)
 import System.IO (hPutStrLn, stderr)
 import Data.IORef
+import System.Environment (lookupEnv)
 import Data.Int (Int64)
 import Data.Word (Word8)
 import Foreign.Ptr
@@ -34,6 +35,7 @@ foreign import ccall "mt_metal_buffer_free" release :: B -> IO ()
 foreign import ccall "mt_metal_buffer_data" ptr :: B -> IO (Ptr Word8)
 foreign import ccall "mt_plan_create" planCreate :: Ptr Context -> IO P
 foreign import ccall "mt_plan_free" planFree :: P -> IO ()
+foreign import ccall "mt_plan_profile" profileField :: P -> CUInt -> IO Int64
 foreign import ccall "mt_plan_begin" begin :: P -> IO CInt
 foreign import ccall "mt_plan_end" end :: P -> IO CInt
 foreign import ccall "mt_plan_abort" abort :: P -> IO ()
@@ -143,4 +145,10 @@ withMetalSessionKernels select m cap emit action = do
                   ok "end" (end p)
                   lp <- ptr logits
                   emit n (castPtr lp)
-          withDecoderState cap n step action
+          enabled <- lookupEnv "MT_METAL_PROFILE"
+          let names = ["command_buffers","compute_encoders","blit_encoders","dispatches","barriers","encode_ns","submit_wait_ns","gpu_ns"]
+              snapshot = if enabled /= Just "1" then return [] else do
+                  values <- mapM (profileField p) [0..7]
+                  unless (all (>=0) values) (bad "Metal profile unavailable")
+                  return [("metal_"++name,toInteger value) | (name,value) <- zip names values]
+          withProfiledDecoderState cap n step snapshot action

@@ -27,6 +27,13 @@ metric :: String -> Double -> IO ()
 metric name x =
     putStrLn (name ++ "=" ++ show x)
 
+report :: String -> [(String,Integer)] -> [(String,Integer)] -> IO ()
+report scope before after = do
+    check "profile schema" (map fst before == map fst after)
+    forM_ (zip before after) $ \((name,a),(_,b)) -> do
+        check "profile counter decreased" (b >= a)
+        putStrLn ("profile." ++ scope ++ "." ++ name ++ "=" ++ show (b-a))
+
 run :: FilePath
     -> (MappedModel -> Integer -> (DecoderSession -> IO ()) -> IO ())
     -> Integer
@@ -70,10 +77,13 @@ run path prepare context count trials = do
             metric "session_init_ms" (elapsed tInit tReady)
 
             -- Cold first logits, before warmup.
+            coldBefore <- decoderProfile s
             tFirst <- now
             decodeToken s 17
             tFirstDone <- now
+            coldAfter <- decoderProfile s
 
+            report "cold" coldBefore coldAfter
             metric "cold_ttfl_ms"
                 (elapsed tFirst tFirstDone)
 
@@ -83,22 +93,28 @@ run path prepare context count trials = do
                 tResetDone <- now
 
                 -- Warm TTFL.
+                warmBefore <- decoderProfile s
                 tWarm <- now
                 decodeToken s 17
                 tWarmDone <- now
+                warmAfter <- decoderProfile s
 
                 resetDecoder s
 
+                prefillBefore <- decoderProfile s
                 tPrefill <- now
                 prefill s prompt
                 tPrefillDone <- now
+                prefillAfter <- decoderProfile s
 
                 p <- decoderPosition s
                 check "prefill position" (p == context)
 
+                decodeBefore <- decoderProfile s
                 tDecode <- now
                 forM_ continuation (decodeToken s)
                 tDecodeDone <- now
+                decodeAfter <- decoderProfile s
 
                 q <- decoderPosition s
                 check "decode position" (q == capacity)
@@ -107,6 +123,10 @@ run path prepare context count trials = do
                     decodeMs = elapsed tDecode tDecodeDone
 
                 putStrLn ("trial=" ++ show trial)
+
+                report "warm" warmBefore warmAfter
+                report "prefill" prefillBefore prefillAfter
+                report "decode" decodeBefore decodeAfter
 
                 metric "reset_ms"
                     (elapsed tReset tResetDone)

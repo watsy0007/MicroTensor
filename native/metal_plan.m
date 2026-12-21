@@ -1,6 +1,7 @@
 #include "metal_runtime.m"
 #include "metal_plan.h"
 #include <math.h>
+#include <time.h>
 static NSString *const mv_source = @"#include <metal_stdlib>\nusing namespace metal;\nstruct Q8 { half d; char q[32]; };\nkernel void mv1(device const float* w [[buffer(0)]], device const float* x [[buffer(1)]], device float* y [[buffer(2)]], constant uint& n [[buffer(3)]], uint r [[threadgroup_position_in_grid]], uint lane [[thread_index_in_simdgroup]], uint width [[threads_per_simdgroup]]) { float s=0; for(uint j=lane;j<n;j+=width) s=fma(w[ulong(r)*n+j],x[j],s); s=simd_sum(s); if(lane==0)y[r]=s; }\nkernel void mvhalf(device const half* w [[buffer(0)]], device const float* x [[buffer(1)]], device float* y [[buffer(2)]], constant uint& n [[buffer(3)]], uint r [[threadgroup_position_in_grid]], uint lane [[thread_index_in_simdgroup]], uint width [[threads_per_simdgroup]]) { float s=0; for(uint j=lane;j<n;j+=width) s=fma(float(w[ulong(r)*n+j]),x[j],s); s=simd_sum(s); if(lane==0)y[r]=s; }\nkernel void mvq8(device const Q8* w [[buffer(0)]], device const float* x [[buffer(1)]], device float* y [[buffer(2)]], constant uint& n [[buffer(3)]], uint r [[threadgroup_position_in_grid]], uint lane [[thread_index_in_simdgroup]], uint width [[threads_per_simdgroup]]) { float s=0; for(uint j=lane;j<n;j+=width) { device const Q8& b=w[ulong(r)*(n/32)+j/32]; s=fma(float(b.d)*float(b.q[j%32]),x[j],s); } s=simd_sum(s); if(lane==0)y[r]=s; }\n";
 static NSString *const ops_source = @"#include <metal_stdlib>\nusing namespace metal;\n"
 "kernel void rms(device const float*x [[buffer(0)]],device const float*a [[buffer(1)]],device float*y [[buffer(2)]],constant uint&n [[buffer(3)]],constant uint&pos [[buffer(4)]],constant float&eps [[buffer(5)]],uint r [[threadgroup_position_in_grid]],uint l [[thread_index_in_simdgroup]],uint w [[threads_per_simdgroup]]){float s=0;for(uint j=l;j<n;j+=w){float v=x[ulong(r)*n+j];s=fma(v,v,s);}float k=rsqrt(simd_sum(s)/float(n)+eps);for(uint j=l;j<n;j+=w)y[ulong(r)*n+j]=x[ulong(r)*n+j]*k*a[j];}\n"
@@ -14,7 +15,7 @@ static NSString *const att_source = @"#include <metal_stdlib>\nusing namespace m
 
 static NSString *const copy_source = @"#include <metal_stdlib>\nusing namespace metal;\nkernel void copy_words(device const uint* x [[buffer(0)]], device uint* y [[buffer(1)]], uint i [[thread_position_in_grid]]) { y[i]=x[i]; }\n";
 
-struct MTMetalPlan { MTMetal *ctx; void *pipelines; void *command; void *encoder; int failed; unsigned long long tokens, computes, blits; double gpu_seconds; };
+struct MTMetalPlan { MTMetal *ctx; void *pipelines; void *command; void *encoder; int failed; unsigned long long tokens, computes, blits; double gpu_seconds; unsigned long long dispatches, barriers, encode_ns, wait_ns, started_ns; };
 static id<MTLBuffer> obj(MTMetalBuffer *b) { return b ? (__bridge id<MTLBuffer>)b->object : nil; }
 static int fail(MTMetalPlan *p) { if(p) p->failed=1; return -1; }
 static int valid(MTMetalPlan *p, MTMetalBuffer *b, size_t n) { return p && b && b->bytes>=n && obj(b).device==(__bridge id)p->ctx->device; }
@@ -30,9 +31,9 @@ MTMetalPlan *mt_plan_create(MTMetal *c) {
 static void close_compute(MTMetalPlan*p){if(p && p->encoder){id<MTLComputeCommandEncoder> e=CFBridgingRelease(p->encoder);p->encoder=NULL;[e endEncoding];}}
 void mt_plan_abort(MTMetalPlan*p){close_compute(p);if(p&&p->command){(void)CFBridgingRelease(p->command);p->command=NULL;}if(p)p->failed=0;}
 void mt_plan_free(MTMetalPlan*p){if(p){if(p->ctx->profile) fprintf(stderr,"metal_plan tokens=%llu compute_encoders=%llu blit_encoders=%llu gpu_seconds=%.9f\n",p->tokens,p->computes,p->blits,p->gpu_seconds);mt_plan_abort(p);(void)CFBridgingRelease(p->pipelines);free(p);}}
-int mt_plan_begin(MTMetalPlan*p){if(!p||p->command)return -1;if(p->ctx->profile && !p->tokens) fprintf(stderr,"metal_ready live_bytes=%zu live_buffers=%zu device_bytes=%llu\n",p->ctx->live,p->ctx->count,(unsigned long long)[(__bridge id<MTLDevice>)p->ctx->device currentAllocatedSize]);@autoreleasepool{id<MTLCommandQueue>q=(__bridge id)p->ctx->queue;id<MTLCommandBuffer>cmd=[q commandBuffer];if(!cmd)return -1;p->command=(__bridge_retained void*)cmd;p->failed=0;return 0;}}
-int mt_plan_end(MTMetalPlan*p){if(!p||!p->command)return -1;if(p->failed){mt_plan_abort(p);return -1;}@autoreleasepool{id<MTLCommandBuffer>cmd=(__bridge id)p->command;close_compute(p);[cmd commit];[cmd waitUntilCompleted];int rc=cmd.status==MTLCommandBufferStatusCompleted?0:-1;if(!rc && p->ctx->profile){p->tokens++;p->gpu_seconds+=cmd.GPUEndTime-cmd.GPUStartTime;}if(rc)NSLog(@"%@",cmd.error);mt_plan_abort(p);return rc;}}
-static id<MTLComputeCommandEncoder> enc(MTMetalPlan*p,unsigned i, MTLSize *g){if(!p||!p->command||p->failed)return nil;NSArray*ps=(__bridge id)p->pipelines;id<MTLComputePipelineState>s=ps[i];id<MTLCommandBuffer>cmd=(__bridge id)p->command;id<MTLComputeCommandEncoder>e=(__bridge id)p->encoder;if(e){[e memoryBarrierWithScope:MTLBarrierScopeBuffers];}else{e=[cmd computeCommandEncoder];if(e){p->encoder=(__bridge_retained void*)e;if(p->ctx->profile)p->computes++;}}if(e){[e setComputePipelineState:s];*g=MTLSizeMake(s.threadExecutionWidth,1,1);}return e;}
+int mt_plan_begin(MTMetalPlan*p){if(!p||p->command)return -1;uint64_t started=p->ctx->profile?clock_gettime_nsec_np(CLOCK_UPTIME_RAW):0;if(p->ctx->profile && !p->tokens) fprintf(stderr,"metal_ready live_bytes=%zu live_buffers=%zu device_bytes=%llu\n",p->ctx->live,p->ctx->count,(unsigned long long)[(__bridge id<MTLDevice>)p->ctx->device currentAllocatedSize]);@autoreleasepool{id<MTLCommandQueue>q=(__bridge id)p->ctx->queue;id<MTLCommandBuffer>cmd=[q commandBuffer];if(!cmd)return -1;p->command=(__bridge_retained void*)cmd;p->failed=0;if(p->ctx->profile)p->started_ns=started;return 0;}}
+int mt_plan_end(MTMetalPlan*p){if(!p||!p->command)return -1;if(p->failed){mt_plan_abort(p);return -1;}@autoreleasepool{id<MTLCommandBuffer>cmd=(__bridge id)p->command;close_compute(p);uint64_t submitted=p->ctx->profile?clock_gettime_nsec_np(CLOCK_UPTIME_RAW):0;[cmd commit];[cmd waitUntilCompleted];int rc=cmd.status==MTLCommandBufferStatusCompleted?0:-1;if(!rc && p->ctx->profile){p->tokens++;p->encode_ns+=submitted-p->started_ns;p->wait_ns+=clock_gettime_nsec_np(CLOCK_UPTIME_RAW)-submitted;p->gpu_seconds+=cmd.GPUEndTime-cmd.GPUStartTime;}if(rc)NSLog(@"%@",cmd.error);mt_plan_abort(p);return rc;}}
+static id<MTLComputeCommandEncoder> enc(MTMetalPlan*p,unsigned i, MTLSize *g){if(!p||!p->command||p->failed)return nil;NSArray*ps=(__bridge id)p->pipelines;id<MTLComputePipelineState>s=ps[i];id<MTLCommandBuffer>cmd=(__bridge id)p->command;id<MTLComputeCommandEncoder>e=(__bridge id)p->encoder;if(e){[e memoryBarrierWithScope:MTLBarrierScopeBuffers];if(p->ctx->profile)p->barriers++;}else{e=[cmd computeCommandEncoder];if(e){p->encoder=(__bridge_retained void*)e;if(p->ctx->profile)p->computes++;}}if(e){if(p->ctx->profile)p->dispatches++;[e setComputePipelineState:s];*g=MTLSizeMake(s.threadExecutionWidth,1,1);}return e;}
 int mt_plan_matvec(MTMetalPlan*p,MTMetalBuffer*w,MTMetalBuffer*x,MTMetalBuffer*y,unsigned m,unsigned n,unsigned v){return mt_plan_matvec_at(p,w,0,x,y,m,n,v);}
 int mt_plan_matvec_at(MTMetalPlan*p,MTMetalBuffer*w,size_t start,MTMetalBuffer*x,MTMetalBuffer*y,unsigned m,unsigned n,unsigned v){
  if(!m||!n||v>2||(v==2&&n%32)||w==y||x==y)return fail(p);size_t row=v==2?(size_t)(n/32)*34:(size_t)n*(v==1?2:4);if(m>SIZE_MAX/row||start%4||start>SIZE_MAX-m*row||!valid(p,w,start+m*row)||!valid(p,x,(size_t)n*4)||!valid(p,y,(size_t)m*4))return fail(p);
@@ -76,3 +77,19 @@ int mt_plan_generated(MTMetalPlan*p,unsigned id,MTMetalBuffer*out,MTMetalBuffer*
 int mt_plan_generated_reduce(MTMetalPlan*p,unsigned id,MTMetalBuffer*out,MTMetalBuffer**inputs,const size_t*offsets,const size_t*spans,unsigned count,unsigned n){return generated_dispatch(p,id,out,inputs,offsets,spans,count,n,1,n);}
 
 int mt_plan_generated_rows(MTMetalPlan*p,unsigned id,MTMetalBuffer*out,MTMetalBuffer**inputs,const size_t*offsets,const size_t*spans,unsigned count,unsigned rows,unsigned cols){if(!cols||!rows||rows>UINT32_MAX/cols)return fail(p);return generated_dispatch(p,id,out,inputs,offsets,spans,count,rows,1,(size_t)rows*cols);}
+
+/* Cumulative counters, read only between completed tokens. */
+int64_t mt_plan_profile(MTMetalPlan *p, unsigned field) {
+    if (!p || !p->ctx->profile || p->command) return -1;
+    switch(field) {
+    case 0: return p->tokens;
+    case 1: return p->computes;
+    case 2: return p->blits;
+    case 3: return p->dispatches;
+    case 4: return p->barriers;
+    case 5: return p->encode_ns;
+    case 6: return p->wait_ns;
+    case 7: return (int64_t)(p->gpu_seconds * 1e9);
+    default: return -1;
+    }
+}

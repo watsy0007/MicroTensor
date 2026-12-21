@@ -701,8 +701,8 @@ ifneq ($(and $(findstring aarch64,$(MT_TARGET)),$(findstring linux,$(MT_TARGET))
 MT_RUNTIME_FLAGS := -DMT_RUNTIME_ARM
 MT_SPECIAL_OBJS := build/quant_q8_special.o build/activation_q8_special.o
 endif
-MT_RUNTIME_OBJS := $(Q8_OBJ) build/activation_q8.o build/cpu_features.o $(MT_SPECIAL_OBJS)
-MT_RUNTIME_HDR := $(Q8_HDR) native/activation_q8.h native/cpu_features.h
+MT_RUNTIME_OBJS := build/clock.o $(Q8_OBJ) build/activation_q8.o build/cpu_features.o $(MT_SPECIAL_OBJS)
+MT_RUNTIME_HDR := native/clock.h $(Q8_HDR) native/activation_q8.h native/cpu_features.h
 # M4.3.6.3c.4a: production extended activation objects, baseline-safe.
 MT_RUNTIME_OBJS += build/activation_extended_q8.o build/activation_extended_dispatch.o
 MT_RUNTIME_HDR += native/activation_extended_q8.h
@@ -899,8 +899,8 @@ build/clock.o: native/clock.c native/clock.h
 	mkdir -p build
 	$(CC) -std=c11 -O3 -Wall -Wextra -Werror -c $< -o $@
 
-benchmark-persistent: $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o build/clock.o
-	$(call mhs-build,BenchmarkPersistent,build/benchmark-persistent,-iapp,$(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR) native/forward_ops.h native/clock.h,$(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o build/clock.o)
+benchmark-persistent: $(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o
+	$(call mhs-build,BenchmarkPersistent,build/benchmark-persistent,-iapp,$(GGUF_HDR) $(MAP_HDR) $(MT_RUNTIME_HDR) native/forward_ops.h native/clock.h,$(GGUF_OBJ) $(MAP_OBJ) $(MT_RUNTIME_OBJS) build/forward_ops.o)
 
 # M4.6.5.2: deterministic token-ID and text generation.
 .PHONY: generate-gguf-reference

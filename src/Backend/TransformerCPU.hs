@@ -11,6 +11,7 @@ import Control.Monad (forM_, unless)
 import Backend.CPU
 import Model.Transformer
 import Runtime.Session
+import Runtime.Profiling (profileOps)
 
 import Runtime.Backend (withPrepared)
 
@@ -64,8 +65,9 @@ withSessionKernels select logger mode policy probe m count emit action = do
                                 (\i pos qbuf kbuf vbuf dst -> attend s count i pos qbuf kbuf vbuf kc vc scores dst)
                                 gateK prepare project output emit
                             buffers = TransformerBuffers x z w vb ab qb kb y g u logits
-                        step <- prepareTransformerStep s preparedLayers emb finalNorm out ops buffers
-                        withDecoderState count (vocabulary s) step action
+                        (profiled, snapshot) <- profileOps ops
+                        step <- prepareTransformerStep s preparedLayers emb finalNorm out profiled buffers
+                        withProfiledDecoderState count (vocabulary s) step snapshot action
         case mode of
             FloatActivation -> if probe then do
                 ib <- selectBackend Int8Activation

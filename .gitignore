@@ -10,6 +10,8 @@ compose.override.yaml
 !/benches/**/benchmark.log
 !/benches/**/summary.json
 
+benches/validation/**
+
 build
 models/*
 !/models/.gitkeep
