@@ -35,7 +35,7 @@ def check_profile(log, context):
                                   ('prefill', context, a.trials), ('decode', a.decode_count, a.trials)]:
         name = 'cpu_lm_head_calls' if a.backend == 'cpu' else 'metal_command_buffers'
         expected = 1 if a.backend == 'cpu' and scope == 'prefill' and a.logits == 'last' else tokens
-        if a.backend == 'metal' and scope == 'prefill' and a.logits == 'last' and env.get('MT_METAL_PREFILL') == 'chunk':
+        if a.backend == 'metal' and scope == 'prefill' and a.logits == 'last' and env.get('MT_METAL_PREFILL', 'chunk') == 'chunk':
             expected = (context + 7) // 8
         if scopes.get((scope, name)) != [expected] * trials:
             raise RuntimeError(f'{log}: invalid {scope} token count')
@@ -58,6 +58,8 @@ for model, var, precision in [('qwen', 'QWEN', 'dual'), ('smol', 'SMOL', 'float'
                 args = [exe, mode] + ([precision] if a.backend == 'cpu' else []) + [os.environ[var], str(ctx), str(a.decode_count), str(a.trials)]
                 log = a.out / f'{model}-{a.backend}-{ctx}-{mode}-{repeat}.bench.log'
                 with log.open('w') as f:
+                    key, default = ('MT_CPU_PREFILL', 'layer') if a.backend == 'cpu' else ('MT_METAL_PREFILL', 'chunk')
+                    print(f'prefill_schedule={env.get(key, default)}', file=f, flush=True)
                     subprocess.run(args, stdout=f, stderr=subprocess.STDOUT, env=env, check=True)
                 if a.profile:
                     check_profile(log, ctx)

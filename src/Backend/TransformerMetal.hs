@@ -103,9 +103,9 @@ withMetalSessionKernels select m cap emit action = do
           y <- buf d; g <- buf f; u <- buf f; logits <- buf n
           tmp <- buf (max d q); scores <- buf (h*cap)
           caches <- mapM (\_ -> do a <- buf (cap*v); b <- buf (cap*v); return (a,b)) [1..blocks s]
-          schedule <- lookupEnv "MT_METAL_PREFILL"
-          unless (schedule `elem` [Nothing, Just "token", Just "chunk"]) (bad "invalid MT_METAL_PREFILL")
-          staging <- if schedule == Just "chunk" then mapM (\_ -> buf d) [1..8 :: Integer] else return []
+          schedule <- fmap (maybe "chunk" id) (lookupEnv "MT_METAL_PREFILL")
+          unless (schedule `elem` ["token", "chunk"]) (bad "invalid MT_METAL_PREFILL")
+          staging <- if schedule == "chunk" then mapM (\_ -> buf d) [1..8 :: Integer] else return []
           slot <- newIORef Nothing
           let cp count src dst = ok "copy" (blit p src dst 0 (fromInteger (count*4)))
               apply kind rows cols pos param a b dst = ok "elementwise" (op p kind a b dst (fromInteger rows) (fromInteger cols) (fromInteger pos) (realToFrac param))
@@ -156,7 +156,7 @@ withMetalSessionKernels select m cap emit action = do
                       lp <- ptr logits
                       emit n (castPtr lp)
               batch mode pos tokens
-                  | schedule /= Just "chunk" || mode == AllLogits = selectiveBatch step mode pos tokens
+                  | schedule /= "chunk" || mode == AllLogits = selectiveBatch step mode pos tokens
                   | otherwise = chunks pos tokens
               chunks _ [] = return ()
               chunks pos tokens = do

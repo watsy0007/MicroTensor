@@ -32,6 +32,18 @@ Leave `MT_GENERATED_OPS` unset for normal use. `WIDTHS` defaults to
 The default transformer plan is unified; split and legacy paths are retained
 for independent parity checks.
 
+## Prefill scheduling
+
+Generation requests only the final prompt logits (`LastLogits`). The session
+API also supports `AllLogits` for validation and callers needing every row.
+CPU defaults to layer-major prefill (up to 32 tokens per chunk); Metal defaults
+to token-major command-buffer batching (8 tokens per chunk, LastLogits only).
+Metal AllLogits and both backends' decode retain the single-token execution path.
+Set `MT_CPU_PREFILL=token` or `MT_METAL_PREFILL=token` for reference scheduling.
+Explicit `layer` (CPU) and `chunk` (Metal) select the optimized schedules.
+Benchmark scripts default to all logits for historical comparisons; pass
+`--logits last` for generation-style prefill.
+
 ## Architecture
 
 - `src/`: tensor expressions, model compiler, GGUF, runtime and backends.

@@ -10,11 +10,16 @@ with tempfile.TemporaryDirectory() as tmp:
     for name, var, vocab in MODELS:
         for mode in ('native', 'generated'):
             outputs = []
-            for schedule in ('token', 'chunk'):
+            for schedule in ('token', 'chunk', 'default'):
                 dest = Path(tmp) / f'{name}-{mode}-{schedule}.bin'
+                env = dict(os.environ)
+                if schedule == 'default':
+                    env.pop('MT_METAL_PREFILL', None)
+                else:
+                    env['MT_METAL_PREFILL'] = schedule
                 subprocess.run(['build/macos/validate-runtime', mode,
                                 os.environ[var], str(vocab)], check=True,
-                               env=dict(os.environ, MT_METAL_PREFILL=schedule,
+                               env=dict(env,
                                         MT_VALIDATE_SELECTIVE='1', MT_VALIDATE_LAYER_BATCH='1',
                                         MT_VALIDATION_BIN=str(dest), MT_GENERATED_OPS='all'))
                 data = dest.read_bytes()
@@ -23,6 +28,6 @@ with tempfile.TemporaryDirectory() as tmp:
                 rows = [data[i:i+size] for i in range(0, len(data), size)]
                 assert rows[44:] == [rows[i] for i in (34, 42, 43)]
                 outputs.append(data)
-            assert outputs[0] == outputs[1], f'{name}/{mode}: schedule mismatch'
-            print(f'{name}/{mode}: 47/47 BITWISE PASS', flush=True)
-print('METAL CHUNK PREFILL: 188/188 BITWISE PASS')
+            assert outputs[0] == outputs[1] == outputs[2], f'{name}/{mode}: schedule mismatch'
+            print(f'{name}/{mode}: 94/94 BITWISE PASS', flush=True)
+print('METAL CHUNK PREFILL: 376/376 BITWISE PASS')

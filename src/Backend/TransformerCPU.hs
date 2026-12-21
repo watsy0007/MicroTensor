@@ -69,10 +69,9 @@ withSessionKernels select logger mode policy probe m count emit action = do
                         (profiled, snapshot) <- profileOps ops
                         step <- prepareTransformerStepSelective s preparedLayers emb finalNorm out profiled buffers
                         batchMode <- lookupEnv "MT_CPU_PREFILL"
-                        case batchMode of
-                            Nothing -> withBatchDecoderState count (vocabulary s) (step True) (selectiveBatch step) snapshot action
-                            Just "token" -> withBatchDecoderState count (vocabulary s) (step True) (selectiveBatch step) snapshot action
-                            Just "layer" -> do
+                        case maybe "layer" id batchMode of
+                            "token" -> withBatchDecoderState count (vocabulary s) (step True) (selectiveBatch step) snapshot action
+                            "layer" -> do
                                 phases <- prepareTransformerPhases s preparedLayers emb finalNorm out profiled buffers
                                 withHiddenBuffers d (min 32 count) $ \slots ->
                                     withBatchDecoderState count (vocabulary s) (step True)
