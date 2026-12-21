@@ -1,4 +1,5 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
+-- | Compile tensor graphs and manage CPU storage, bindings, persistent sessions and generated execution.
 module StorageCPU (compileGenerated, withGeneratedSession, Generated, runPersistentResult, nativeArgmax, nativeSample, compileMany, runPersistentManyInto, runManyInto, outputShapes, withPersistentBindings, PersistentSession, runPersistentInto, runPersistent, forcePlan, Plan, Session, Buffer, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
 import Tensor
 import Runtime.Plan

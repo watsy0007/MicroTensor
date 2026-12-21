@@ -1,3 +1,4 @@
+-- | Backend-independent feed-forward expression parameterized by its operation interpreter.
 module Model.FFNExpression (FFNOps(..), expressFFN) where
 
 -- One mathematical expression; projection grouping belongs to the scheduler.

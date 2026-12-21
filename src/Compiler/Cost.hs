@@ -1,3 +1,4 @@
+-- | Count logical arithmetic and operand bytes; these estimates are not hardware timings or measured memory traffic.
 module Compiler.Cost where
 import Compiler.Kernel
 import qualified Tensor as T

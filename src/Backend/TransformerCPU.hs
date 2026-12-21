@@ -1,3 +1,4 @@
+-- | CPU transformer session and prefill scheduling.
 module Backend.TransformerCPU (withSession, withSessionKernels, PrecisionPolicy(..)) where
 import GGUF.Architecture
 import GGUF.Mapped (MappedModel, mappedDescriptor)

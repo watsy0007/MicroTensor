@@ -1,3 +1,4 @@
+-- | Architecture-specific GGUF weight and shape contracts.
 module GGUF.Architecture where
 import GGUF.Model
 import GGUF.Metadata (MetadataEntry(..), MetadataValue(..), MetadataType(Str))

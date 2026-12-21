@@ -1,3 +1,4 @@
+-- | Backend-independent attention expression, including optional head normalization and prefix attention.
 module Model.AttentionExpression (AttentionProjection(..), projectionName, AttentionOps(..), expressAttention) where
 
 data AttentionProjection = Query | Key | Value | Output deriving (Eq,Show)

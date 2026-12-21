@@ -1,3 +1,4 @@
+-- | Reference rotary embeddings and grouped causal attention; the dynamic path uses capacity-shaped prefix primitives.
 module Attention (rope, ropeWith, attention, dynamicAttention, selfAttention) where
 import Tensor
 import NN (linear, softmaxE)

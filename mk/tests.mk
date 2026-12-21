@@ -4,21 +4,21 @@ TEST_ARGS ?=
 $(TEST_DIR)/config: config-force
 	$(call config,$(shell cksum mk/tests.mk))
 TEST_SRC := $(shell find tests -name '*.hs' -type f | sort)
-$(CP)/GenerateM64.c: app/GenerateM64.hs $(HS_SRC) $(TEST_SRC) $(OBJ_ROOT)/mhs.config $(TEST_DIR)/config
+$(CP)/GenerateCompilerTestKernels.c: app/GenerateCompilerTestKernels.hs $(HS_SRC) $(TEST_SRC) $(OBJ_ROOT)/mhs.config $(TEST_DIR)/config
 	@mkdir -p $(@D)
-	$(MHS) -isrc -iapp -itests GenerateM64 -o$@.tmp.c
+	$(MHS) -isrc -iapp -itests GenerateCompilerTestKernels -o$@.tmp.c
 	mv $@.tmp.c $@
-$(CP)/TestM64.c: tests/TestM64.hs $(HS_SRC) $(TEST_SRC) $(OBJ_ROOT)/mhs.config $(TEST_DIR)/config
+$(CP)/TestCompilerContracts.c: tests/TestCompilerContracts.hs $(HS_SRC) $(TEST_SRC) $(OBJ_ROOT)/mhs.config $(TEST_DIR)/config
 	@mkdir -p $(@D)
-	$(MHS) -isrc -itests TestM64 -o$@.tmp.c
+	$(MHS) -isrc -itests TestCompilerContracts -o$@.tmp.c
 	mv $@.tmp.c $@
-$(eval $(call cpu_app,GenerateM64,$(STORAGE_H),,$(TEST_DIR)/generate,$(STORAGE),))
+$(eval $(call cpu_app,GenerateCompilerTestKernels,$(STORAGE_H),,$(TEST_DIR)/generate,$(STORAGE),))
 $(TEST_DIR)/kernels.c: $(TEST_DIR)/generate
 	$< > $@.tmp
 	mv $@.tmp $@
 $(TEST_DIR)/kernels.o: $(TEST_DIR)/kernels.c $(CP)/config
 	$(CC) -O3 -ffp-contract=off -MMD -MP -c $< -o $@
-$(eval $(call cpu_app,TestM64,$(STORAGE_H) native/generated_m61.h native/validate_m64.h,,$(TEST_DIR)/compiler,$(STORAGE) $(TEST_DIR)/kernels.o,))
+$(eval $(call cpu_app,TestCompilerContracts,$(STORAGE_H) native/generated_m61.h native/validate_m64.h,,$(TEST_DIR)/compiler,$(STORAGE) $(TEST_DIR)/kernels.o,))
 -include $(wildcard $(TEST_DIR)/*.d)
 .PHONY: test graph smoke smoke-cpu smoke-metal check-cpu check-metal
 test graph: $(TEST_DIR)/compiler

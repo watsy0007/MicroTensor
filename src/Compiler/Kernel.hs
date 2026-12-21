@@ -1,15 +1,18 @@
+-- | Lower fused plan tasks into scalar/index kernels. Launch extent counts elements for pointwise kernels and rows for reductions.
 module Compiler.Kernel where
 import Tensor hiding (Unary, Binary)
 import qualified Tensor as T
 import qualified Runtime.Plan as P
 import Data.List (nub)
 
+-- Index expressions are in FP32 elements, relative to a bound view origin.
 data Index = ReduceIndex | Linear | Constant Int | AddI Index Index | MulI Index Int
            | DivI Index Int | ModI Index Int deriving (Eq, Show)
 data Scalar = Acc | Read Int Index | Unary T.Unary Scalar | Binary T.Binary Scalar Scalar
     deriving (Eq, Show)
 data Reduce = ReduceSum | ReduceMax deriving (Eq, Show)
 data Kernel = Kernel Scalar | Reduction Reduce Int Scalar | RowFusion Reduce Int Scalar Scalar deriving (Eq, Show)
+-- Extent, ordered input node slots, and kernel body.
 data Launch = Launch Int [NodeId] Kernel deriving (Eq, Show)
 
 addI (Constant 0) x = x

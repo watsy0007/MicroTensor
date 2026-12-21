@@ -1,3 +1,4 @@
+-- | Dependency-ordered model tasks, including observable effects that must survive dead-task elimination.
 module Runtime.ModelPlan (Task(..), compileTasks, liveTasks) where
 
 import Tensor (NodeId)

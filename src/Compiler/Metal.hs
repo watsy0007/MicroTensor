@@ -1,3 +1,4 @@
+-- | Emit Metal kernels from the shared scalar/index IR.
 module Compiler.Metal (emitMetal) where
 import Compiler.Kernel
 import Compiler.C (scalar, arity)

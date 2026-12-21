@@ -1,4 +1,5 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
+-- | Metal transformer session and execution-plan integration.
 module Backend.TransformerMetal (withMetalSession, withMetalSessionKernels, P, B) where
 import GGUF.Architecture
 import GGUF.Mapped

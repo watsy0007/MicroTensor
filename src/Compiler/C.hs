@@ -1,3 +1,4 @@
+-- | Emit C kernels and their lookup/dispatch table. Kernel keys use the structural representation of the IR.
 module Compiler.C (emitC, kernelKey, scalar, arity) where
 import Compiler.Kernel
 import qualified Tensor as T

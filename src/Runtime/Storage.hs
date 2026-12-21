@@ -1,3 +1,4 @@
+-- | Physical tensor storage layout, including quantized block geometry.
 module Runtime.Storage (PhysicalLayout(..), storageType, rowWidth, rowCount, blockElements, blockBytes, blocksPerRow, rowBytes, storageBytes, floatLayout, validFloatCapacity) where
 data PhysicalLayout t = StorageLayout t Integer Integer Integer Integer
     deriving (Eq, Show)

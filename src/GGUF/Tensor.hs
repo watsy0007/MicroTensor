@@ -1,3 +1,4 @@
+-- | GGML storage types and tensor metadata; format recognition does not imply executable kernel support.
 module GGUF.Tensor where
 import GGUF.Reader
 import GGUF.Metadata (lengthPrefix, readStringN)

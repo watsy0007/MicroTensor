@@ -1,3 +1,4 @@
+-- | Pure mathematical expression syntax lowered to Tensor.Graph with structural sharing. No algebraic reassociation is performed.
 module Expr where
 import Prelude hiding (exp, log, sqrt, sum, maximum)
 import Tensor

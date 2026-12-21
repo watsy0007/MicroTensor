@@ -1,5 +1,6 @@
 -- Opt-in numerical lowering for the exact Transformer scalar/row patterns.
 -- Generic C and Metal lowering remain unchanged.
+-- | Generate CPU implementations of selected strict floating-point kernels.
 module Compiler.StrictCPU (emitStrictCPU) where
 import Compiler.Kernel
 import Compiler.C (emitC)

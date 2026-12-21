@@ -1,17 +1,22 @@
+-- | Neural-network formulas and shape-checked projections. Weights use [output,input] layout.
 module NN where
 import Tensor
 
 import Prelude hiding (exp, sqrt, sum, maximum)
 import Expr
 
+-- SiLU(x) = x / (1 + exp(-x)).
 siluE :: Expr -> Expr
 siluE x = x / (1 + exp (-x))
 
+-- Stable softmax: subtract the axis maximum before exponentiation.
 softmaxE :: Int -> Expr -> Expr
 softmaxE axis x =
     let z = exp (x - maximum axis x)
     in z / sum axis z
 
+-- RMSNorm(x) = weight * (x / sqrt(mean(x^2) + epsilon)).
+-- Preserve this parenthesization for strict floating-point parity.
 rmsnormE :: Expr -> Expr -> Expr -> Expr
 rmsnormE eps w x = w * (x / sqrt (mean (-1) (x * x) + eps))
 

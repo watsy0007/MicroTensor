@@ -1,3 +1,4 @@
+-- | Construct model tasks with explicit dependencies and effects.
 module Runtime.PlanBuilder (Build(..), emit, emitEffect) where
 import Tensor (NodeId)
 import Runtime.ModelPlan (Task(..))

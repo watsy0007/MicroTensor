@@ -72,3 +72,15 @@ matrix. Run them from the repository root using their recipes in `mk/reference/`
 Use a separate checkout for historical builds to avoid shared build artifacts.
 See `DESIGN.md` and `docs/` for design history; retired experiments can be recovered
 from Git.
+
+## Code navigation (C2)
+
+See [current architecture](DESIGN.md), [compiler and mathematics](docs/compiler-and-math.md),
+and [historical records and renamed modules](docs/history/README.md).
+The model-free compiler test entry point is `tests/TestCompilerContracts.hs`;
+its fixtures are in `tests/CompilerCases.hs`, and its AOT generator is
+`app/GenerateCompilerTestKernels.hs`. Historical target names, binary paths,
+log labels and native ABI symbols remain stable.
+
+C2 is a source-readability candidate: rerun CPU and Metal validation before
+marking it accepted. No performance improvement is claimed.

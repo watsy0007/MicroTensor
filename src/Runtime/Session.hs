@@ -1,3 +1,4 @@
+-- | Decoder lifecycle, position tracking and prefill/decode contracts.
 module Runtime.Session (DecoderSession, withDecoderState, withProfiledDecoderState, withBatchDecoderState, LogitsMode(..), selectiveBatch, prefillWith, decoderProfile, decoderCapacity, decoderPosition, resetDecoder, decodeToken, prefill) where
 import Data.IORef
 import Control.Exception (bracket)

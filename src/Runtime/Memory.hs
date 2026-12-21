@@ -1,3 +1,4 @@
+-- | Live-range and workspace allocation helpers.
 module Runtime.Memory (LiveRange(..), liveRanges, allocateSlot, planWorkspace) where
 
 import Tensor (NodeId)

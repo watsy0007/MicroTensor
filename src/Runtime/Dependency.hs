@@ -1,3 +1,4 @@
+-- | Graph reachability and use-count analysis.
 module Runtime.Dependency (useCounts, reachable) where
 
 import Data.List (foldl', group, sort)

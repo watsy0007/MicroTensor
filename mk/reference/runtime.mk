@@ -54,7 +54,7 @@ test-m1: \
 
 test-m10:
 	mkdir -p build
-	$(MHS) -isrc -itests TestM1 -obuild/test-m1
+	$(MHS) -isrc -itests TestTensor -obuild/test-m1
 	./build/test-m1
 
 # ============================================================
@@ -114,7 +114,7 @@ $(VALIDATION_OBJ): native/validation.c $(VALIDATION_HDR)
 # ============================================================
 
 test-m11: $(KERNEL_OBJS)
-	$(call mhs-build,TestFastM1,build/test-m11,-itests,$(KERNEL_HEADERS),$(KERNEL_OBJS))
+	$(call mhs-build,TestFastCPU,build/test-m11,-itests,$(KERNEL_HEADERS),$(KERNEL_OBJS))
 	./build/test-m11
 
 # ============================================================
@@ -122,7 +122,7 @@ test-m11: $(KERNEL_OBJS)
 # ============================================================
 
 test-m12: $(SESSION_OBJS)
-	$(call mhs-build,TestSessionM1,build/test-m12,-itests,$(SESSION_HEADERS),$(SESSION_OBJS))
+	$(call mhs-build,TestCPUSession,build/test-m12,-itests,$(SESSION_HEADERS),$(SESSION_OBJS))
 	./build/test-m12
 
 # ============================================================
@@ -130,7 +130,7 @@ test-m12: $(SESSION_OBJS)
 # ============================================================
 
 test-m13: $(STORAGE_OBJS)
-	$(call mhs-build,TestStorageM1,build/test-m13,-itests,$(STORAGE_HEADERS),$(STORAGE_OBJS))
+	$(call mhs-build,TestStorageBindings,build/test-m13,-itests,$(STORAGE_HEADERS),$(STORAGE_OBJS))
 	./build/test-m13
 
 # ============================================================
@@ -138,7 +138,7 @@ test-m13: $(STORAGE_OBJS)
 # ============================================================
 
 test-m14: $(STORAGE_OBJS)
-	$(call mhs-build,TestHardeningM1,build/test-m14,-itests,$(STORAGE_HEADERS),$(STORAGE_OBJS))
+	$(call mhs-build,TestTensorHardening,build/test-m14,-itests,$(STORAGE_HEADERS),$(STORAGE_OBJS))
 	./build/test-m14
 
 # ============================================================
@@ -245,7 +245,7 @@ build/detail_profile.o: native/detail_profile.c native/detail_profile.h
 # ============================================================
 
 test-m21: $(STORAGE_OBJS)
-	$(call mhs-build,TestNNM2,build/test-m21,-itests,$(STORAGE_HEADERS),$(STORAGE_OBJS))
+	$(call mhs-build,TestNN,build/test-m21,-itests,$(STORAGE_HEADERS),$(STORAGE_OBJS))
 	./build/test-m21
 
 # ============================================================
@@ -253,7 +253,7 @@ test-m21: $(STORAGE_OBJS)
 # ============================================================
 
 test-m22: $(STORAGE_OBJS)
-	$(call mhs-build,TestAttentionM2,build/test-m22,-itests,$(STORAGE_HEADERS),$(STORAGE_OBJS))
+	$(call mhs-build,TestReferenceAttention,build/test-m22,-itests,$(STORAGE_HEADERS),$(STORAGE_OBJS))
 	./build/test-m22
 
 # ============================================================
@@ -261,7 +261,7 @@ test-m22: $(STORAGE_OBJS)
 # ============================================================
 
 test-m23: $(STORAGE_OBJS)
-	$(call mhs-build,TestLlamaM2,build/test-m23,-itests,$(STORAGE_HEADERS),$(STORAGE_OBJS))
+	$(call mhs-build,TestLlama,build/test-m23,-itests,$(STORAGE_HEADERS),$(STORAGE_OBJS))
 	./build/test-m23
 
 # ============================================================
@@ -270,7 +270,7 @@ test-m23: $(STORAGE_OBJS)
 
 test-m24: $(M24_OBJECTS)
 	$(PYTHON) tools/fixture-m24.py
-	$(call mhs-build,TestCheckpointM2,build/test-m24,-itests,$(M24_HEADERS),$(M24_OBJECTS))
+	$(call mhs-build,TestCheckpoint,build/test-m24,-itests,$(M24_HEADERS),$(M24_OBJECTS))
 	./build/test-m24
 
 inspect-model: $(M24_OBJECTS)
@@ -282,7 +282,7 @@ inspect-model: $(M24_OBJECTS)
 
 test-m25: $(M24_OBJECTS)
 	$(PYTHON) tools/fixture-m25.py
-	$(call mhs-build,TestKVM2,build/test-m25,-itests,$(M24_HEADERS),$(M24_OBJECTS))
+	$(call mhs-build,TestKVCache,build/test-m25,-itests,$(M24_HEADERS),$(M24_OBJECTS))
 	./build/test-m25
 
 inspect-cache: $(M24_OBJECTS)
@@ -295,7 +295,7 @@ inspect-cache: $(M24_OBJECTS)
 test-m26:
 	mkdir -p build
 	$(PYTHON) tools/fixture-m26.py
-	$(call mhs-build,TestGenerationM2,build/test-m26,-itests,,)
+	$(call mhs-build,TestReferenceGeneration,build/test-m26,-itests,,)
 	./build/test-m26
 
 GENERATE_MODULE ?= GenerateReference
@@ -327,7 +327,7 @@ test-utf8: $(M2_BYTE)
 # ============================================================
 
 benchmark-m2: $(M2_PROFILE_OBJECTS)
-	$(call mhs-build,BenchmarkM2,build/benchmark-m2,-iapp,$(M2_PROFILE_HEADERS),$(M2_PROFILE_OBJECTS))
+	$(call mhs-build,BenchmarkReferenceForward,build/benchmark-m2,-iapp,$(M2_PROFILE_HEADERS),$(M2_PROFILE_OBJECTS))
 
 # ============================================================
 # Detailed profiling
@@ -338,7 +338,7 @@ benchmark-detail: $(M2_DETAIL_OBJECTS)
 	$(call mhs-build,BenchmarkDetail,build/benchmark-detail,-iapp,$(M2_DETAIL_HEADERS),$(M2_DETAIL_OBJECTS),build/profile-src)
 
 test-profile-kv: benchmark-detail test-m25
-	$(call mhs-build,TestKVM2,build/test-profile-kv,-itests,$(M2_DETAIL_HEADERS),$(M2_DETAIL_OBJECTS),build/profile-src)
+	$(call mhs-build,TestKVCache,build/test-profile-kv,-itests,$(M2_DETAIL_HEADERS),$(M2_DETAIL_OBJECTS),build/profile-src)
 	./build/test-profile-kv
 
 # ============================================================
@@ -417,7 +417,7 @@ fixture-m31:
 	$(PYTHON) tools/fixture-m25.py
 
 test-lifecycle-m3: $(M24_OBJECTS) fixture-m31
-	$(call mhs-build,TestLifecycleM3,build/test-lifecycle-m3,-itests,$(M24_HEADERS),$(M24_OBJECTS))
+	$(call mhs-build,TestRuntimeLifecycle,build/test-lifecycle-m3,-itests,$(M24_HEADERS),$(M24_OBJECTS))
 	timeout $(M3_TEST_TIMEOUT) ./build/test-lifecycle-m3
 
 
@@ -427,68 +427,68 @@ test-lifecycle-m3: $(M24_OBJECTS) fixture-m31
 test-m3: test-plan-m31
 
 test-plan-m31: $(M24_OBJECTS) fixture-m31
-	$(call mhs-build,TestPlanM31,build/test-plan-m31,-itests,$(M24_HEADERS),$(M24_OBJECTS))
+	$(call mhs-build,TestExternalBindings,build/test-plan-m31,-itests,$(M24_HEADERS),$(M24_OBJECTS))
 	timeout $(M3_TEST_TIMEOUT) ./build/test-plan-m31
 
 
 .PHONY: test-session-m32
 test-m3: test-session-m32
 test-session-m32: $(M24_OBJECTS) fixture-m31
-	$(call mhs-build,TestSessionM32,build/test-session-m32,-itests,$(M24_HEADERS),$(M24_OBJECTS))
+	$(call mhs-build,TestPersistentSession,build/test-session-m32,-itests,$(M24_HEADERS),$(M24_OBJECTS))
 	timeout $(M3_TEST_TIMEOUT) ./build/test-session-m32
 
 .PHONY: test-dynamic-m33
 test-m3: test-dynamic-m33
 test-dynamic-m33: $(M24_OBJECTS) fixture-m31
-	$(call mhs-build,TestDynamicM33,build/test-dynamic-m33,-itests,$(M24_HEADERS),$(M24_OBJECTS))
+	$(call mhs-build,TestDynamicPrefix,build/test-dynamic-m33,-itests,$(M24_HEADERS),$(M24_OBJECTS))
 	timeout $(M3_TEST_TIMEOUT) ./build/test-dynamic-m33
 
 .PHONY: test-multi-m34
 test-m3: test-multi-m34
 test-multi-m34: $(M24_OBJECTS) fixture-m31
-	$(call mhs-build,TestMultiM34,build/test-multi-m34,-itests,$(M24_HEADERS),$(M24_OBJECTS))
+	$(call mhs-build,TestMultiOutputGraph,build/test-multi-m34,-itests,$(M24_HEADERS),$(M24_OBJECTS))
 	timeout $(M3_TEST_TIMEOUT) ./build/test-multi-m34
 
 .PHONY: test-sampling-m35
 test-m3: test-sampling-m35
 test-sampling-m35: $(M24_OBJECTS) fixture-m31
-	$(call mhs-build,TestSamplingM35,build/test-sampling-m35,-itests,$(M24_HEADERS),$(M24_OBJECTS))
+	$(call mhs-build,TestSampling,build/test-sampling-m35,-itests,$(M24_HEADERS),$(M24_OBJECTS))
 	timeout $(M3_TEST_TIMEOUT) ./build/test-sampling-m35
 
 .PHONY: test-prefill-m361
 test-m3: test-prefill-m361
 test-prefill-m361: $(M24_OBJECTS) fixture-m31
-	$(call mhs-build,TestPrefillM361,build/test-prefill-m361,-itests,$(M24_HEADERS),$(M24_OBJECTS))
+	$(call mhs-build,TestReferencePrefill,build/test-prefill-m361,-itests,$(M24_HEADERS),$(M24_OBJECTS))
 	timeout $(M3_TEST_TIMEOUT) ./build/test-prefill-m361
 
 .PHONY: test-batch-m362
 test-m3: test-batch-m362
 test-batch-m362: $(M24_OBJECTS) fixture-m31
-	$(call mhs-build,TestBatchM362,build/test-batch-m362,-itests,$(M24_HEADERS),$(M24_OBJECTS))
+	$(call mhs-build,TestBatchGraph,build/test-batch-m362,-itests,$(M24_HEADERS),$(M24_OBJECTS))
 	timeout $(M3_TEST_TIMEOUT) ./build/test-batch-m362
 
 .PHONY: test-rope-m363
 test-m3: test-rope-m363
 test-rope-m363: $(M24_OBJECTS) fixture-m31
-	$(call mhs-build,TestRopeM363,build/test-rope-m363,-itests,$(M24_HEADERS),$(M24_OBJECTS))
+	$(call mhs-build,TestRotaryEmbedding,build/test-rope-m363,-itests,$(M24_HEADERS),$(M24_OBJECTS))
 	timeout $(M3_TEST_TIMEOUT) ./build/test-rope-m363
 
 .PHONY: test-kv-m364
 test-m3: test-kv-m364
 test-kv-m364: $(M24_OBJECTS)
-	$(call mhs-build,TestKVM364,build/test-kv-m364,-itests,$(M24_HEADERS),$(M24_OBJECTS))
+	$(call mhs-build,TestBatchKVCache,build/test-kv-m364,-itests,$(M24_HEADERS),$(M24_OBJECTS))
 	timeout $(M3_TEST_TIMEOUT) ./build/test-kv-m364
 
 .PHONY: test-attention-m365
 test-m3: test-attention-m365
 test-attention-m365: $(M24_OBJECTS)
-	$(call mhs-build,TestAttentionM365,build/test-attention-m365,-itests,$(M24_HEADERS),$(M24_OBJECTS))
+	$(call mhs-build,TestBatchAttention,build/test-attention-m365,-itests,$(M24_HEADERS),$(M24_OBJECTS))
 	timeout $(M3_TEST_TIMEOUT) ./build/test-attention-m365
 
 .PHONY: test-chunk-m366
 test-m3: test-chunk-m366
 test-chunk-m366: $(M24_OBJECTS) fixture-m31
-	$(call mhs-build,TestChunkM366,build/test-chunk-m366,-itests,$(M24_HEADERS),$(M24_OBJECTS))
+	$(call mhs-build,TestChunkedPrefill,build/test-chunk-m366,-itests,$(M24_HEADERS),$(M24_OBJECTS))
 	timeout $(M3_TEST_TIMEOUT) ./build/test-chunk-m366
 
 # Rules from Makefile.m4

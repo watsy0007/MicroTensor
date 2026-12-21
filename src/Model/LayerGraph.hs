@@ -1,3 +1,4 @@
+-- | Compose transformer layer tasks and their dependencies.
 module Model.LayerGraph where
 import Model.Projection
 import Model.TransformerTypes
