@@ -6,42 +6,42 @@
     {
       "plan": "legacy-ffn",
       "kind": "logits",
-      "seconds": 204.46595490496838
+      "seconds": 212.94486269901972
     },
     {
       "plan": "legacy-ffn",
       "kind": "sequence",
-      "seconds": 16.258644230023492
+      "seconds": 18.854966671031434
     },
     {
       "plan": "legacy-attention",
       "kind": "logits",
-      "seconds": 230.06132955098292
+      "seconds": 248.09382684598677
     },
     {
       "plan": "legacy-attention",
       "kind": "sequence",
-      "seconds": 19.68321912898682
+      "seconds": 20.972764361998998
     },
     {
       "plan": "split",
       "kind": "logits",
-      "seconds": 239.81912400200963
+      "seconds": 256.0322932320414
     },
     {
       "plan": "split",
       "kind": "sequence",
-      "seconds": 19.080669397022575
+      "seconds": 21.158569060033187
     },
     {
       "plan": "unified",
       "kind": "logits",
-      "seconds": 246.01771374698728
+      "seconds": 261.91066189599223
     },
     {
       "plan": "unified",
       "kind": "sequence",
-      "seconds": 21.493490495020524
+      "seconds": 21.65606486098841
     }
   ],
   "parity": {
@@ -49,5 +49,5 @@
     "Attention": 16,
     "Layer": 16
   },
-  "seconds": 996.9737697070232
+  "seconds": 1061.7029658760293
 }
