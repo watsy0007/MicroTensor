@@ -85,6 +85,7 @@ fill s x = emit s (Fill x)
 scalar :: Float -> Graph Tensor
 scalar = fill []
 
+-- Right-align dimensions; missing leading axes behave as size one.
 broadcastShape :: Shape -> Shape -> Either String Shape
 broadcastShape a b = fmap reverse (go (reverse a) (reverse b)) where
     go [] ys = Right ys
@@ -128,6 +129,7 @@ expand s x = case broadcastShape s (shape x) of
     Right t | t == s -> emit s (Expand (nodeId x))
     _ -> failGraph "invalid expand"
 
+-- Negative axes count from the end; reduction retains a size-one axis.
 reduce :: (Int -> NodeId -> Op) -> Int -> Tensor -> Graph Tensor
 reduce op axis x = do
     let s = shape x; r = length s; a = if axis < 0 then r+axis else axis
@@ -142,6 +144,7 @@ meanAlong axis x = do
     let s = shape x; a = if axis < 0 then length s+axis else axis
     n <- scalar (fromIntegral (s !! a))
     divide y n
+-- Rank-2 contraction: [rows,inner] x [inner,columns] -> [rows,columns].
 matmul :: Tensor -> Tensor -> Graph Tensor
 matmul a b = case (shape a,shape b) of
     ([m,k],[l,n]) | k == l -> emit [m,n] (MatMul (nodeId a) (nodeId b))

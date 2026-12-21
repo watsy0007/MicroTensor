@@ -12,16 +12,16 @@ siluE x = x / (1 + exp (-x))
 -- Stable softmax: subtract the axis maximum before exponentiation.
 softmaxE :: Int -> Expr -> Expr
 softmaxE axis x =
-    let z = exp (x - maximum axis x)
-    in z / sum axis z
+    let exponentials = exp (x - maximum axis x)
+    in exponentials / sum axis exponentials
 
 -- RMSNorm(x) = weight * (x / sqrt(mean(x^2) + epsilon)).
 -- Preserve this parenthesization for strict floating-point parity.
 rmsnormE :: Expr -> Expr -> Expr -> Expr
-rmsnormE eps w x = w * (x / sqrt (mean (-1) (x * x) + eps))
+rmsnormE epsilon weight x = weight * (x / sqrt (mean (-1) (x * x) + epsilon))
 
 swigluE :: Expr -> Expr -> Expr
-swigluE g u = siluE g * u
+swigluE gate up = siluE gate * up
 
 softmax :: Int -> Tensor -> Graph Tensor
 softmax axis = lower . softmaxE axis . Ref
@@ -30,36 +30,36 @@ silu :: Tensor -> Graph Tensor
 silu = lower . siluE . Ref
 
 rmsnorm :: Float -> Tensor -> Tensor -> Graph Tensor
-rmsnorm eps w x = lower (rmsnormE (Lit eps) (Ref w) (Ref x))
+rmsnorm epsilon weight x = lower (rmsnormE (Lit epsilon) (Ref weight) (Ref x))
 
--- LLama checkpoint convention: weights [out, in], activations [..., in].
+-- Llama checkpoint convention: weights [out, in], activations [..., in].
 linear :: Tensor -> Tensor -> Graph Tensor
-linear w x = case (shape w, reverse (shape x)) of
-    ([o,i], d:prefix) | i == d -> do
-        a <- reshape [product prefix, i] x
-        b <- transpose w
-        y <- matmul a b
-        reshape (reverse prefix ++ [o]) y
+linear weight x = case (shape weight, reverse (shape x)) of
+    ([outputDim,inputDim], activationDim:batchDimsReversed) | inputDim == activationDim -> do
+        flatInput <- reshape [product batchDimsReversed, inputDim] x
+        transposedWeight <- transpose weight
+        projected <- matmul flatInput transposedWeight
+        reshape (reverse batchDimsReversed ++ [outputDim]) projected
     _ -> failGraph "linear: incompatible shapes"
 
 -- Reference gather via one-hot projection. No new IR or backend dependency.
 -- Replace with a true gather before large-vocabulary inference.
 embedding :: Tensor -> [Int] -> Graph Tensor
-embedding w ids = case shape w of
-    [v,d] -> do
-        check (not (null ids) && all (\i -> i >= 0 && i < v) ids) "embedding: invalid token ids"
-        check (validShape [length ids, v]) "embedding: overflowing selection"
-        a <- input [length ids, v] [if i == j then 1 else 0 | i <- ids, j <- [0..v-1]]
-        matmul a w
+embedding weight tokenIds = case shape weight of
+    [vocabularySize,_] -> do
+        check (not (null tokenIds) && all (\tokenId -> tokenId >= 0 && tokenId < vocabularySize) tokenIds) "embedding: invalid token ids"
+        check (validShape [length tokenIds, vocabularySize]) "embedding: overflowing selection"
+        selection <- input [length tokenIds, vocabularySize] [if tokenId == vocabularyIndex then 1 else 0 | tokenId <- tokenIds, vocabularyIndex <- [0..vocabularySize-1]]
+        matmul selection weight
     _ -> failGraph "embedding: expected rank-2 weights"
 
 -- W1 and W3 are [hidden,dim], W2 is [dim, hidden].
 swiglu :: Tensor -> Tensor -> Tensor -> Tensor -> Graph Tensor
-swiglu w1 w2 w3 x = do
-    check (shape w1 == shape w3) "swiglu: gate/up mismatch"
-    case (shape w1, shape w2) of
-        ([h,d], [o,k]) -> check (h == k && d == o) "swiglu: down mismatch"
+swiglu gateWeight downWeight upWeight x = do
+    check (shape gateWeight == shape upWeight) "swiglu: gate/up mismatch"
+    case (shape gateWeight, shape downWeight) of
+        ([hiddenDim,inputDim], [outputDim,downInputDim]) -> check (hiddenDim == downInputDim && inputDim == outputDim) "swiglu: down mismatch"
         _ -> failGraph "swiglu: expected rank-2 weights"
-    gate <- linear w1 x
-    up <- linear w3 x
-    lower (swigluE (Ref gate) (Ref up)) >>= linear w2
+    gate <- linear gateWeight x
+    up <- linear upWeight x
+    lower (swigluE (Ref gate) (Ref up)) >>= linear downWeight

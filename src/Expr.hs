@@ -46,6 +46,8 @@ same (MaxE i a) (MaxE j b) = i == j && same a b
 same (MeanE i a) (MeanE j b) = i == j && same a b
 same _ _ = False
 
+-- The environment caches structurally equal subexpressions within this call.
+-- Traverse left before right to preserve graph construction order.
 lower :: Expr -> Graph Tensor
 lower e = fmap fst (go [] e)
   where

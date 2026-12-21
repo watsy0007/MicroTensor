@@ -22,19 +22,19 @@ data AttentionOps m v w = AttentionOps
 expressAttention :: Monad m => AttentionOps m v w
     -> Integer -> Integer
     -> w -> w -> w -> w -> w -> Maybe (w,w) -> v -> m v
-expressAttention ops h kh norm wq wk wv wo norms x = do
-    z <- normalizeAttention ops norm x
-    a <- projectAttention ops Query wq z
-    b <- projectAttention ops Key wk z
-    v <- projectAttention ops Value wv z
-    (qn,kn) <- case norms of
-        Nothing -> return (a,b)
-        Just (nw,kw) -> do
-            qa <- normalizeHead ops h nw a
-            ka <- normalizeHead ops kh kw b
-            return (qa,ka)
-    qr <- rotateAttention ops h qn
-    kr <- rotateAttention ops kh kn
-    y <- attendPrefix ops qr kr v
-    o <- projectAttention ops Output wo y
-    residualAttention ops x o
+expressAttention ops queryHeads kvHeads norm queryWeight keyWeight valueWeight outputWeight norms x = do
+    normalized <- normalizeAttention ops norm x
+    query <- projectAttention ops Query queryWeight normalized
+    key <- projectAttention ops Key keyWeight normalized
+    value <- projectAttention ops Value valueWeight normalized
+    (normalizedQuery,normalizedKey) <- case norms of
+        Nothing -> return (query,key)
+        Just (queryNorm,keyNorm) -> do
+            queryResult <- normalizeHead ops queryHeads queryNorm query
+            keyResult <- normalizeHead ops kvHeads keyNorm key
+            return (queryResult,keyResult)
+    rotatedQuery <- rotateAttention ops queryHeads normalizedQuery
+    rotatedKey <- rotateAttention ops kvHeads normalizedKey
+    context <- attendPrefix ops rotatedQuery rotatedKey value
+    output <- projectAttention ops Output outputWeight context
+    residualAttention ops x output

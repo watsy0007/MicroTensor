@@ -26,3 +26,25 @@ C/Metal emitter 共享 scalar/index 打印逻辑，但循环、SIMD 归约和 la
 - `StorageCPU` 同时承担编译与资源执行，未来可按实际依赖拆分，而非机械拆文件。
 - C/Metal emitter 有重复的参数与 reduction 模板；只有在生成文本快照测试建立后才适合提取公共模板。
 - 避免将 RMSNorm 改成 `(weight*x)/denominator` 或将 attention scaling 随意移位；数学等价不保证 FP32 等价。
+
+## GQA reference shape trace (C2.2)
+
+Let T = query length, N = key length, H = query heads, J = KV heads,
+G = H/J, D = head dimension. Inputs are Q[T,H,D], K/V[N,J,D].
+
+| Step | Shape |
+|---|---|
+| Grouped queries | [J,G,T,1,D] |
+| Grouped keys | [J,1,1,N,D] |
+| Sum product over feature axis | [J,G,T,N] |
+| Scale, causal mask, softmax over key axis | [J,G,T,N] |
+| Expanded probabilities | [J,G,T,N,1] |
+| Grouped values | [J,1,1,N,D] |
+| Sum product over key axis | [J,G,T,D] |
+| Permute and merge heads | [T,H,D] |
+
+The mask admits key index <= offset + query index. This reference graph
+uses adjacent-pair RoPE; it is not a claim that all production model
+architectures use the same rotation layout. Keep the current reduction,
+scaling, and reshape sequence to preserve graph and floating-point behavior.
+The reference embedding uses one-hot matmul; it is not a production gather.

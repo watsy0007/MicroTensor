@@ -11,9 +11,9 @@ data FFNOps m v w p = FFNOps
 
 expressFFN :: Monad m => FFNOps m v w p -> w -> p -> p -> p -> v -> m v
 expressFFN ops norm gate up down x = do
-    z <- normalizeFFN ops norm x
-    g <- projectFFN ops gate z
-    u <- projectFFN ops up z
-    h <- activateFFN ops g u
-    y <- projectFFN ops down h
-    residualFFN ops x y
+    normalized <- normalizeFFN ops norm x
+    gateValue <- projectFFN ops gate normalized
+    upValue <- projectFFN ops up normalized
+    hidden <- activateFFN ops gateValue upValue
+    output <- projectFFN ops down hidden
+    residualFFN ops x output
