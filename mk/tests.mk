@@ -1,5 +1,6 @@
 # T0: compiler and plan contracts; no model files required.
 TEST_DIR := $(OBJ_ROOT)/tests
+TEST_ARGS ?=
 $(TEST_DIR)/config: config-force
 	$(call config,$(shell cksum mk/tests.mk))
 TEST_SRC := $(shell find tests -name '*.hs' -type f | sort)
@@ -21,7 +22,7 @@ $(eval $(call cpu_app,TestM64,$(STORAGE_H) native/generated_m61.h native/validat
 -include $(wildcard $(TEST_DIR)/*.d)
 .PHONY: test graph smoke smoke-cpu smoke-metal check-cpu check-metal
 test graph: $(TEST_DIR)/compiler
-	./$(TEST_DIR)/compiler +RTS -H20M -RTS
+	./$(TEST_DIR)/compiler +RTS -H20M -RTS $(TEST_ARGS)
 smoke: smoke-cpu
 smoke-cpu: cpu
 	$(PYTHON) tools/validate-runtime.py --backend cpu --suite smoke

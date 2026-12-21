@@ -7,6 +7,7 @@ import TestFFNPlan (testFFNPlan)
 import TestAttentionPlan (testAttentionPlan)
 import TestDependency (testDependency)
 import TestEffects (testEffects)
+import TestCost (testCost)
 import qualified Tensor as T
 import Data.List (isPrefixOf)
 import Compiler.Kernel
@@ -19,15 +20,16 @@ import Foreign.Ptr (Ptr)
 import Foreign.Storable (peekElemOff)
 import Foreign.Marshal.Array (withArray)
 import Data.Int (Int64)
-import Control.Monad (unless,replicateM_)
+import Control.Monad (when, unless,replicateM_)
 import System.Environment (getArgs)
 import System.CPUTime (getCPUTime)
 import System.IO (hPutStrLn, stderr, hFlush)
 
-traceStage :: String -> IO ()
-traceStage msg = do
-    hPutStrLn stderr msg
-    hFlush stderr
+traceStage :: Bool -> String -> IO ()
+traceStage verbose msg = do
+    when verbose $ do
+        hPutStrLn stderr msg
+        hFlush stderr
 foreign import ccall "mt_m61_find" findKernel :: CString -> IO Int64
 foreign import ccall "mt_m61_run" runKernel :: Int64 -> Ptr Float -> Ptr (Ptr Float) -> Int64 -> IO ()
 foreign import ccall "mt_m64_compare"
@@ -43,51 +45,56 @@ prepare env task out table = do
 withBuffers [] f = f []
 withBuffers (n:ns) f = S.withBuffer n $ \b -> withBuffers ns (\bs -> f (b:bs))
 main = do
+    testCost
     testDependency
     testEffects
     testProjection
     testFFNPlan
     testAttentionPlan
     args <- getArgs
-    let names = filter (/= "--bench") args
-        selected = filter
+    let selected = filter
             (\(name,_,_,_) -> null names || name `elem` names)
             plans
+        verbose = "--verbose" `elem` args
+        bench   = "--bench" `elem` args
+        names   = filter
+            (`notElem` ["--verbose", "--bench"])
+            args
     unless (not (null selected)) (error "unknown test case")
     mapM_ reject invalidFFN
-    mapM_ (check ("--bench" `elem` args)) selected
+    mapM_ (check verbose ("--bench" `elem` args)) selected
     putStrLn ("M6.4 GRAPH: " ++ show (length selected) ++ " PASS")
   where
     reject g = case T.runGraph g of
         Left _ -> return ()
         Right _ -> error "invalid FFN accepted"
-    check bench (name,ref,p@(Plan _ ts _ _ _),row) = do
+    check verbose bench (name,ref,p@(Plan _ ts _ _ _),row) = do
         let rows = length [() | (RowFused _ _ _ _ _ _ _,_) <- ts]
             reductions = length [() | (Reduced _ _ _ _ _,_) <- ts]
             sizes = map numel (S.outputShapes p)
-        traceStage ("BEGIN " ++ name)
-        traceStage "PLAN CHECK"
+        traceStage verbose ("BEGIN " ++ name)
+        traceStage verbose "PLAN CHECK"
         let isFFN = "ffn-" `isPrefixOf` name
             projections = length [() | (Plain (T.Node _ _ (T.MatMul _ _)),_) <- ts]
             fused = length [() | (Fused _ _ _,_) <- ts]
         unless (not isFFN || (projections == 3 && rows + reductions == 1 && fused >= 2)) (error (name ++ ": wrong FFN plan"))
         unless (isFFN || if row then rows == 1 && reductions == 0 else rows == 0 && reductions == 1) (error (name ++ ": wrong fusion"))
-        traceStage "PLAN OK"
-        traceStage "NATIVE SESSION BEGIN"
+        traceStage verbose "PLAN OK"
+        traceStage verbose "NATIVE SESSION BEGIN"
         S.withSession ref $ \a -> do
-          traceStage "NATIVE SESSION OK"
-          traceStage "GENERATED SESSION BEGIN"
+          traceStage verbose "NATIVE SESSION OK"
+          traceStage verbose "GENERATED SESSION BEGIN"
           S.withGeneratedSession prepare p $ \b -> do
-            traceStage "GENERATED SESSION OK"
+            traceStage verbose "GENERATED SESSION OK"
             withBuffers sizes $ \xs -> withBuffers sizes $ \ys -> do
-              traceStage "BUFFERS OK"
-              traceStage "NATIVE RUN BEGIN"
+              traceStage verbose "BUFFERS OK"
+              traceStage verbose "NATIVE RUN BEGIN"
               S.runManyInto a xs
-              traceStage "NATIVE RUN OK"
-              traceStage "GENERATED RUN BEGIN"
+              traceStage verbose "NATIVE RUN OK"
+              traceStage verbose "GENERATED RUN BEGIN"
               S.runManyInto b ys
-              traceStage "GENERATED RUN OK"
-              traceStage "COMPARE BEGIN"
+              traceStage verbose "GENERATED RUN OK"
+              traceStage verbose "COMPARE BEGIN"
               mapM_ compareOutput (zip3 xs ys sizes)
               case [expected | (key,_,expected) <- ffnCases, key == name] of
                 [] -> return ()
@@ -101,7 +108,7 @@ main = do
                     replicateM_ 3 (verify a >> verify b)
                     putStrLn ("FFN REFERENCE + REUSE PASS " ++ name ++ " matmul=" ++ show projections ++ " row=" ++ show rows ++ " reduction=" ++ show reductions ++ " fused=" ++ show fused)
                 _ -> error "duplicate FFN case"
-              traceStage "COMPARE OK" 
+              traceStage verbose "COMPARE OK" 
               putStrLn ("OK " ++ name ++ " arena=" ++ show (S.arenaElements ref,S.arenaElements p))
               if bench then do
                   t <- timed (S.runManyInto a xs)
