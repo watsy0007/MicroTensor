@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Run each current runtime configuration once, then check plan parity."""
 import argparse
+import hashlib
+import platform
+import shutil
 import json
 import os
 from pathlib import Path
@@ -35,20 +38,49 @@ def compare(root, left, right):
     return count
 
 
+def version(*args):
+    try:
+        return subprocess.check_output(args, stderr=subprocess.DEVNULL, text=True).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def metadata(backend, full):
+    build = Path('build/macos' if backend == 'metal' else 'build')
+    def identity(path):
+        if not full:
+            return dict(name=path.name, bytes=path.stat().st_size)
+        with path.open('rb') as f:
+            digest = hashlib.sha256()
+            for block in iter(lambda: f.read(1024 * 1024), b''):
+                digest.update(block)
+        return dict(name=path.name, bytes=path.stat().st_size, sha256=digest.hexdigest())
+    return dict(commit=version('git', 'rev-parse', 'HEAD'),
+                tracked_changes=version('git', 'status', '--porcelain', '-uno'),
+                platform=platform.platform(), python=sys.version.split()[0],
+                mhs=version('mhs', '--version'), cc=version('cc', '--version'),
+                binaries=[identity(build / exe) for exe in ('generate-gguf','validate-runtime')],
+                models={key: identity(Path(os.environ[key])) for key in ('QWEN','SMOL')})
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--backend', required=True, choices=('cpu', 'metal'))
     p.add_argument('--suite', choices=('smoke', 'full'), default='full')
     p.add_argument('--out', type=Path, default=Path('benches/validation'))
     p.add_argument('--dry-run', action='store_true')
+    p.add_argument('--keep-outputs', action='store_true', help='retain raw parity files after success')
     a = p.parse_args()
     modes = ('unified',) if a.suite == 'smoke' else tuple(PLANS)
     jobs = [('validate-sequence.py', 'sequence')] if a.suite == 'smoke' else [
         ('validate-logits.py', 'logits'), ('validate-sequence.py', 'sequence')]
+    schedule = 'validate-layer-prefill.py' if a.backend == 'cpu' else 'validate-metal-chunk.py'
     if a.dry_run:
         for mode in modes:
             print(mode, PLANS[mode], [s for s, _ in jobs])
-        print('model processes:', 4 if a.suite == 'smoke' else 64)
+        if a.suite == 'full':
+            print('unified', schedule, '(12 model processes)')
+        print('model processes:', 4 if a.suite == 'smoke' else 76)
         return
     for var in ('QWEN', 'SMOL'):
         if not os.environ.get(var) or not Path(os.environ[var]).is_file():
@@ -60,9 +92,13 @@ def main():
     summary = {'backend': a.backend, 'suite': a.suite, 'status': 'running', 'jobs': [], 'parity': {}}
     start = time.monotonic()
     try:
+        summary['run'] = metadata(a.backend, a.suite == 'full')
+        base = os.environ.copy()
+        for key in ('MT_VALIDATE_SELECTIVE','MT_VALIDATE_LAYER_BATCH','MT_CPU_PREFILL','MT_METAL_PREFILL'):
+            base.pop(key, None)
         for mode in modes:
             ffn, attn, layer = PLANS[mode]
-            env = dict(os.environ, MT_FFN_PLAN=ffn, MT_ATTENTION_PLAN=attn,
+            env = dict(base, MT_FFN_PLAN=ffn, MT_ATTENTION_PLAN=attn,
                        MT_LAYER_PLAN=layer, MT_GENERATED_OPS='all')
             for script, sub in jobs:
                 cmd = [sys.executable, 'tools/' + script, '--backend', a.backend,
@@ -77,8 +113,28 @@ def main():
                 count = compare(root, left, right)
                 summary['parity'][name] = count
                 print(f'{name} PLAN PARITY: {count}/16 PASS', flush=True)
+            ffn, attn, layer = PLANS['unified']
+            env = dict(base, MT_FFN_PLAN=ffn, MT_ATTENTION_PLAN=attn, MT_LAYER_PLAN=layer)
+            t = time.monotonic()
+            with (root / 'prefill.log').open('w') as log:
+                subprocess.run([sys.executable, 'tools/' + schedule], env=env,
+                               stdout=log, stderr=subprocess.STDOUT, check=True)
+            summary['jobs'].append(dict(plan='unified', kind=schedule, seconds=time.monotonic()-t))
+            print(schedule, 'PASS', flush=True)
+        with (root / 'benchmark.log').open('wb') as out:
+            for log in sorted(root.rglob('*.log')):
+                if log == root / 'benchmark.log':
+                    continue
+                out.write(f'\n=== {log.relative_to(root)} ===\n'.encode())
+                with log.open('rb') as src:
+                    shutil.copyfileobj(src, out)
+        if not a.keep_outputs:
+            for mode in modes:
+                shutil.rmtree(root / mode)
+            (root / 'prefill.log').unlink(missing_ok=True)
         summary['status'] = 'pass'
-    except BaseException:
+    except BaseException as exc:
+        summary['error'] = str(exc)
         summary['status'] = 'fail'
         raise
     finally:

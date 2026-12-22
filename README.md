@@ -85,8 +85,20 @@ its fixtures are in `tests/CompilerCases.hs`, and its AOT generator is
 `app/GenerateCompilerTestKernels.hs`. Historical target names, binary paths,
 log labels and native ABI symbols remain stable.
 
-C2 is a source-readability candidate: rerun CPU and Metal validation before
-marking it accepted. No performance improvement is claimed.
+C2 runtime acceptance is recorded in [C2 history](docs/history/C2.md).
+Generated source byte parity and controlled performance parity remain unverified.
+The archived summary IDs in this snapshot differ from that report.
 
-The [C2 acceptance procedure](docs/c2-acceptance.md) records the final checks
-required before starting M9. See the [C2 change history](docs/history/C2.md).
+## M8.4 validation
+
+Run `make test-gemm` for model-free CPU projection checks. Full checks include
+one unified schedule comparison per backend (35 + 8 prompt tokens and one
+decode), for 76 model processes total. Smoke stays at four. Full checks hash
+the two GGUF files and binaries before testing. Runtime host tools are recorded
+when available. The host compiler version alone cannot identify exported C.
+Successful runs retain benchmark.log and summary.json. Failures retain diagnostic
+files. Use `--keep-outputs` with validate-runtime.py for cross-backend comparisons.
+
+Run `make bench-last-cpu` or `make bench-last-metal` to measure generation-style
+prefill separately from historical AllLogits runs. Archive the output before
+repeating. Compare matched hardware, models, compiler options and schedules.

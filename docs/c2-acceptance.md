@@ -1,4 +1,6 @@
-# C2 acceptance
+# C2 acceptance (historical procedure)
+
+See [recorded results](history/C2.md). M8.4 adds a ninth runtime job per backend.
 
 Run from the repository root with the existing Docker/Nix toolchain and model
 configuration. Keep the same model files and WIDTHS as the pre-C2 baseline.

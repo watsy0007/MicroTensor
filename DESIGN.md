@@ -1,6 +1,6 @@
 # MicroTensor — 当前架构与路线图
 
-状态：M8.3 推理核心阶段结束；C2 可读性整理候选版本，尚待重新验收。
+状态：M8.3 推理核心阶段结束；C2 核心运行时已验收，生成源码逐字节一致性和受控性能对比未验证。
 
 ## 设计目标
 
@@ -23,8 +23,8 @@
 
 ## 后续路线（建议，尚未实现）
 
-M9：Reverse-mode AD；M10：Training/LoRA；M11：按真实需求扩展 dtype、量化、batched MatMul 和 scheduling；M12：WebGPU/WASM；M13：分布式执行。M8.4 暂不作为独立大规模重构。模型扩展可独立安排。
+M9：Reverse-mode AD；M10：Training/LoRA；M11：按真实需求扩展 dtype、量化、batched MatMul 和 scheduling；M12：WebGPU/WASM；M13：分布式执行。M8.4 收尾验收和基准后，M8.5 先测多行投影，再进入 M9。模型扩展可独立安排。
 
 原始设计及阶段报告见 [历史档案](docs/history/README.md)。当前构建和验收入口见 README。
 
-C2 最终验收见 [验收流程](docs/c2-acceptance.md)，阶段变更见 [C2 历史](docs/history/C2.md)。在 CPU、Metal 验收证据齐备前不标记 C2 完成。
+C2 最终验收见 [验收流程](docs/c2-acceptance.md)，阶段变更见 [C2 历史](docs/history/C2.md)。归档摘要与 C2 报告的目录编号不同，不能混用。

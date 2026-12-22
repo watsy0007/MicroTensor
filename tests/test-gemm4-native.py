@@ -18,5 +18,13 @@ with tempfile.TemporaryDirectory() as tmp:
                     out=(C.c_float*(m*n))(); expected=(C.c_float*(m*n))()
                     f(out,a,b,m,k,n,ar,ac,br,bc); ref(expected,a,b,m,k,n,ar,ac,br,bc)
                     for x,y in zip(out,expected):
-                        assert math.isclose(x,y,rel_tol=1e-4,abs_tol=1e-4),(m,k,n,ac,br,bc,x,y)
+                        if not math.isclose(x,y,rel_tol=1e-4,abs_tol=1e-4):
+                            raise RuntimeError((m,k,n,ac,br,bc,x,y))
+                    # Independent dot products cover the four-row kernel, tail and views.
+                    if m == 5 and n == 5 and k in (3,64,65,768):
+                        for i in range(m):
+                            for j in range(n):
+                                golden = math.fsum(a[i*ar+t*ac]*b[t*br+j*bc] for t in range(k))
+                                if not math.isclose(out[i*n+j], golden, rel_tol=1e-4, abs_tol=1e-4):
+                                    raise RuntimeError(('golden', k, ac, br, bc, i, j, golden, out[i*n+j]))
     print('GEMM4 native: OK')

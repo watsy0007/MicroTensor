@@ -4,7 +4,7 @@ import os
 import subprocess
 import tempfile
 from pathlib import Path
-from logits import MODELS
+from logits import MODELS, require
 
 with tempfile.TemporaryDirectory() as tmp:
     for name, var, vocab in MODELS:
@@ -24,10 +24,10 @@ with tempfile.TemporaryDirectory() as tmp:
                                         MT_VALIDATION_BIN=str(dest), MT_GENERATED_OPS='all'))
                 data = dest.read_bytes()
                 size = vocab * 4
-                assert len(data) == 47 * size
+                require(len(data) == 47 * size, f'{dest}: expected 47 rows')
                 rows = [data[i:i+size] for i in range(0, len(data), size)]
-                assert rows[44:] == [rows[i] for i in (34, 42, 43)]
+                require(rows[44:] == [rows[i] for i in (34, 42, 43)], f'{dest}: LastLogits row mismatch')
                 outputs.append(data)
-            assert outputs[0] == outputs[1] == outputs[2], f'{name}/{mode}: schedule mismatch'
+            require(outputs[0] == outputs[1] == outputs[2], f'{name}/{mode}: schedule mismatch')
             print(f'{name}/{mode}: 94/94 BITWISE PASS', flush=True)
 print('METAL CHUNK PREFILL: 376/376 BITWISE PASS')
