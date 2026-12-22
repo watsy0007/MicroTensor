@@ -1,5 +1,6 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
 module TestCompilerContracts where
+import GraphBoundary (testGraphBoundary)
 import CompilerCases
 import CasesFFN (ffnCases,invalidFFN)
 import TestProjection (testProjection)
@@ -46,6 +47,7 @@ prepare env task out table = do
 withBuffers [] f = f []
 withBuffers (n:ns) f = S.withBuffer n $ \b -> withBuffers ns (\bs -> f (b:bs))
 main = do
+    testGraphBoundary
     testCost
     testPrefillContract
     testDependency

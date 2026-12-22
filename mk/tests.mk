@@ -32,3 +32,9 @@ check-cpu: cpu test
 	$(PYTHON) tools/validate-runtime.py --backend cpu --suite full
 check-metal: metal
 	$(PYTHON) tools/validate-runtime.py --backend metal --suite full
+
+.PHONY: bench-graph
+bench-graph:
+	@mkdir -p build
+	$(MHS) -isrc -itests BenchGraph -obuild/bench-graph
+	$(PYTHON) tools/bench-graph.py

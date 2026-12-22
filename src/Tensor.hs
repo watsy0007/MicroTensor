@@ -19,10 +19,14 @@ data Op = External StorageId | Slice Int Int NodeId | Input [Float] | Fill Float
         | Sum Int NodeId | Maximum Int NodeId | MatMul NodeId NodeId
         deriving (Eq, Show)
 data Node = Node NodeId Shape Op deriving (Show)
-data Tensor = Tensor NodeId Shape deriving (Eq, Show)
+-- Only Live handles are operands. Runners and CSE expose frozen descriptors.
+-- Keep the original constructor name for printed output descriptors.
+data Tensor = Live NodeId Shape | Tensor NodeId Shape deriving (Eq, Show)
 shape :: Tensor -> Shape
+shape (Live _ s) = s
 shape (Tensor _ s) = s
 nodeId :: Tensor -> NodeId
+nodeId (Live i _) = i
 nodeId (Tensor i _) = i
 
 -- Explicit graph builder: sharing is explicit through Tensor handles.
@@ -63,8 +67,19 @@ runStorageGraphMany :: Graph [Tensor] -> Either String ([Tensor],[Node])
 runStorageGraphMany (Graph f) = case f 0 [] of
     Left e -> Left e
     Right (ts,_,ns) -> do
-        if null ts then Left "empty outputs" else mapM_ (\t -> validateGraph t (reverse ns)) ts
-        Right (ts,reverse ns)
+        let nodes = reverse ns
+        if null ts then Left "empty outputs" else mapM_ requireLive ts
+        validateMany ts nodes
+        Right (map (\t -> Tensor (nodeId t) (shape t)) ts,nodes)
+
+requireLive :: Tensor -> Either String ()
+requireLive (Live _ _) = Right ()
+requireLive _ = Left "tensor belongs to a completed graph"
+
+emitFrom :: [Tensor] -> Shape -> Op -> Graph Tensor
+emitFrom args s op = case mapM_ requireLive args of
+    Left e -> failGraph e
+    Right () -> emit s op
 
 -- Bound FP32 byte size before conversion to machine Int.
 numel :: Shape -> Int
@@ -74,7 +89,7 @@ validShape s = all (>0) s && product (map toInteger s) <= toInteger (maxBound ::
 emit :: Shape -> Op -> Graph Tensor
 emit s op = do
     check (validShape s) "invalid or overflowing shape (zero dimensions unsupported)"
-    Graph $ \i ns -> Right (Tensor i s,i+1,Node i s op:ns)
+    Graph $ \i ns -> Right (Live i s,i+1,Node i s op:ns)
 
 input :: Shape -> [Float] -> Graph Tensor
 input s xs = do
@@ -95,11 +110,11 @@ broadcastShape a b = fmap reverse (go (reverse a) (reverse b)) where
         | otherwise = Left "incompatible broadcast shapes"
 
 unary :: Unary -> Tensor -> Graph Tensor
-unary op x = emit (shape x) (Unary op (nodeId x))
+unary op x = emitFrom [x] (shape x) (Unary op (nodeId x))
 binary :: Binary -> Tensor -> Tensor -> Graph Tensor
 binary op a b = case broadcastShape (shape a) (shape b) of
     Left e -> failGraph e
-    Right s -> emit s (Binary op (nodeId a) (nodeId b))
+    Right s -> emitFrom [a,b] s (Binary op (nodeId a) (nodeId b))
 add, sub, mul, divide :: Tensor -> Tensor -> Graph Tensor
 add = binary Add
 sub = binary Sub
@@ -114,19 +129,19 @@ neg = unary Neg
 reshape :: Shape -> Tensor -> Graph Tensor
 reshape s x = do
     check (validShape s && numel s == numel (shape x)) "reshape size mismatch"
-    emit s (Reshape (nodeId x))
+    emitFrom [x] s (Reshape (nodeId x))
 permute :: [Int] -> Tensor -> Graph Tensor
 permute axes x = do
     let s = shape x; r = length s
     check (length axes == r && all (`elem` axes) [0..r-1]) "invalid permutation"
-    emit (map (s !!) axes) (Permute axes (nodeId x))
+    emitFrom [x] (map (s !!) axes) (Permute axes (nodeId x))
 transpose :: Tensor -> Graph Tensor
 transpose x = do
     check (length (shape x) == 2) "transpose requires rank 2"
     permute [1,0] x
 expand :: Shape -> Tensor -> Graph Tensor
 expand s x = case broadcastShape s (shape x) of
-    Right t | t == s -> emit s (Expand (nodeId x))
+    Right t | t == s -> emitFrom [x] s (Expand (nodeId x))
     _ -> failGraph "invalid expand"
 
 -- Negative axes count from the end; reduction retains a size-one axis.
@@ -134,7 +149,7 @@ reduce :: (Int -> NodeId -> Op) -> Int -> Tensor -> Graph Tensor
 reduce op axis x = do
     let s = shape x; r = length s; a = if axis < 0 then r+axis else axis
     check (a >= 0 && a < r) "invalid reduction axis"
-    emit (take a s ++ [1] ++ drop (a+1) s) (op a (nodeId x))
+    emitFrom [x] (take a s ++ [1] ++ drop (a+1) s) (op a (nodeId x))
 sumAlong, maxAlong :: Int -> Tensor -> Graph Tensor
 sumAlong = reduce Sum
 maxAlong = reduce Maximum
@@ -147,7 +162,7 @@ meanAlong axis x = do
 -- Rank-2 contraction: [rows,inner] x [inner,columns] -> [rows,columns].
 matmul :: Tensor -> Tensor -> Graph Tensor
 matmul a b = case (shape a,shape b) of
-    ([m,k],[l,n]) | k == l -> emit [m,n] (MatMul (nodeId a) (nodeId b))
+    ([m,k],[l,n]) | k == l -> emitFrom [a,b] [m,n] (MatMul (nodeId a) (nodeId b))
     _ -> failGraph "matmul requires compatible rank-2 tensors"
 
 external :: Shape -> StorageId -> Graph Tensor
@@ -160,30 +175,34 @@ slice axis start count x = do
     let s = shape x
     check (axis >= 0 && axis < length s) "invalid slice axis"
     check (start >= 0 && count > 0 && start <= s !! axis && count <= s !! axis - start) "invalid slice range"
-    emit (take axis s ++ [count] ++ drop (axis+1) s) (Slice axis start (nodeId x))
+    emitFrom [x] (take axis s ++ [count] ++ drop (axis+1) s) (Slice axis start (nodeId x))
 
 -- Capacity-shaped prefix primitives; extent is a scalar FP32 integer slot.
 prefixScores :: Tensor -> Tensor -> Tensor -> Graph Tensor
 prefixScores q k n = case (shape q,shape k) of
     ([1,h,d],[cap,j,e]) -> do
         check (d==e && h `mod` j==0 && shape n==[] && cap<=16777216) "invalid prefix scores"
-        emit [h,cap] (PrefixScores (nodeId q) (nodeId k) (nodeId n))
+        emitFrom [q,k,n] [h,cap] (PrefixScores (nodeId q) (nodeId k) (nodeId n))
     _ -> failGraph "invalid prefix scores rank"
 prefixSoftmax :: Tensor -> Tensor -> Graph Tensor
 prefixSoftmax x n = case shape x of
     [_,cap] -> do
         check (shape n==[] && cap<=16777216) "invalid prefix softmax"
-        emit (shape x) (PrefixSoftmax (nodeId x) (nodeId n))
+        emitFrom [x,n] (shape x) (PrefixSoftmax (nodeId x) (nodeId n))
     _ -> failGraph "invalid prefix softmax rank"
 prefixValues :: Tensor -> Tensor -> Tensor -> Graph Tensor
 prefixValues x v n = case (shape x,shape v) of
     ([h,cap],[c,j,d]) -> do
         check (cap==c && h `mod` j==0 && shape n==[] && cap<=16777216) "invalid prefix values"
-        emit [1,h,d] (PrefixValues (nodeId x) (nodeId v) (nodeId n))
+        emitFrom [x,v,n] [1,h,d] (PrefixValues (nodeId x) (nodeId v) (nodeId n))
     _ -> failGraph "invalid prefix values rank"
 
 validateGraph :: Tensor -> [Node] -> Either String ()
-validateGraph out ns = do
+validateGraph out = validateMany [out]
+
+-- Check topology once even when the caller asks for many gradients.
+validateMany :: [Tensor] -> [Node] -> Either String ()
+validateMany outs ns = do
     -- Prefix intermediates have undefined tails: only the matching next
     -- prefix operator may consume them, and they cannot escape as outputs.
     mapM_ checkPrefix ns
@@ -192,13 +211,14 @@ validateGraph out ns = do
     checkPrefix (Node i _ (PrefixScores _ _ n)) = restricted i (\op -> case op of PrefixSoftmax a z -> a==i && z==n; _ -> False)
     checkPrefix (Node i _ (PrefixSoftmax _ n)) = restricted i (\op -> case op of PrefixValues a b z -> a==i && b/=i && z==n; _ -> False)
     checkPrefix _ = Right ()
-    restricted i allowed = ensure (nodeId out /= i && all (\(Node _ _ op) -> not (i `elem` opRefs op) || allowed op) ns) "prefix intermediate escaped"
+    restricted i allowed = ensure (all (\t -> nodeId t /= i) outs && all (\(Node _ _ op) -> not (i `elem` opRefs op) || allowed op) ns) "prefix intermediate escaped"
     ensure True _ = Right ()
     ensure False e = Left e
     get env i = maybe (Left "invalid graph reference") Right (lookup i env)
-    go _ env [] = do
+    output env out = do
         s <- get env (nodeId out)
         ensure (s == shape out) "invalid output shape"
+    go _ env [] = mapM_ (output env) outs
     go i env (Node j s op:rest) = do
         ensure (i == j && validShape s) "invalid node id or shape"
         expected <- case op of
