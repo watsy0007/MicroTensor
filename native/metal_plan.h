@@ -27,3 +27,7 @@ int mt_plan_generated_rows(MTMetalPlan*,unsigned,MTMetalBuffer*,MTMetalBuffer**,
 
 #include <stdint.h>
 int64_t mt_plan_profile(MTMetalPlan*, unsigned field);
+
+int mt_plan_enable_ffn(MTMetalPlan *p);
+int mt_plan_project8(MTMetalPlan *p, MTMetalBuffer *w, size_t start,
+                     MTMetalBuffer *x, MTMetalBuffer *y, unsigned n, unsigned k, unsigned v);

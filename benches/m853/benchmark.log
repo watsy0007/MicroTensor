@@ -1,0 +1,17 @@
+xcrun --sdk macosx clang -O3 -arch arm64 -fobjc-arc -Inative tests/metal_projection.m -framework Foundation -framework Metal -o build/metal-projection
+metal_ready live_bytes=1336368 live_buffers=5 device_bytes=1785856
+metal_plan tokens=360 compute_encoders=360 blit_encoders=0 gpu_seconds=0.883436501
+metal_release live_bytes=0 peak_bytes=3704880 live_buffers=0 device_bytes=720896
+F32 M=1 K=576 N=576 bitwise=1 l2=0 max=0 gpu_us=23.02/25.48/36.62 batch=0.903x reuse=0.696x combined=0.629x wall_us=61.02/60.02/72.17
+F32 M=5 K=96 N=64 bitwise=1 l2=0 max=0 gpu_us=21.41/5.84/9.94 batch=3.666x reuse=0.587x combined=2.154x wall_us=54.90/27.74/33.60
+F32 M=4 K=576 N=576 bitwise=1 l2=0 max=0 gpu_us=92.11/74.96/66.26 batch=1.229x reuse=1.131x combined=1.390x wall_us=119.03/99.63/92.81
+F32 M=8 K=576 N=576 bitwise=1 l2=0 max=0 gpu_us=115.03/95.29/107.84 batch=1.207x reuse=0.884x combined=1.067x wall_us=140.57/120.10/131.48
+F32 M=8 K=576 N=1536 bitwise=1 l2=0 max=0 gpu_us=216.26/88.85/79.78 batch=2.434x reuse=1.114x combined=2.711x wall_us=230.49/102.30/93.50
+F32 M=8 K=1536 N=576 bitwise=1 l2=0 max=0 gpu_us=219.51/81.98/65.48 batch=2.678x reuse=1.252x combined=3.352x wall_us=234.11/94.91/79.39
+Q8_0 M=1 K=1024 N=1024 bitwise=1 l2=0 max=0 gpu_us=18.05/20.70/31.67 batch=0.872x reuse=0.654x combined=0.570x wall_us=31.10/34.52/46.72
+Q8_0 M=5 K=96 N=64 bitwise=1 l2=0 max=0 gpu_us=5.41/1.74/2.60 batch=3.106x reuse=0.670x combined=2.080x wall_us=18.73/15.21/16.03
+Q8_0 M=4 K=1024 N=1024 bitwise=1 l2=0 max=0 gpu_us=69.37/70.85/50.62 batch=0.979x reuse=1.400x combined=1.370x wall_us=83.49/83.91/65.06
+Q8_0 M=8 K=1024 N=1024 bitwise=1 l2=0 max=0 gpu_us=137.55/139.60/86.54 batch=0.985x reuse=1.613x combined=1.590x wall_us=151.53/152.81/101.26
+Q8_0 M=8 K=1024 N=3072 bitwise=1 l2=0 max=0 gpu_us=987.22/434.79/251.88 batch=2.271x reuse=1.726x combined=3.919x wall_us=1001.53/455.13/267.25
+Q8_0 M=8 K=3072 N=1024 bitwise=1 l2=0 max=0 gpu_us=942.74/434.60/253.59 batch=2.169x reuse=1.714x combined=3.718x wall_us=958.99/459.81/269.33
+Metal projection 12/12 PASS

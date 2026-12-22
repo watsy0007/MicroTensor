@@ -22,7 +22,7 @@ static NSString *const att_source = @"#include <metal_stdlib>\nusing namespace m
 
 static NSString *const copy_source = @"#include <metal_stdlib>\nusing namespace metal;\nkernel void copy_words(device const uint* x [[buffer(0)]], device uint* y [[buffer(1)]], uint i [[thread_position_in_grid]]) { y[i]=x[i]; }\n";
 
-struct MTMetalPlan { MTMetal *ctx; void *pipelines; void *command; void *encoder; int failed; unsigned long long tokens, computes, blits; double gpu_seconds; unsigned long long dispatches, barriers, encode_ns, wait_ns, started_ns; };
+struct MTMetalPlan { int tile4[2]; MTMetal *ctx; void *pipelines; void *command; void *encoder; int failed; unsigned long long tokens, computes, blits; double gpu_seconds; unsigned long long dispatches, barriers, encode_ns, wait_ns, started_ns; };
 static id<MTLBuffer> obj(MTMetalBuffer *b) { return b ? (__bridge id<MTLBuffer>)b->object : nil; }
 #ifdef MT_METAL_PARALLEL_AV
 enum { COPY_PIPELINE=11, FIRST_GENERATED=12 };
@@ -113,3 +113,48 @@ int64_t mt_plan_profile(MTMetalPlan *p, unsigned field) {
     default: return -1;
     }
 }
+
+#ifdef MT_PROJECTION_SOURCE
+int mt_plan_enable_ffn(MTMetalPlan *p) {
+    if(!p || p->command) return -1;
+    @autoreleasepool {
+        id<MTLDevice> dev=(__bridge id)p->ctx->device;
+        NSMutableArray *ps=(__bridge id)p->pipelines;
+        for(int q=0;q<2;q++) {
+            if(p->tile4[q]) continue;
+            NSString *src=[NSString stringWithFormat:@"#define Q8 %d\n#define TILE 4\n%s",q,MT_PROJECTION_SOURCE];
+            NSError *err=nil;
+            id<MTLLibrary> lib=[dev newLibraryWithSource:src options:nil error:&err];
+            if(!lib) { NSLog(@"%@",err); return -1; }
+            id<MTLFunction> fn=[lib newFunctionWithName:@"project"];
+            if(!fn) return -1;
+            id<MTLComputePipelineState> pipeline=[dev newComputePipelineStateWithFunction:fn error:&err];
+            if(!pipeline) { NSLog(@"%@",err); return -1; }
+            p->tile4[q]=(int)ps.count;
+            [ps addObject:pipeline];
+        }
+    }
+    return 0;
+}
+
+int mt_plan_project8(MTMetalPlan *p, MTMetalBuffer *w, size_t start,
+                     MTMetalBuffer *x, MTMetalBuffer *y, unsigned n, unsigned k, unsigned v) {
+    if(!p || !n || !k || (v!=0 && v!=2) || (v==2 && k%32) ||
+       start%4 || x==y || w==y || !p->tile4[v/2]) return fail(p);
+    size_t row=v==2 ? (size_t)(k/32)*34 : (size_t)k*4;
+    if(n>(SIZE_MAX-start)/row || !valid(p,w,start+n*row) ||
+       !valid(p,x,(size_t)32*k) || !valid(p,y,(size_t)32*n)) return fail(p);
+    @autoreleasepool {
+        MTLSize group;
+        id<MTLComputeCommandEncoder> e=enc(p,p->tile4[v/2],&group);
+        if(!e) return fail(p);
+        unsigned shape[]={8,k,n,0};
+        [e setBuffer:obj(w) offset:start atIndex:0];
+        [e setBuffer:obj(x) offset:0 atIndex:1];
+        [e setBuffer:obj(y) offset:0 atIndex:2];
+        [e setBytes:shape length:sizeof(shape) atIndex:3];
+        [e dispatchThreadgroups:MTLSizeMake(n,2,1) threadsPerThreadgroup:group];
+        return 0;
+    }
+}
+#endif

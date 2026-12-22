@@ -7,6 +7,8 @@ import GGUF.Model (lookupTensor)
 import GGUF.Storage
 import GGUF.Tensor (GGMLType(..))
 import Model.Transformer
+import Model.FFNExpression (FFNOps(..), expressFFN)
+import Model.AttentionPlan (prepareAttentionPlan, runAttentionPlan)
 import Runtime.Session
 import Runtime.Backend (withPrepared)
 import Control.Exception (bracket)
@@ -27,6 +29,8 @@ type B = Ptr Buffer
 type P = Ptr Plan
 data Weight = Weight StorageView B CSize
 foreign import ccall "mt_metal_buffer_file" fileBuffer :: Ptr Context -> CInt -> CSize -> IO B
+foreign import ccall "mt_plan_enable_ffn" enableFFN :: P -> IO CInt
+foreign import ccall "mt_plan_project8" project8 :: P -> B -> CSize -> B -> B -> CUInt -> CUInt -> CUInt -> IO CInt
 foreign import ccall "mt_plan_matvec_at" matvecAt :: P -> B -> CSize -> B -> B -> CUInt -> CUInt -> CUInt -> IO CInt
 foreign import ccall "mt_plan_copy_at" copyAt :: P -> B -> CSize -> B -> CSize -> CSize -> IO CInt
 foreign import ccall "mt_metal_create" create :: IO (Ptr Context)
@@ -102,10 +106,18 @@ withMetalSessionKernels select m cap emit action = do
           x <- buf d; z <- buf d; w <- buf (max d k)
           vb <- buf v; ab <- buf q; qb <- buf q; kb <- buf v
           y <- buf d; g <- buf f; u <- buf f; logits <- buf n
-          tmp <- buf (max d q); scores <- buf (h*cap)
+          flag <- lookupEnv "MT_METAL_FFN_BATCH"
+          unless (flag `elem` [Nothing,Just "0",Just "1"]) (bad "invalid MT_METAL_FFN_BATCH")
+          let useBatch = flag == Just "1"
+          when useBatch $ do
+              unless (8*max d f <= 2147483647) (bad "FFN batch overflow")
+              ok "FFN pipeline" (enableFFN p)
+              hPutStrLn stderr "metal_ffn_batch=8"
+          tmp <- buf (max (if useBatch then 8*d else d) q); scores <- buf (h*cap)
           caches <- mapM (\_ -> do a <- buf (cap*v); b <- buf (cap*v); return (a,b)) [1..blocks s]
           schedule <- fmap (maybe "chunk" id) (lookupEnv "MT_METAL_PREFILL")
           unless (schedule `elem` ["token", "chunk"]) (bad "invalid MT_METAL_PREFILL")
+          when (useBatch && schedule /= "chunk") (bad "batched FFN requires chunk schedule")
           staging <- if schedule == "chunk" then mapM (\_ -> buf d) [1..8 :: Integer] else return []
           slot <- newIORef Nothing
           let cp count src dst = ok "copy" (blit p src dst 0 (fromInteger (count*4)))
@@ -142,14 +154,56 @@ withMetalSessionKernels select m cap emit action = do
                        , (\count eps a b -> inplace 0 1 count 0 eps b a)
                        , (\width rows eps a b -> inplace 0 rows width 0 eps b a)
                        , (\count a b -> inplace 2 1 count 0 0 a b))
-          (addK,rmsK,headK,gateK) <- select s p buf ptr cp native
+          let scratch count = buf (if useBatch && count > 1 then max count (8*max d f) else count)
+          (addK,rmsK,headK,gateK) <- select s p scratch ptr cp native
           let ops = TransformerOps embed readWeight cp addK rmsK headK
                   (\spec pos rows b -> inplace (if architecture spec == Qwen3 then 1 else 4) rows (headDim spec) pos (ropeTheta spec) b b)
                   attend gateK
                   (\_ _ -> return ()) (\_ _ _ -> project) (\_ -> project)
                   (\_ _ _ -> return ())
               buffers = TransformerBuffers x z w vb ab qb kb y g u logits
-          forward <- prepareTransformerStepSelective s layers emb norm out ops buffers
+          (start,steps,finish) <- prepareTransformerPhases s layers emb norm out ops buffers
+          let forward want pos token = do
+                  start pos token
+                  forM_ steps ($ pos)
+                  when want (finish pos)
+              multi (Weight view b off) src dst = do
+                  let l = viewLayout view
+                      variant = if storageType l == Q8_0 then 2 else 0
+                  ok "FFN project8" (project8 p b off src dst (fromInteger (rowCount l)) (fromInteger (rowWidth l)) variant)
+              bindAttention (i,views) = case prepareAttentionPlan s i views ops buffers of
+                  Left err -> bad err
+                  Right plan -> return (views,plan)
+          full <- if not useBatch then return (\_ _ _ -> bad "FFN batch disabled") else do
+              plans <- mapM bindAttention layers
+              hidden <- buf (8*d); normalized <- buf (8*d)
+              gates <- buf (8*f); ups <- buf (8*f); down <- buf (8*d)
+              let row src i dst j = ok "FFN row" (copyAt p src (fromInteger (i*d*4)) dst (fromInteger (j*d*4)) (fromInteger (d*4)))
+                  normalize8 weight input = do
+                      readWeight weight w
+                      cp (8*d) input normalized
+                      headK d 8 (epsilon s) w normalized
+                      return normalized
+                  projectBatch (weight,dst) input = multi weight input dst >> return dst
+                  activate8 a b = gateK (8*f) a b >> return a
+                  residual8 input output = addK (8*d) output input >> return input
+                  algebra = FFNOps normalize8 projectBatch activate8 residual8
+              return $ \pos ts want -> do
+                  writeIORef slot Nothing
+                  forM_ (zip3 [0..] ts staging) $ \(i,t,b) -> do
+                      embed emb t b
+                      row b 0 hidden i
+                  forM_ plans $ \(views,plan) -> do
+                      forM_ [0..7] $ \i -> do
+                          row hidden i x 0
+                          runAttentionPlan plan (pos+i)
+                          row x 0 hidden i
+                      _ <- expressFFN algebra (ffnNorm views) (ffnGate views,gates)
+                          (ffnUp views,ups) (ffnDown views,down) hidden
+                      return ()
+                  when want $ do
+                      row hidden 7 x 0
+                      finish (pos+7)
           let step wantLogits pos token = bracket (ok "begin" (begin p)) (\_ -> abort p) $ \_ -> do
                   forward wantLogits pos token
                   ok "end" (end p)
@@ -165,9 +219,10 @@ withMetalSessionKernels select m cap emit action = do
                       lastChunk = null rest
                       count = length ts
                   bracket (ok "begin chunk" (begin p)) (\_ -> abort p >> writeIORef slot Nothing) $ \_ -> do
-                      forM_ (zip (zip [0..] ts) staging) $ \((i,t),b) -> do
-                          writeIORef slot (Just b)
-                          forward (lastChunk && i == count-1) (pos + toInteger i) t
+                      if useBatch && count == 8 then full pos ts lastChunk else
+                          forM_ (zip (zip [0..] ts) staging) $ \((i,t),b) -> do
+                              writeIORef slot (Just b)
+                              forward (lastChunk && i == count-1) (pos + toInteger i) t
                       ok "end chunk" (end p)
                       when lastChunk $ do
                           lp <- ptr logits

@@ -131,11 +131,18 @@ static void mt_gemm4(float *out,const float *a,const float *b,int64_t k,int64_t 
     }
 }
 #endif
+int mt_storage_gemm4_available(int64_t m,int64_t k) {
+#ifdef MT_DISABLE_GEMM4
+    (void)m; (void)k; return 0;
+#else
+    return m>=4 && k>=MT_GEMM_MIN_K;
+#endif
+}
 void mt_matmul13(float *out,const float *a,const float *b,int64_t m,int64_t k,int64_t n,int64_t ar,int64_t ac,int64_t br,int64_t bc) {
     if(m>0 && ac==1 && br==1) {
         int64_t i=0;
 #ifndef MT_DISABLE_GEMM4
-        if(k>=MT_GEMM_MIN_K) {
+        if(mt_storage_gemm4_available(m,k)) {
             for(;m-i>=4;i+=4) mt_gemm4(out+i*n,a+i*ar,b,k,n,ar,bc);
         }
 #endif

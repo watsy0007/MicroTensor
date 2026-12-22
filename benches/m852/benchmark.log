@@ -1,0 +1,16 @@
+gcc -std=c99 -O3 -ffp-contract=off -march=armv8.2-a+dotprod+fp16 -DMT_BENCH_DUAL_PAIR -c native/activation_extended_sdot.c -o build/dual-pair.o
+gcc -std=c99 -O3 -ffp-contract=off -Inative tests/dual_pair.c native/activation_extended_q8.c build/dual-pair.o -lm -o build/dual-pair
+Dual pair contract 63/63 PASS
+M=2 K=1024 N=1024 bitwise=1 quant_ms=0.0028 d4_ms=0.0463 pair_ms=0.0437 kernel=1.060x d4_total_ms=0.0495 pair_total_ms=0.0495 total=1.001x
+M=4 K=1024 N=1024 bitwise=1 quant_ms=0.0057 d4_ms=0.0927 pair_ms=0.0879 kernel=1.055x d4_total_ms=0.0986 pair_total_ms=0.0935 total=1.055x
+M=8 K=1024 N=1024 bitwise=1 quant_ms=0.0115 d4_ms=0.1906 pair_ms=0.1810 kernel=1.053x d4_total_ms=0.2042 pair_total_ms=0.1924 total=1.061x
+M=32 K=1024 N=1024 bitwise=1 quant_ms=0.0463 d4_ms=0.7609 pair_ms=0.7183 kernel=1.059x d4_total_ms=0.7977 pair_total_ms=0.7735 total=1.031x
+M=2 K=1024 N=3072 bitwise=1 quant_ms=0.0029 d4_ms=0.1385 pair_ms=0.1323 kernel=1.048x d4_total_ms=0.1415 pair_total_ms=0.1350 total=1.048x
+M=4 K=1024 N=3072 bitwise=1 quant_ms=0.0058 d4_ms=0.2786 pair_ms=0.2659 kernel=1.048x d4_total_ms=0.2857 pair_total_ms=0.2727 total=1.048x
+M=8 K=1024 N=3072 bitwise=1 quant_ms=0.0116 d4_ms=0.5629 pair_ms=0.5351 kernel=1.052x d4_total_ms=0.5741 pair_total_ms=0.5486 total=1.046x
+M=32 K=1024 N=3072 bitwise=1 quant_ms=0.0464 d4_ms=2.2583 pair_ms=2.1477 kernel=1.051x d4_total_ms=2.2947 pair_total_ms=2.1976 total=1.044x
+M=2 K=3072 N=1024 bitwise=1 quant_ms=0.0085 d4_ms=0.1390 pair_ms=0.1312 kernel=1.060x d4_total_ms=0.1476 pair_total_ms=0.1398 total=1.056x
+M=4 K=3072 N=1024 bitwise=1 quant_ms=0.0171 d4_ms=0.2753 pair_ms=0.2597 kernel=1.060x d4_total_ms=0.2902 pair_total_ms=0.2767 total=1.049x
+M=8 K=3072 N=1024 bitwise=1 quant_ms=0.0343 d4_ms=0.5560 pair_ms=0.5317 kernel=1.046x d4_total_ms=0.5916 pair_total_ms=0.5613 total=1.054x
+M=32 K=3072 N=1024 bitwise=1 quant_ms=0.1371 d4_ms=2.2361 pair_ms=2.1394 kernel=1.045x d4_total_ms=2.3770 pair_total_ms=2.2513 total=1.056x
+Dual pair benchmark PASS

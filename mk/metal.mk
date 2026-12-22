@@ -28,9 +28,13 @@ $(MP)/config: config-force
 $(MP)/%.o: native/%.c $(MP)/config
 	@mkdir -p $(@D)
 	$(METAL_CC) $(METAL_FLAGS) -MMD -MP -c $< -o $@
-$(MP)/metal-plan.o: native/metal_plan.m $(MP)/config
+$(MP)/projection-source.h: native/projection.metal mk/metal.mk
 	@mkdir -p $(@D)
-	$(METAL_CC) -arch arm64 -O3 -Wall -Wextra -fobjc-arc $(METAL_AV_FLAGS) -Inative -MMD -MP -c $< -o $@
+	$(PYTHON) -c 'import json,sys; print("#define MT_PROJECTION_SOURCE " + json.dumps(open(sys.argv[1]).read()))' $< > $@.tmp
+	mv $@.tmp $@
+$(MP)/metal-plan.o: native/metal_plan.m $(MP)/config $(MP)/projection-source.h
+	@mkdir -p $(@D)
+	$(METAL_CC) -arch arm64 -O3 -Wall -Wextra -fobjc-arc $(METAL_AV_FLAGS) -include $(MP)/projection-source.h -Inative -MMD -MP -c $< -o $@
 $(MP)/bpe.o: native/bpe.cpp $(MP)/config
 	@mkdir -p $(@D)
 	$(TOKENIZER_PKG) --exists libpcre2-8 icu-uc

@@ -171,3 +171,7 @@ int mt_outlier_branchless_impl(const uint8_t *w,int64_t n,const int8_t *q,const 
         } y[r]=vaddvq_f32(acc)+correction;
     } return 0;
 }
+
+#ifdef MT_BENCH_DUAL_PAIR
+#include "dual_pair.inc"
+#endif

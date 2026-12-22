@@ -1,0 +1,93 @@
+gcc -std=c99 -O3 -ffp-contract=off -Inative tests/projection.c native/projection.c native/storage.c native/session.c native/quant_q8.c -lm -o build/projection
+M=1 K=1 N=7 tile4=0 gemv(l2=0 max=0) storage(l2=0 max=0) bitwise=1
+M=1 K=63 N=7 tile4=0 gemv(l2=1.79e-07 max=7.15e-07) storage(l2=1.47e-07 max=7.15e-07) bitwise=0
+M=1 K=64 N=7 tile4=0 gemv(l2=1.75e-07 max=9.54e-07) storage(l2=1.94e-07 max=9.54e-07) bitwise=0
+M=1 K=65 N=7 tile4=0 gemv(l2=8.63e-08 max=4.77e-07) storage(l2=1.01e-07 max=4.77e-07) bitwise=0
+M=1 K=67 N=7 tile4=0 gemv(l2=2.2e-07 max=1.19e-06) storage(l2=2.16e-07 max=9.54e-07) bitwise=0
+M=1 K=1024 N=7 tile4=0 gemv(l2=5.16e-07 max=8.11e-06) storage(l2=7.32e-07 max=1.34e-05) bitwise=0
+M=2 K=1 N=7 tile4=0 gemv(l2=0 max=0) storage(l2=0 max=0) bitwise=1
+M=2 K=63 N=7 tile4=0 gemv(l2=1.21e-07 max=4.77e-07) storage(l2=1.61e-07 max=9.54e-07) bitwise=0
+M=2 K=64 N=7 tile4=0 gemv(l2=1.1e-07 max=4.77e-07) storage(l2=1.56e-07 max=7.15e-07) bitwise=0
+M=2 K=65 N=7 tile4=0 gemv(l2=1.08e-07 max=7.15e-07) storage(l2=1.22e-07 max=9.54e-07) bitwise=0
+M=2 K=67 N=7 tile4=0 gemv(l2=1.71e-07 max=1.43e-06) storage(l2=1.33e-07 max=9.54e-07) bitwise=0
+M=2 K=1024 N=7 tile4=0 gemv(l2=7.87e-07 max=3.05e-05) storage(l2=7.97e-07 max=2.86e-05) bitwise=0
+M=3 K=1 N=7 tile4=0 gemv(l2=0 max=0) storage(l2=0 max=0) bitwise=1
+M=3 K=63 N=7 tile4=0 gemv(l2=1.45e-07 max=9.54e-07) storage(l2=1.34e-07 max=5.96e-07) bitwise=0
+M=3 K=64 N=7 tile4=0 gemv(l2=1.66e-07 max=9.54e-07) storage(l2=1.82e-07 max=1.43e-06) bitwise=0
+M=3 K=65 N=7 tile4=0 gemv(l2=1.45e-07 max=9.54e-07) storage(l2=1.65e-07 max=1.43e-06) bitwise=0
+M=3 K=67 N=7 tile4=0 gemv(l2=1.46e-07 max=9.54e-07) storage(l2=1.11e-07 max=4.77e-07) bitwise=0
+M=3 K=1024 N=7 tile4=0 gemv(l2=7.05e-07 max=2.48e-05) storage(l2=6.42e-07 max=1.91e-05) bitwise=0
+M=4 K=1 N=7 tile4=0 gemv(l2=0 max=0) storage(l2=0 max=0) bitwise=1
+M=4 K=63 N=7 tile4=0 gemv(l2=1.43e-07 max=9.54e-07) storage(l2=1.64e-07 max=1.43e-06) bitwise=0
+M=4 K=64 N=7 tile4=1 gemv(l2=1.43e-07 max=7.15e-07) storage(l2=1.23e-07 max=4.77e-07) bitwise=0
+M=4 K=65 N=7 tile4=1 gemv(l2=1.63e-07 max=1.19e-06) storage(l2=1.81e-07 max=1.43e-06) bitwise=0
+M=4 K=67 N=7 tile4=1 gemv(l2=1.93e-07 max=1.43e-06) storage(l2=1.5e-07 max=9.54e-07) bitwise=0
+M=4 K=1024 N=7 tile4=1 gemv(l2=5.27e-07 max=1.34e-05) storage(l2=4.67e-07 max=1.14e-05) bitwise=0
+M=5 K=1 N=7 tile4=0 gemv(l2=0 max=0) storage(l2=0 max=0) bitwise=1
+M=5 K=63 N=7 tile4=0 gemv(l2=1.3e-07 max=9.54e-07) storage(l2=1.46e-07 max=9.54e-07) bitwise=0
+M=5 K=64 N=7 tile4=1 gemv(l2=1.87e-07 max=1.43e-06) storage(l2=1.82e-07 max=1.43e-06) bitwise=0
+M=5 K=65 N=7 tile4=1 gemv(l2=1.58e-07 max=9.54e-07) storage(l2=1.8e-07 max=1.19e-06) bitwise=0
+M=5 K=67 N=7 tile4=1 gemv(l2=2.01e-07 max=9.54e-07) storage(l2=2.01e-07 max=9.54e-07) bitwise=0
+M=5 K=1024 N=7 tile4=1 gemv(l2=4.68e-07 max=1.14e-05) storage(l2=5.42e-07 max=1.05e-05) bitwise=0
+M=7 K=1 N=7 tile4=0 gemv(l2=0 max=0) storage(l2=0 max=0) bitwise=1
+M=7 K=63 N=7 tile4=0 gemv(l2=1.37e-07 max=9.54e-07) storage(l2=1.61e-07 max=1.43e-06) bitwise=0
+M=7 K=64 N=7 tile4=1 gemv(l2=1.94e-07 max=1.43e-06) storage(l2=1.4e-07 max=9.54e-07) bitwise=0
+M=7 K=65 N=7 tile4=1 gemv(l2=1.74e-07 max=1.43e-06) storage(l2=1.64e-07 max=1.19e-06) bitwise=0
+M=7 K=67 N=7 tile4=1 gemv(l2=1.41e-07 max=1.43e-06) storage(l2=1.5e-07 max=1.43e-06) bitwise=0
+M=7 K=1024 N=7 tile4=1 gemv(l2=7.1e-07 max=1.91e-05) storage(l2=6.52e-07 max=1.72e-05) bitwise=0
+M=8 K=1 N=7 tile4=0 gemv(l2=0 max=0) storage(l2=0 max=0) bitwise=1
+M=8 K=63 N=7 tile4=0 gemv(l2=1.13e-07 max=1.07e-06) storage(l2=1.48e-07 max=1.07e-06) bitwise=0
+M=8 K=64 N=7 tile4=1 gemv(l2=1.32e-07 max=9.54e-07) storage(l2=1.49e-07 max=1.01e-06) bitwise=0
+M=8 K=65 N=7 tile4=1 gemv(l2=2.01e-07 max=1.43e-06) storage(l2=1.99e-07 max=1.43e-06) bitwise=0
+M=8 K=67 N=7 tile4=1 gemv(l2=1.48e-07 max=1.43e-06) storage(l2=1.43e-07 max=1.43e-06) bitwise=0
+M=8 K=1024 N=7 tile4=1 gemv(l2=8.07e-07 max=2.67e-05) storage(l2=7.76e-07 max=2.86e-05) bitwise=0
+M=31 K=1 N=7 tile4=0 gemv(l2=0 max=0) storage(l2=0 max=0) bitwise=1
+M=31 K=63 N=7 tile4=0 gemv(l2=1.54e-07 max=1.91e-06) storage(l2=1.56e-07 max=1.91e-06) bitwise=0
+M=31 K=64 N=7 tile4=1 gemv(l2=1.83e-07 max=3.81e-06) storage(l2=1.82e-07 max=3.34e-06) bitwise=0
+M=31 K=65 N=7 tile4=1 gemv(l2=1.72e-07 max=1.43e-06) storage(l2=1.84e-07 max=1.91e-06) bitwise=0
+M=31 K=67 N=7 tile4=1 gemv(l2=1.55e-07 max=1.43e-06) storage(l2=1.53e-07 max=1.43e-06) bitwise=0
+M=31 K=1024 N=7 tile4=1 gemv(l2=6.01e-07 max=4.01e-05) storage(l2=6.46e-07 max=4.77e-05) bitwise=0
+M=32 K=1 N=7 tile4=0 gemv(l2=0 max=0) storage(l2=0 max=0) bitwise=1
+M=32 K=63 N=7 tile4=0 gemv(l2=1.46e-07 max=1.19e-06) storage(l2=1.48e-07 max=1.43e-06) bitwise=0
+M=32 K=64 N=7 tile4=1 gemv(l2=1.6e-07 max=1.43e-06) storage(l2=1.61e-07 max=1.67e-06) bitwise=0
+M=32 K=65 N=7 tile4=1 gemv(l2=1.79e-07 max=1.91e-06) storage(l2=1.91e-07 max=2.15e-06) bitwise=0
+M=32 K=67 N=7 tile4=1 gemv(l2=1.57e-07 max=1.91e-06) storage(l2=1.69e-07 max=1.43e-06) bitwise=0
+M=32 K=1024 N=7 tile4=1 gemv(l2=6.86e-07 max=3.15e-05) storage(l2=7.16e-07 max=3.34e-05) bitwise=0
+M=33 K=1 N=7 tile4=0 gemv(l2=0 max=0) storage(l2=0 max=0) bitwise=1
+M=33 K=63 N=7 tile4=0 gemv(l2=1.48e-07 max=1.91e-06) storage(l2=1.62e-07 max=1.91e-06) bitwise=0
+M=33 K=64 N=7 tile4=1 gemv(l2=1.75e-07 max=1.91e-06) storage(l2=1.76e-07 max=1.91e-06) bitwise=0
+M=33 K=65 N=7 tile4=1 gemv(l2=1.78e-07 max=2.38e-06) storage(l2=1.64e-07 max=1.91e-06) bitwise=0
+M=33 K=67 N=7 tile4=1 gemv(l2=2.06e-07 max=2.86e-06) storage(l2=1.91e-07 max=2.86e-06) bitwise=0
+M=33 K=1024 N=7 tile4=1 gemv(l2=6.25e-07 max=2.48e-05) storage(l2=6.76e-07 max=3.24e-05) bitwise=0
+Projection contract PASS
+M=1 K=576 N=576 tile4=0 gemv(l2=4.88e-07 max=1.91e-05) storage(l2=5.15e-07 max=1.91e-05) bitwise=0 gemv_ms=0.0196 storage_ms=0.0305 speedup=0.641x
+M=4 K=576 N=576 tile4=1 gemv(l2=4.77e-07 max=2.48e-05) storage(l2=4.97e-07 max=2.48e-05) bitwise=0 gemv_ms=0.0782 storage_ms=0.0376 speedup=2.079x
+M=8 K=576 N=576 tile4=1 gemv(l2=4.6e-07 max=2.29e-05) storage(l2=4.71e-07 max=2.19e-05) bitwise=0 gemv_ms=0.1568 storage_ms=0.0762 speedup=2.058x
+M=16 K=576 N=576 tile4=1 gemv(l2=4.64e-07 max=2.67e-05) storage(l2=4.82e-07 max=2.67e-05) bitwise=0 gemv_ms=0.3126 storage_ms=0.1504 speedup=2.078x
+M=32 K=576 N=576 tile4=1 gemv(l2=4.64e-07 max=3.43e-05) storage(l2=4.83e-07 max=3.05e-05) bitwise=0 gemv_ms=0.6235 storage_ms=0.3038 speedup=2.052x
+M=1 K=576 N=1536 tile4=0 gemv(l2=4.7e-07 max=2.1e-05) storage(l2=4.86e-07 max=2.48e-05) bitwise=0 gemv_ms=0.0545 storage_ms=0.0812 speedup=0.672x
+M=4 K=576 N=1536 tile4=1 gemv(l2=4.66e-07 max=2.48e-05) storage(l2=4.84e-07 max=2.48e-05) bitwise=0 gemv_ms=0.2058 storage_ms=0.1003 speedup=2.053x
+M=8 K=576 N=1536 tile4=1 gemv(l2=4.6e-07 max=3.05e-05) storage(l2=4.79e-07 max=3.05e-05) bitwise=0 gemv_ms=0.4190 storage_ms=0.2037 speedup=2.056x
+M=16 K=576 N=1536 tile4=1 gemv(l2=4.64e-07 max=3.62e-05) storage(l2=4.83e-07 max=3.62e-05) bitwise=0 gemv_ms=0.8398 storage_ms=0.4040 speedup=2.079x
+M=32 K=576 N=1536 tile4=1 gemv(l2=4.63e-07 max=3.24e-05) storage(l2=4.79e-07 max=3.62e-05) bitwise=0 gemv_ms=1.6780 storage_ms=0.8251 speedup=2.034x
+M=1 K=1536 N=576 tile4=0 gemv(l2=7.68e-07 max=5.72e-05) storage(l2=7.69e-07 max=5.34e-05) bitwise=0 gemv_ms=0.0618 storage_ms=0.0982 speedup=0.629x
+M=4 K=1536 N=576 tile4=1 gemv(l2=7.35e-07 max=4.96e-05) storage(l2=7.68e-07 max=5.72e-05) bitwise=0 gemv_ms=0.2475 storage_ms=0.0996 speedup=2.486x
+M=8 K=1536 N=576 tile4=1 gemv(l2=7.4e-07 max=6.87e-05) storage(l2=7.72e-07 max=6.1e-05) bitwise=0 gemv_ms=0.5035 storage_ms=0.1992 speedup=2.528x
+M=16 K=1536 N=576 tile4=1 gemv(l2=7.46e-07 max=6.48e-05) storage(l2=7.72e-07 max=6.87e-05) bitwise=0 gemv_ms=1.0051 storage_ms=0.4013 speedup=2.505x
+M=32 K=1536 N=576 tile4=1 gemv(l2=7.52e-07 max=9.16e-05) storage(l2=7.78e-07 max=9.16e-05) bitwise=0 gemv_ms=2.0050 storage_ms=0.8132 speedup=2.466x
+M=1 K=1024 N=1024 tile4=0 gemv(l2=5.49e-07 max=2.86e-05) storage(l2=5.8e-07 max=2.86e-05) bitwise=0 gemv_ms=0.0668 storage_ms=0.1080 speedup=0.619x
+M=4 K=1024 N=1024 tile4=1 gemv(l2=6.18e-07 max=4.58e-05) storage(l2=6.39e-07 max=4.96e-05) bitwise=0 gemv_ms=0.2678 storage_ms=0.1184 speedup=2.261x
+M=8 K=1024 N=1024 tile4=1 gemv(l2=6.13e-07 max=6.1e-05) storage(l2=6.36e-07 max=6.1e-05) bitwise=0 gemv_ms=0.5470 storage_ms=0.2410 speedup=2.270x
+M=16 K=1024 N=1024 tile4=1 gemv(l2=6.1e-07 max=5.34e-05) storage(l2=6.3e-07 max=5.34e-05) bitwise=0 gemv_ms=1.0959 storage_ms=0.4864 speedup=2.253x
+M=32 K=1024 N=1024 tile4=1 gemv(l2=6.06e-07 max=5.34e-05) storage(l2=6.31e-07 max=6.48e-05) bitwise=0 gemv_ms=2.1889 storage_ms=0.9724 speedup=2.251x
+M=1 K=1024 N=3072 tile4=0 gemv(l2=6.19e-07 max=3.81e-05) storage(l2=6.31e-07 max=4.58e-05) bitwise=0 gemv_ms=0.2105 storage_ms=0.3296 speedup=0.639x
+M=4 K=1024 N=3072 tile4=1 gemv(l2=6.18e-07 max=4.39e-05) storage(l2=6.34e-07 max=4.77e-05) bitwise=0 gemv_ms=0.8352 storage_ms=0.3592 speedup=2.326x
+M=8 K=1024 N=3072 tile4=1 gemv(l2=6.08e-07 max=5.15e-05) storage(l2=6.29e-07 max=4.58e-05) bitwise=0 gemv_ms=1.6490 storage_ms=0.7319 speedup=2.253x
+M=16 K=1024 N=3072 tile4=1 gemv(l2=6.21e-07 max=5.72e-05) storage(l2=6.42e-07 max=5.72e-05) bitwise=0 gemv_ms=3.2972 storage_ms=1.4720 speedup=2.240x
+M=32 K=1024 N=3072 tile4=1 gemv(l2=6.12e-07 max=6.87e-05) storage(l2=6.33e-07 max=6.68e-05) bitwise=0 gemv_ms=6.5598 storage_ms=2.9346 speedup=2.235x
+M=1 K=3072 N=1024 tile4=0 gemv(l2=1.05e-06 max=0.000118) storage(l2=1.06e-06 max=0.000118) bitwise=0 gemv_ms=0.2607 storage_ms=0.3979 speedup=0.655x
+M=4 K=3072 N=1024 tile4=1 gemv(l2=1.06e-06 max=0.000134) storage(l2=1.1e-06 max=0.000156) bitwise=0 gemv_ms=1.0809 storage_ms=0.3620 speedup=2.986x
+M=8 K=3072 N=1024 tile4=1 gemv(l2=1.04e-06 max=0.000122) storage(l2=1.08e-06 max=0.00013) bitwise=0 gemv_ms=2.1273 storage_ms=0.7313 speedup=2.909x
+M=16 K=3072 N=1024 tile4=1 gemv(l2=1.05e-06 max=0.000149) storage(l2=1.09e-06 max=0.000153) bitwise=0 gemv_ms=4.2719 storage_ms=1.4550 speedup=2.936x
+M=32 K=3072 N=1024 tile4=1 gemv(l2=1.06e-06 max=0.00016) storage(l2=1.1e-06 max=0.000179) bitwise=0 gemv_ms=8.4205 storage_ms=2.9394 speedup=2.865x
+Projection benchmark PASS

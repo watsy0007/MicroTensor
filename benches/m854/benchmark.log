@@ -1,0 +1,6 @@
+qwen native 47 rows BITWISE PASS
+qwen generated 47 rows BITWISE PASS
+smol native 47 rows BITWISE PASS
+smol generated 47 rows BITWISE PASS
+qwen ctx=128 pp=94.94->114.36 (1.205x) tg=72.94->72.48 dispatch=121988->94661
+smol ctx=128 pp=123.76->210.40 (1.700x) tg=90.76->92.95 dispatch=107652->78373
