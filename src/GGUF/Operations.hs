@@ -1,6 +1,6 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
 module GGUF.Operations
-    ( FloatBuffer, withFloatBuffer, withBufferPtr, bufferCapacity
+    ( FloatBuffer, withFloatRows, withFloatBuffer, withBufferPtr, bufferCapacity
     , readRowsInto, readRowInto, embeddingLookup
     ) where
 import GGUF.Storage
@@ -63,3 +63,10 @@ readRowInto v row = readRowsInto v row 1
 -- Caller selects an embedding tensor; token ID is its flattened row index.
 embeddingLookup :: StorageView -> Integer -> FloatBuffer -> IO ()
 embeddingLookup = readRowInto
+
+-- Dense matrix and borrowed row views share the same scoped lifetime.
+withFloatRows :: Integer -> Integer -> (FloatBuffer -> [FloatBuffer] -> IO a) -> IO a
+withFloatRows rows width action
+    | rows <= 0 || width <= 0 = bad "invalid row shape"
+    | otherwise = withFloatBuffer (rows*width) $ \matrix@(FloatBuffer _ p live) ->
+        action matrix [FloatBuffer width (p `plusPtr` fromInteger (4*i*width)) live | i <- [0..rows-1]]

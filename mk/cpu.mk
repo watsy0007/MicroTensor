@@ -8,14 +8,14 @@ endif
 CPU_WARN := -std=c11 -O3 -Wall -Wextra -Werror
 CPU_BPE_FLAGS = $(shell pkg-config --cflags libpcre2-8 icu-uc)
 CPU_BPE_LIBS = $(shell pkg-config --libs libpcre2-8 icu-uc) $(if $(filter Darwin,$(shell uname -s)),-lc++,-lstdc++)
-CPU_NAMES := gguf_scan gguf_map quant_q8 activation_q8 cpu_features activation_extended_q8 activation_extended_dispatch forward_ops validation clock
+CPU_NAMES := projection storage session gguf_scan gguf_map quant_q8 activation_q8 cpu_features activation_extended_q8 activation_extended_dispatch forward_ops validation clock
 ifneq ($(and $(findstring aarch64,$(CPU_TARGET)),$(findstring linux,$(CPU_TARGET))),)
 CPU_NAMES += quant_q8_special activation_q8_special activation_extended_sdot
 $(addprefix $(CP)/,cpu_features.o activation_extended_q8.o activation_extended_dispatch.o): EXTRA := -DMT_RUNTIME_ARM
 $(addprefix $(CP)/,quant_q8_special.o activation_q8_special.o activation_extended_sdot.o): EXTRA := -march=armv8.2-a+dotprod+fp16
 endif
 CPU_OBJS := $(addprefix $(CP)/,$(addsuffix .o,$(CPU_NAMES)))
-CPU_HEADERS := $(addprefix native/,gguf_scan.h gguf_map.h quant_q8.h activation_q8.h cpu_features.h activation_extended_q8.h forward_ops.h validation.h clock.h generated_kernels.h)
+CPU_HEADERS := $(addprefix native/,projection.h gguf_scan.h gguf_map.h quant_q8.h activation_q8.h cpu_features.h activation_extended_q8.h forward_ops.h validation.h clock.h generated_kernels.h)
 STORAGE := $(addprefix $(CP)/,storage.o session.o kernels.o)
 STORAGE_H := $(addprefix native/,storage.h session.h kernels.h)
 $(CP)/config: config-force

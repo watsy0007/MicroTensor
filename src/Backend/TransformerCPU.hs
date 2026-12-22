@@ -1,10 +1,11 @@
+{-# LANGUAGE ForeignFunctionInterface #-}
 -- | CPU transformer session and prefill scheduling.
 module Backend.TransformerCPU (withSession, withSessionKernels, PrecisionPolicy(..)) where
 import GGUF.Architecture
 import GGUF.Mapped (MappedModel, mappedDescriptor)
 import GGUF.Model (lookupTensor)
-import GGUF.Storage (StorageView, openStorageView, viewLayout, storageType, rowWidth, rowCount)
-import GGUF.Tensor (GGMLType(Q8_0))
+import GGUF.Storage (StorageView, openStorageView, viewLayout, storageType, rowWidth, rowCount, withStorageBytes)
+import GGUF.Tensor (GGMLType(Q8_0,F32))
 import GGUF.Operations
 import GGUF.Activation (floatMatVecInto, withActivationWorkspace, withActivationWorkspaceMode, quantizeInto, quantizedMatVecInto)
 import GGUF.Backend
@@ -12,6 +13,14 @@ import Control.Monad (forM_, unless, when)
 import System.Environment (lookupEnv)
 import Backend.CPU
 import Model.Transformer
+import Model.FFNExpression (FFNOps(..), expressFFN)
+import Model.AttentionPlan (prepareAttentionPlan, runAttentionPlan)
+import Data.Int (Int64)
+import Data.IORef
+import Foreign.Ptr (Ptr)
+import Data.Word (Word8)
+import Foreign.C.Types (CInt)
+import System.IO (hPutStrLn, stderr)
 import Runtime.Session
 import Runtime.Profiling (profileOps)
 
@@ -67,16 +76,25 @@ withSessionKernels select logger mode policy probe m count emit action = do
                                 (\i pos qbuf kbuf vbuf dst -> attend s count i pos qbuf kbuf vbuf kc vc scores dst)
                                 gateK prepare project output emit
                             buffers = TransformerBuffers x z w vb ab qb kb y g u logits
-                        (profiled, snapshot) <- profileOps ops
+                        (profiled, snapshot, timeProjection) <- profileOps ops
                         step <- prepareTransformerStepSelective s preparedLayers emb finalNorm out profiled buffers
                         batchMode <- lookupEnv "MT_CPU_PREFILL"
                         case maybe "layer" id batchMode of
                             "token" -> withBatchDecoderState count (vocabulary s) (step True) (selectiveBatch step) snapshot action
                             "layer" -> do
                                 phases <- prepareTransformerPhases s preparedLayers emb finalNorm out profiled buffers
-                                withHiddenBuffers d (min 32 count) $ \slots ->
-                                    withBatchDecoderState count (vocabulary s) (step True)
-                                        (layerBatch d x slots phases) snapshot action
+                                flag <- lookupEnv "MT_CPU_FFN_BATCH"
+                                unless (flag `elem` [Nothing,Just "off",Just "gemv",Just "gemm"])
+                                    (ioError (userError "invalid MT_CPU_FFN_BATCH"))
+                                let width = min 32 count
+                                    dense (_,l) = all (\a -> storageType (viewLayout a) == F32)
+                                        [ffnGate l,ffnUp l,ffnDown l]
+                                    enabled = mode == FloatActivation && not probe && width >= 4
+                                        && all dense preparedLayers && flag `elem` [Just "gemv",Just "gemm"]
+                                    session batch = withBatchDecoderState count (vocabulary s) (step True) batch snapshot action
+                                if enabled then
+                                    withDenseFFN timeProjection s preparedLayers profiled buffers width (flag == Just "gemm") phases session
+                                else withHiddenBuffers d width $ \slots -> session (layerBatch d x slots phases)
                             _ -> ioError (userError "invalid MT_CPU_PREFILL")
         case mode of
             FloatActivation -> if probe then do
@@ -126,3 +144,68 @@ layerBatch d x slots (embed, layers, finish) mode = go
         forM_ rows $ \(p,_,h) ->
             when (mode == AllLogits || (null rest && p == next-1)) (copy d h x >> finish p)
         go next rest
+
+foreign import ccall "mt_ffn_f32" projectF32 ::
+    CInt -> Ptr Float -> Ptr Word8 -> Ptr Float -> Int64 -> Int64 -> Int64 -> IO CInt
+
+-- LastLogits only. The original layer schedule handles short tails and AllLogits.
+withDenseFFN timeProjection s layers ops buffers@(TransformerBuffers x _ w _ _ _ _ _ _ _ _)
+             width tiled phases@(embed,_,finish) session =
+    withFloatRows width d $ \hidden slots ->
+    withFloatBuffer (width*d) $ \normalized ->
+    withFloatBuffer (width*f) $ \gates ->
+    withFloatBuffer (width*f) $ \ups ->
+    withFloatBuffer (width*d) $ \down -> do
+        plans <- mapM bind layers
+        reported <- newIORef False
+        let fallback = layerBatch d x slots phases
+            batch AllLogits pos ts = fallback AllLogits pos ts
+            batch LastLogits pos ts = go pos ts
+            go _ [] = return ()
+            go pos ts = do
+                let (chunk,rest) = splitAt (length slots) ts
+                    m = toInteger (length chunk)
+                    rows = zip3 [pos..] chunk slots
+                if m < 4 then fallback LastLogits pos ts else do
+                    forM_ rows $ \(p,t,h) -> embed p t >> copy d x h
+                    let norm weight input = do
+                            opReadWeight ops weight w
+                            opCopy ops (m*d) input normalized
+                            opHeadNorm ops d m (epsilon s) w normalized
+                            return normalized
+                        activate a b = opGate ops (m*f) a b >> return a
+                        residual a b = opAdd ops (m*d) b a >> return a
+                        algebra = FFNOps norm (project m) activate residual
+                    forM_ plans $ \(l,plan) -> do
+                        forM_ rows $ \(p,_,h) -> copy d h x >> runAttentionPlan plan p >> copy d x h
+                        _ <- expressFFN algebra (ffnNorm l) ("ffn_gate",ffnGate l,gates)
+                            ("ffn_up",ffnUp l,ups) ("ffn_down",ffnDown l,down) hidden
+                        return ()
+                    seen <- readIORef reported
+                    unless seen $ do
+                        hPutStrLn stderr (if tiled then "cpu_ffn_batch=gemm" else "cpu_ffn_batch=gemv")
+                        writeIORef reported True
+                    if null rest then do
+                        let (p,_,h) = last rows
+                        copy d h x
+                        finish p
+                    else go (pos+m) rest
+        session batch
+  where
+    d = embeddingDim s
+    f = feedForwardDim s
+    bind (i,l) = case prepareAttentionPlan s i l ops buffers of
+        Left err -> ioError (userError err)
+        Right plan -> return (l,plan)
+    project m (name,weight,dst) input = do
+        let layout = viewLayout weight
+            k = rowWidth layout
+            n = rowCount layout
+        timeProjection name $ withStorageBytes weight $ \bytes wp ->
+            withBufferPtr input $ \xp -> withBufferPtr dst $ \yp -> do
+                unless (bytes == 4*n*k && m*k <= bufferCapacity input && m*n <= bufferCapacity dst)
+                    (ioError (userError "invalid dense FFN projection"))
+                rc <- projectF32 (if tiled then 1 else 0) xp wp yp
+                    (fromInteger m) (fromInteger k) (fromInteger n)
+                unless (rc == 0) (ioError (userError "dense FFN projection failed"))
+        return dst

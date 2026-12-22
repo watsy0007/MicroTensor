@@ -1,0 +1,1091 @@
+qwen batch=0 args=[151936] profile=False
+FFN LONG: PASS
+ metal_weights=mapped
+
+qwen batch=1 args=[151936] profile=False
+FFN LONG: PASS
+ metal_weights=mapped
+metal_ffn_batch=8
+
+qwen 6/6 PASS max_l2=0 max_abs=0
+qwen batch=0 args=[128, 4, 2] profile=True
+prefill_logits=LastLogits
+context=128
+decode_count=4
+capacity=132
+trials=2
+load_ms=29.188
+session_init_ms=86.225
+profile.cold.metal_command_buffers=1
+profile.cold.metal_compute_encoders=1
+profile.cold.metal_blit_encoders=0
+profile.cold.metal_dispatches=956
+profile.cold.metal_barriers=955
+profile.cold.metal_encode_ns=3962500
+profile.cold.metal_submit_wait_ns=59795042
+profile.cold.metal_gpu_ns=10026541
+cold_ttfl_ms=63.781
+trial=0
+profile.warm.metal_command_buffers=1
+profile.warm.metal_compute_encoders=1
+profile.warm.metal_blit_encoders=0
+profile.warm.metal_dispatches=956
+profile.warm.metal_barriers=955
+profile.warm.metal_encode_ns=3292083
+profile.warm.metal_submit_wait_ns=10276250
+profile.warm.metal_gpu_ns=10047750
+profile.prefill.metal_command_buffers=16
+profile.prefill.metal_compute_encoders=16
+profile.prefill.metal_blit_encoders=0
+profile.prefill.metal_dispatches=121988
+profile.prefill.metal_barriers=121972
+profile.prefill.metal_encode_ns=312973125
+profile.prefill.metal_submit_wait_ns=1091389376
+profile.prefill.metal_gpu_ns=1084482208
+profile.decode.metal_command_buffers=4
+profile.decode.metal_compute_encoders=4
+profile.decode.metal_blit_encoders=0
+profile.decode.metal_dispatches=3824
+profile.decode.metal_barriers=3820
+profile.decode.metal_encode_ns=8069917
+profile.decode.metal_submit_wait_ns=46123375
+profile.decode.metal_gpu_ns=44718209
+reset_ms=1.0e-3
+warm_ttfl_ms=13.591
+prefill_ms=1404.649
+decode_ms=54.254
+prefill_tok_s=91.12596812442112
+decode_tok_s=73.72728278099311
+trial=1
+profile.warm.metal_command_buffers=1
+profile.warm.metal_compute_encoders=1
+profile.warm.metal_blit_encoders=0
+profile.warm.metal_dispatches=956
+profile.warm.metal_barriers=955
+profile.warm.metal_encode_ns=2002292
+profile.warm.metal_submit_wait_ns=10744667
+profile.warm.metal_gpu_ns=10302833
+profile.prefill.metal_command_buffers=16
+profile.prefill.metal_compute_encoders=16
+profile.prefill.metal_blit_encoders=0
+profile.prefill.metal_dispatches=121988
+profile.prefill.metal_barriers=121972
+profile.prefill.metal_encode_ns=259963043
+profile.prefill.metal_submit_wait_ns=1095743499
+profile.prefill.metal_gpu_ns=1088495875
+profile.decode.metal_command_buffers=4
+profile.decode.metal_compute_encoders=4
+profile.decode.metal_blit_encoders=0
+profile.decode.metal_dispatches=3824
+profile.decode.metal_barriers=3820
+profile.decode.metal_encode_ns=8421958
+profile.decode.metal_submit_wait_ns=46348833
+profile.decode.metal_gpu_ns=45021833
+reset_ms=1.0e-3
+warm_ttfl_ms=12.751
+prefill_ms=1355.873
+decode_ms=54.838
+prefill_tok_s=94.40412191997332
+decode_tok_s=72.94212042744083
+session_close_ms=2.989
+mapping_close_ms=2.2e-2
+peak_rss_bytes=874135552
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+metal_ready live_bytes=670459536 live_buffers=83 device_bytes=670941184
+metal_plan tokens=43 compute_encoders=43 blit_encoders=0 gpu_seconds=2.293095250
+metal_release live_bytes=0 peak_bytes=670459536 live_buffers=0 device_bytes=458752
+
+qwen batch=1 args=[128, 4, 2] profile=True
+prefill_logits=LastLogits
+context=128
+decode_count=4
+capacity=132
+trials=2
+load_ms=28.753
+session_init_ms=86.562
+profile.cold.metal_command_buffers=1
+profile.cold.metal_compute_encoders=1
+profile.cold.metal_blit_encoders=0
+profile.cold.metal_dispatches=956
+profile.cold.metal_barriers=955
+profile.cold.metal_encode_ns=4179000
+profile.cold.metal_submit_wait_ns=59803584
+profile.cold.metal_gpu_ns=10065458
+cold_ttfl_ms=64.0
+trial=0
+profile.warm.metal_command_buffers=1
+profile.warm.metal_compute_encoders=1
+profile.warm.metal_blit_encoders=0
+profile.warm.metal_dispatches=956
+profile.warm.metal_barriers=955
+profile.warm.metal_encode_ns=3036583
+profile.warm.metal_submit_wait_ns=11051875
+profile.warm.metal_gpu_ns=10563333
+profile.prefill.metal_command_buffers=16
+profile.prefill.metal_compute_encoders=16
+profile.prefill.metal_blit_encoders=0
+profile.prefill.metal_dispatches=94661
+profile.prefill.metal_barriers=94645
+profile.prefill.metal_encode_ns=295607625
+profile.prefill.metal_submit_wait_ns=873725209
+profile.prefill.metal_gpu_ns=866572875
+profile.decode.metal_command_buffers=4
+profile.decode.metal_compute_encoders=4
+profile.decode.metal_blit_encoders=0
+profile.decode.metal_dispatches=3824
+profile.decode.metal_barriers=3820
+profile.decode.metal_encode_ns=8400251
+profile.decode.metal_submit_wait_ns=46268167
+profile.decode.metal_gpu_ns=44690083
+reset_ms=1.0e-3
+warm_ttfl_ms=14.111
+prefill_ms=1169.605
+decode_ms=54.724
+prefill_tok_s=109.43865664048974
+decode_tok_s=73.09407207075506
+trial=1
+profile.warm.metal_command_buffers=1
+profile.warm.metal_compute_encoders=1
+profile.warm.metal_blit_encoders=0
+profile.warm.metal_dispatches=956
+profile.warm.metal_barriers=955
+profile.warm.metal_encode_ns=1982500
+profile.warm.metal_submit_wait_ns=10769500
+profile.warm.metal_gpu_ns=10302334
+profile.prefill.metal_command_buffers=16
+profile.prefill.metal_compute_encoders=16
+profile.prefill.metal_blit_encoders=0
+profile.prefill.metal_dispatches=94661
+profile.prefill.metal_barriers=94645
+profile.prefill.metal_encode_ns=248011580
+profile.prefill.metal_submit_wait_ns=868762501
+profile.prefill.metal_gpu_ns=861715041
+profile.decode.metal_command_buffers=4
+profile.decode.metal_compute_encoders=4
+profile.decode.metal_blit_encoders=0
+profile.decode.metal_dispatches=3824
+profile.decode.metal_barriers=3820
+profile.decode.metal_encode_ns=8343291
+profile.decode.metal_submit_wait_ns=46489042
+profile.decode.metal_gpu_ns=44889667
+reset_ms=1.0e-3
+warm_ttfl_ms=12.758
+prefill_ms=1116.916
+decode_ms=54.881
+prefill_tok_s=114.60127708798156
+decode_tok_s=72.88496929720668
+session_close_ms=2.643
+mapping_close_ms=2.2e-2
+peak_rss_bytes=876937216
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+metal_ffn_batch=8
+metal_ready live_bytes=670865040 live_buffers=88 device_bytes=671236096
+metal_plan tokens=43 compute_encoders=43 blit_encoders=0 gpu_seconds=1.848798792
+metal_release live_bytes=0 peak_bytes=670865040 live_buffers=0 device_bytes=720896
+
+qwen profile PASS [121988.0, 94661.0]
+qwen batch=0 args=[128, 16, 2] profile=False
+prefill_logits=LastLogits
+context=128
+decode_count=16
+capacity=144
+trials=2
+load_ms=27.461
+session_init_ms=84.453
+cold_ttfl_ms=64.455
+trial=0
+reset_ms=1.0e-3
+warm_ttfl_ms=13.628
+prefill_ms=1467.38
+decode_ms=222.322
+prefill_tok_s=87.23030162602734
+decode_tok_s=71.96768650875757
+trial=1
+reset_ms=1.0e-3
+warm_ttfl_ms=12.729
+prefill_ms=1389.453
+decode_ms=234.382
+prefill_tok_s=92.1225834914891
+decode_tok_s=68.26462782978214
+session_close_ms=2.643
+mapping_close_ms=2.2e-2
+peak_rss_bytes=874332160
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+
+qwen batch=1 args=[128, 16, 2] profile=False
+prefill_logits=LastLogits
+context=128
+decode_count=16
+capacity=144
+trials=2
+load_ms=27.506
+session_init_ms=87.892
+cold_ttfl_ms=65.812
+trial=0
+reset_ms=2.0e-3
+warm_ttfl_ms=13.702
+prefill_ms=1266.996
+decode_ms=219.485
+prefill_tok_s=101.02636472411909
+decode_tok_s=72.89792013121625
+trial=1
+reset_ms=1.0e-3
+warm_ttfl_ms=12.496
+prefill_ms=1153.596
+decode_ms=233.279
+prefill_tok_s=110.95738889524583
+decode_tok_s=68.58739963734412
+session_close_ms=2.599
+mapping_close_ms=2.5e-2
+peak_rss_bytes=876969984
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+metal_ffn_batch=8
+
+qwen batch=1 args=[128, 16, 2] profile=False
+prefill_logits=LastLogits
+context=128
+decode_count=16
+capacity=144
+trials=2
+load_ms=28.262
+session_init_ms=87.09
+cold_ttfl_ms=71.184
+trial=0
+reset_ms=2.0e-3
+warm_ttfl_ms=14.317
+prefill_ms=1222.84
+decode_ms=236.162
+prefill_tok_s=104.67436459389619
+decode_tok_s=67.75010374234635
+trial=1
+reset_ms=0.0
+warm_ttfl_ms=12.96
+prefill_ms=1157.873
+decode_ms=231.755
+prefill_tok_s=110.5475298240826
+decode_tok_s=69.03842419796769
+session_close_ms=2.631
+mapping_close_ms=2.5e-2
+peak_rss_bytes=876904448
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+metal_ffn_batch=8
+
+qwen batch=0 args=[128, 16, 2] profile=False
+prefill_logits=LastLogits
+context=128
+decode_count=16
+capacity=144
+trials=2
+load_ms=28.663
+session_init_ms=86.493
+cold_ttfl_ms=67.655
+trial=0
+reset_ms=1.0e-3
+warm_ttfl_ms=14.382
+prefill_ms=1427.552
+decode_ms=220.356
+prefill_tok_s=89.66398421913878
+decode_tok_s=72.60977690646045
+trial=1
+reset_ms=1.0e-3
+warm_ttfl_ms=12.607
+prefill_ms=1371.702
+decode_ms=230.634
+prefill_tok_s=93.31472870929692
+decode_tok_s=69.37398648941614
+session_close_ms=2.754
+mapping_close_ms=1.8e-2
+peak_rss_bytes=874283008
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+
+qwen ctx=128 pp=90.58->106.80 (1.179x) tg=70.55->69.57 (0.986x)
+qwen batch=0 args=[512, 16, 2] profile=False
+prefill_logits=LastLogits
+context=512
+decode_count=16
+capacity=528
+trials=2
+load_ms=28.373
+session_init_ms=86.13
+cold_ttfl_ms=67.048
+trial=0
+reset_ms=1.0e-3
+warm_ttfl_ms=13.958
+prefill_ms=6407.599
+decode_ms=276.682
+prefill_tok_s=79.90512514906129
+decode_tok_s=57.82812036923254
+trial=1
+reset_ms=0.0
+warm_ttfl_ms=21.386
+prefill_ms=6395.564
+decode_ms=286.452
+prefill_tok_s=80.05548846043914
+decode_tok_s=55.85578037507157
+session_close_ms=3.317
+mapping_close_ms=4.0e-2
+peak_rss_bytes=874332160
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+
+qwen batch=1 args=[512, 16, 2] profile=False
+prefill_logits=LastLogits
+context=512
+decode_count=16
+capacity=528
+trials=2
+load_ms=30.346
+session_init_ms=99.179
+cold_ttfl_ms=70.158
+trial=0
+reset_ms=1.0e-3
+warm_ttfl_ms=14.638
+prefill_ms=5356.487
+decode_ms=277.415
+prefill_tok_s=95.58503549061166
+decode_tok_s=57.675323973108874
+trial=1
+reset_ms=1.0e-3
+warm_ttfl_ms=12.811
+prefill_ms=5368.5
+decode_ms=278.099
+prefill_tok_s=95.37114650274751
+decode_tok_s=57.53346829726105
+session_close_ms=2.808
+mapping_close_ms=2.0e-2
+peak_rss_bytes=877166592
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+metal_ffn_batch=8
+
+qwen batch=1 args=[512, 16, 2] profile=False
+prefill_logits=LastLogits
+context=512
+decode_count=16
+capacity=528
+trials=2
+load_ms=27.95
+session_init_ms=90.314
+cold_ttfl_ms=73.319
+trial=0
+reset_ms=1.0e-3
+warm_ttfl_ms=13.868
+prefill_ms=5227.896
+decode_ms=264.944
+prefill_tok_s=97.93614869155776
+decode_tok_s=60.390120176339146
+trial=1
+reset_ms=0.0
+warm_ttfl_ms=12.808
+prefill_ms=5192.479
+decode_ms=278.036
+prefill_tok_s=98.60415420071992
+decode_tok_s=57.54650476916658
+session_close_ms=3.006
+mapping_close_ms=2.2e-2
+peak_rss_bytes=877232128
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+metal_ffn_batch=8
+
+qwen batch=0 args=[512, 16, 2] profile=False
+prefill_logits=LastLogits
+context=512
+decode_count=16
+capacity=528
+trials=2
+load_ms=28.02
+session_init_ms=83.061
+cold_ttfl_ms=66.709
+trial=0
+reset_ms=0.0
+warm_ttfl_ms=13.707
+prefill_ms=6185.99
+decode_ms=265.689
+prefill_tok_s=82.76767340393373
+decode_tok_s=60.22078445099345
+trial=1
+reset_ms=1.0e-3
+warm_ttfl_ms=21.764
+prefill_ms=6182.661
+decode_ms=269.68
+prefill_tok_s=82.81223893724724
+decode_tok_s=59.329575793533074
+session_close_ms=3.406
+mapping_close_ms=2.5e-2
+peak_rss_bytes=874250240
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+
+qwen ctx=512 pp=81.39->96.87 (1.190x) tg=58.31->58.29 (1.000x)
+qwen batch=0 args=[1024, 16, 2] profile=False
+prefill_logits=LastLogits
+context=1024
+decode_count=16
+capacity=1040
+trials=2
+load_ms=29.932
+session_init_ms=85.961
+cold_ttfl_ms=68.653
+trial=0
+reset_ms=0.0
+warm_ttfl_ms=13.782
+prefill_ms=14330.437
+decode_ms=329.677
+prefill_tok_s=71.45629962296334
+decode_tok_s=48.53235136209077
+trial=1
+reset_ms=1.0e-3
+warm_ttfl_ms=12.702
+prefill_ms=14291.354
+decode_ms=331.33
+prefill_tok_s=71.65171333660898
+decode_tok_s=48.29022424772885
+session_close_ms=3.757
+mapping_close_ms=2.8e-2
+peak_rss_bytes=874283008
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+
+qwen batch=1 args=[1024, 16, 2] profile=False
+prefill_logits=LastLogits
+context=1024
+decode_count=16
+capacity=1040
+trials=2
+load_ms=30.279
+session_init_ms=95.803
+cold_ttfl_ms=70.348
+trial=0
+reset_ms=0.0
+warm_ttfl_ms=13.932
+prefill_ms=12410.123
+decode_ms=327.798
+prefill_tok_s=82.51328371201478
+decode_tok_s=48.81054795941403
+trial=1
+reset_ms=0.0
+warm_ttfl_ms=12.486
+prefill_ms=12383.386
+decode_ms=330.107
+prefill_tok_s=82.69143835135236
+decode_tok_s=48.46913273574931
+session_close_ms=3.384
+mapping_close_ms=2.3e-2
+peak_rss_bytes=877215744
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+metal_ffn_batch=8
+
+qwen batch=1 args=[1024, 16, 2] profile=False
+prefill_logits=LastLogits
+context=1024
+decode_count=16
+capacity=1040
+trials=2
+load_ms=28.289
+session_init_ms=89.606
+cold_ttfl_ms=69.733
+trial=0
+reset_ms=1.0e-3
+warm_ttfl_ms=13.637
+prefill_ms=12405.216
+decode_ms=328.442
+prefill_tok_s=82.54592261835667
+decode_tok_s=48.714841585424516
+trial=1
+reset_ms=1.0e-3
+warm_ttfl_ms=12.24
+prefill_ms=12377.588
+decode_ms=329.95
+prefill_tok_s=82.7301732777016
+decode_tok_s=48.49219578724049
+session_close_ms=3.356
+mapping_close_ms=2.3e-2
+peak_rss_bytes=877166592
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+metal_ffn_batch=8
+
+qwen batch=0 args=[1024, 16, 2] profile=False
+prefill_logits=LastLogits
+context=1024
+decode_count=16
+capacity=1040
+trials=2
+load_ms=27.805
+session_init_ms=86.893
+cold_ttfl_ms=70.774
+trial=0
+reset_ms=1.0e-3
+warm_ttfl_ms=13.855
+prefill_ms=14942.391
+decode_ms=330.979
+prefill_tok_s=68.52986245641678
+decode_tok_s=48.34143555935573
+trial=1
+reset_ms=0.0
+warm_ttfl_ms=12.744
+prefill_ms=14708.734
+decode_ms=330.037
+prefill_tok_s=69.61850013740136
+decode_tok_s=48.47941291430961
+session_close_ms=3.656
+mapping_close_ms=2.6e-2
+peak_rss_bytes=874299392
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+
+qwen ctx=1024 pp=70.31->82.62 (1.175x) tg=48.41->48.62 (1.004x)
+smol batch=0 args=[49152] profile=False
+FFN LONG: PASS
+ metal_weights=mapped
+
+smol batch=1 args=[49152] profile=False
+FFN LONG: PASS
+ metal_weights=mapped
+metal_ffn_batch=8
+
+smol 6/6 PASS max_l2=0 max_abs=0
+smol batch=0 args=[128, 4, 2] profile=True
+prefill_logits=LastLogits
+context=128
+decode_count=4
+capacity=132
+trials=2
+load_ms=21.799
+session_init_ms=76.471
+profile.cold.metal_command_buffers=1
+profile.cold.metal_compute_encoders=1
+profile.cold.metal_blit_encoders=0
+profile.cold.metal_dispatches=844
+profile.cold.metal_barriers=843
+profile.cold.metal_encode_ns=3894542
+profile.cold.metal_submit_wait_ns=48650875
+profile.cold.metal_gpu_ns=6982541
+cold_ttfl_ms=52.57
+trial=0
+profile.warm.metal_command_buffers=1
+profile.warm.metal_compute_encoders=1
+profile.warm.metal_blit_encoders=0
+profile.warm.metal_dispatches=844
+profile.warm.metal_barriers=843
+profile.warm.metal_encode_ns=3106500
+profile.warm.metal_submit_wait_ns=7763250
+profile.warm.metal_gpu_ns=7290917
+profile.prefill.metal_command_buffers=16
+profile.prefill.metal_compute_encoders=16
+profile.prefill.metal_blit_encoders=0
+profile.prefill.metal_dispatches=107652
+profile.prefill.metal_barriers=107636
+profile.prefill.metal_encode_ns=326645999
+profile.prefill.metal_submit_wait_ns=753630459
+profile.prefill.metal_gpu_ns=745847125
+profile.decode.metal_command_buffers=4
+profile.decode.metal_compute_encoders=4
+profile.decode.metal_blit_encoders=0
+profile.decode.metal_dispatches=3376
+profile.decode.metal_barriers=3372
+profile.decode.metal_encode_ns=8409126
+profile.decode.metal_submit_wait_ns=32045499
+profile.decode.metal_gpu_ns=30278666
+reset_ms=1.0e-3
+warm_ttfl_ms=10.882
+prefill_ms=1080.528
+decode_ms=40.509
+prefill_tok_s=118.46060444523418
+decode_tok_s=98.7434891011874
+trial=1
+profile.warm.metal_command_buffers=1
+profile.warm.metal_compute_encoders=1
+profile.warm.metal_blit_encoders=0
+profile.warm.metal_dispatches=844
+profile.warm.metal_barriers=843
+profile.warm.metal_encode_ns=2084792
+profile.warm.metal_submit_wait_ns=7140208
+profile.warm.metal_gpu_ns=6596375
+profile.prefill.metal_command_buffers=16
+profile.prefill.metal_compute_encoders=16
+profile.prefill.metal_blit_encoders=0
+profile.prefill.metal_dispatches=107652
+profile.prefill.metal_barriers=107636
+profile.prefill.metal_encode_ns=274781499
+profile.prefill.metal_submit_wait_ns=753842082
+profile.prefill.metal_gpu_ns=745624750
+profile.decode.metal_command_buffers=4
+profile.decode.metal_compute_encoders=4
+profile.decode.metal_blit_encoders=0
+profile.decode.metal_dispatches=3376
+profile.decode.metal_barriers=3372
+profile.decode.metal_encode_ns=8270708
+profile.decode.metal_submit_wait_ns=31528792
+profile.decode.metal_gpu_ns=29899792
+reset_ms=1.0e-3
+warm_ttfl_ms=9.232
+prefill_ms=1028.779
+decode_ms=39.837
+prefill_tok_s=124.41933593123498
+decode_tok_s=100.40916735697968
+session_close_ms=2.824
+mapping_close_ms=2.9e-2
+peak_rss_bytes=873824256
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+metal_ready live_bytes=546184000 live_buffers=87 device_bytes=547389440
+metal_plan tokens=43 compute_encoders=43 blit_encoders=0 gpu_seconds=1.572520167
+metal_release live_bytes=0 peak_bytes=546184000 live_buffers=0 device_bytes=458752
+
+smol batch=1 args=[128, 4, 2] profile=True
+prefill_logits=LastLogits
+context=128
+decode_count=4
+capacity=132
+trials=2
+load_ms=22.65
+session_init_ms=77.812
+profile.cold.metal_command_buffers=1
+profile.cold.metal_compute_encoders=1
+profile.cold.metal_blit_encoders=0
+profile.cold.metal_dispatches=844
+profile.cold.metal_barriers=843
+profile.cold.metal_encode_ns=4202833
+profile.cold.metal_submit_wait_ns=47936625
+profile.cold.metal_gpu_ns=6445416
+cold_ttfl_ms=52.167
+trial=0
+profile.warm.metal_command_buffers=1
+profile.warm.metal_compute_encoders=1
+profile.warm.metal_blit_encoders=0
+profile.warm.metal_dispatches=844
+profile.warm.metal_barriers=843
+profile.warm.metal_encode_ns=3293166
+profile.warm.metal_submit_wait_ns=7977334
+profile.warm.metal_gpu_ns=7479792
+profile.prefill.metal_command_buffers=16
+profile.prefill.metal_compute_encoders=16
+profile.prefill.metal_blit_encoders=0
+profile.prefill.metal_dispatches=78373
+profile.prefill.metal_barriers=78357
+profile.prefill.metal_encode_ns=310801207
+profile.prefill.metal_submit_wait_ns=332157209
+profile.prefill.metal_gpu_ns=324721625
+profile.decode.metal_command_buffers=4
+profile.decode.metal_compute_encoders=4
+profile.decode.metal_blit_encoders=0
+profile.decode.metal_dispatches=3376
+profile.decode.metal_barriers=3372
+profile.decode.metal_encode_ns=8692333
+profile.decode.metal_submit_wait_ns=33364875
+profile.decode.metal_gpu_ns=31529042
+reset_ms=1.0e-3
+warm_ttfl_ms=11.291
+prefill_ms=643.232
+decode_ms=42.124
+prefill_tok_s=198.99507487189692
+decode_tok_s=94.95774380400721
+trial=1
+profile.warm.metal_command_buffers=1
+profile.warm.metal_compute_encoders=1
+profile.warm.metal_blit_encoders=0
+profile.warm.metal_dispatches=844
+profile.warm.metal_barriers=843
+profile.warm.metal_encode_ns=2075667
+profile.warm.metal_submit_wait_ns=7655833
+profile.warm.metal_gpu_ns=7143875
+profile.prefill.metal_command_buffers=16
+profile.prefill.metal_compute_encoders=16
+profile.prefill.metal_blit_encoders=0
+profile.prefill.metal_dispatches=78373
+profile.prefill.metal_barriers=78357
+profile.prefill.metal_encode_ns=258669501
+profile.prefill.metal_submit_wait_ns=331741749
+profile.prefill.metal_gpu_ns=324054416
+profile.decode.metal_command_buffers=4
+profile.decode.metal_compute_encoders=4
+profile.decode.metal_blit_encoders=0
+profile.decode.metal_dispatches=3376
+profile.decode.metal_barriers=3372
+profile.decode.metal_encode_ns=8623875
+profile.decode.metal_submit_wait_ns=32399792
+profile.decode.metal_gpu_ns=31040834
+reset_ms=0.0
+warm_ttfl_ms=9.738
+prefill_ms=590.555
+decode_ms=41.075
+prefill_tok_s=216.74526504728604
+decode_tok_s=97.3828362751065
+session_close_ms=2.257
+mapping_close_ms=2.2e-2
+peak_rss_bytes=876838912
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+metal_ffn_batch=8
+metal_ready live_bytes=546396736 live_buffers=92 device_bytes=547667968
+metal_plan tokens=43 compute_encoders=43 blit_encoders=0 gpu_seconds=0.732415000
+metal_release live_bytes=0 peak_bytes=546396736 live_buffers=0 device_bytes=720896
+
+smol profile PASS [107652.0, 78373.0]
+smol batch=0 args=[128, 16, 2] profile=False
+prefill_logits=LastLogits
+context=128
+decode_count=16
+capacity=144
+trials=2
+load_ms=23.559
+session_init_ms=70.823
+cold_ttfl_ms=50.526
+trial=0
+reset_ms=1.0e-3
+warm_ttfl_ms=11.344
+prefill_ms=1088.646
+decode_ms=164.898
+prefill_tok_s=117.5772473329255
+decode_tok_s=97.02967895304977
+trial=1
+reset_ms=1.0e-3
+warm_ttfl_ms=9.941
+prefill_ms=1040.375
+decode_ms=177.636
+prefill_tok_s=123.03256037486483
+decode_tok_s=90.07183228624828
+session_close_ms=2.264
+mapping_close_ms=2.2e-2
+peak_rss_bytes=874086400
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+
+smol batch=1 args=[128, 16, 2] profile=False
+prefill_logits=LastLogits
+context=128
+decode_count=16
+capacity=144
+trials=2
+load_ms=22.561
+session_init_ms=85.754
+cold_ttfl_ms=53.292
+trial=0
+reset_ms=1.0e-3
+warm_ttfl_ms=10.841
+prefill_ms=634.612
+decode_ms=170.187
+prefill_tok_s=201.6980454198786
+decode_tok_s=94.01423140427882
+trial=1
+reset_ms=0.0
+warm_ttfl_ms=9.648
+prefill_ms=600.128
+decode_ms=175.594
+prefill_tok_s=213.28783192918843
+decode_tok_s=91.11928653598643
+session_close_ms=3.123
+mapping_close_ms=2.7e-2
+peak_rss_bytes=876838912
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+metal_ffn_batch=8
+
+smol batch=1 args=[128, 16, 2] profile=False
+prefill_logits=LastLogits
+context=128
+decode_count=16
+capacity=144
+trials=2
+load_ms=23.743
+session_init_ms=78.863
+cold_ttfl_ms=53.976
+trial=0
+reset_ms=1.0e-3
+warm_ttfl_ms=10.779
+prefill_ms=639.103
+decode_ms=163.503
+prefill_tok_s=200.28070592690068
+decode_tok_s=97.85753166608565
+trial=1
+reset_ms=1.0e-3
+warm_ttfl_ms=10.14
+prefill_ms=589.526
+decode_ms=177.292
+prefill_tok_s=217.12358742447324
+decode_tok_s=90.24659883130654
+session_close_ms=2.485
+mapping_close_ms=2.3e-2
+peak_rss_bytes=876822528
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+metal_ffn_batch=8
+
+smol batch=0 args=[128, 16, 2] profile=False
+prefill_logits=LastLogits
+context=128
+decode_count=16
+capacity=144
+trials=2
+load_ms=22.271
+session_init_ms=74.872
+cold_ttfl_ms=52.428
+trial=0
+reset_ms=1.0e-3
+warm_ttfl_ms=10.662
+prefill_ms=1095.885
+decode_ms=166.121
+prefill_tok_s=116.80057670284747
+decode_tok_s=96.31533641141095
+trial=1
+reset_ms=0.0
+warm_ttfl_ms=9.938
+prefill_ms=1039.389
+decode_ms=178.495
+prefill_tok_s=123.14927327497213
+decode_tok_s=89.6383652203143
+session_close_ms=2.877
+mapping_close_ms=2.5e-2
+peak_rss_bytes=874086400
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+
+smol ctx=128 pp=120.14->208.10 (1.732x) tg=93.26->93.31 (1.000x)
+smol batch=0 args=[512, 16, 2] profile=False
+prefill_logits=LastLogits
+context=512
+decode_count=16
+capacity=528
+trials=2
+load_ms=23.28
+session_init_ms=78.706
+cold_ttfl_ms=53.707
+trial=0
+reset_ms=1.0e-3
+warm_ttfl_ms=11.117
+prefill_ms=4900.701
+decode_ms=209.016
+prefill_tok_s=104.47484961845254
+decode_tok_s=76.54916370038657
+trial=1
+reset_ms=1.0e-3
+warm_ttfl_ms=9.354
+prefill_ms=4855.413
+decode_ms=211.038
+prefill_tok_s=105.44932017111624
+decode_tok_s=75.81572986855447
+session_close_ms=2.613
+mapping_close_ms=2.4e-2
+peak_rss_bytes=874053632
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+
+smol batch=1 args=[512, 16, 2] profile=False
+prefill_logits=LastLogits
+context=512
+decode_count=16
+capacity=528
+trials=2
+load_ms=23.589
+session_init_ms=81.328
+cold_ttfl_ms=53.442
+trial=0
+reset_ms=1.0e-3
+warm_ttfl_ms=11.476
+prefill_ms=2982.736
+decode_ms=216.51
+prefill_tok_s=171.65448098658413
+decode_tok_s=73.89958893353656
+trial=1
+reset_ms=0.0
+warm_ttfl_ms=9.702
+prefill_ms=2940.384
+decode_ms=209.569
+prefill_tok_s=174.12691675645087
+decode_tok_s=76.3471696672695
+session_close_ms=2.782
+mapping_close_ms=2.6e-2
+peak_rss_bytes=877019136
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+metal_ffn_batch=8
+
+smol batch=1 args=[512, 16, 2] profile=False
+prefill_logits=LastLogits
+context=512
+decode_count=16
+capacity=528
+trials=2
+load_ms=23.492
+session_init_ms=76.134
+cold_ttfl_ms=53.485
+trial=0
+reset_ms=0.0
+warm_ttfl_ms=10.954
+prefill_ms=2973.375
+decode_ms=218.541
+prefill_tok_s=172.19489637196787
+decode_tok_s=73.21280675022078
+trial=1
+reset_ms=0.0
+warm_ttfl_ms=9.662
+prefill_ms=2937.908
+decode_ms=209.906
+prefill_tok_s=174.2736668404865
+decode_tok_s=76.22459577144055
+session_close_ms=3.018
+mapping_close_ms=2.5e-2
+peak_rss_bytes=877084672
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+metal_ffn_batch=8
+
+smol batch=0 args=[512, 16, 2] profile=False
+prefill_logits=LastLogits
+context=512
+decode_count=16
+capacity=528
+trials=2
+load_ms=24.019
+session_init_ms=78.331
+cold_ttfl_ms=55.182
+trial=0
+reset_ms=0.0
+warm_ttfl_ms=10.489
+prefill_ms=4930.262
+decode_ms=209.412
+prefill_tok_s=103.84843645226157
+decode_tok_s=76.40440853437244
+trial=1
+reset_ms=1.0e-3
+warm_ttfl_ms=9.832
+prefill_ms=4849.285
+decode_ms=211.279
+prefill_tok_s=105.58257557557455
+decode_tok_s=75.7292490025038
+session_close_ms=3.02
+mapping_close_ms=4.2e-2
+peak_rss_bytes=874053632
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+
+smol ctx=512 pp=104.84->173.06 (1.651x) tg=76.12->74.92 (0.984x)
+smol batch=0 args=[1024, 16, 2] profile=False
+prefill_logits=LastLogits
+context=1024
+decode_count=16
+capacity=1040
+trials=2
+load_ms=23.273
+session_init_ms=74.956
+cold_ttfl_ms=53.686
+trial=0
+reset_ms=0.0
+warm_ttfl_ms=14.335
+prefill_ms=11628.088
+decode_ms=268.009
+prefill_tok_s=88.0626290409911
+decode_tok_s=59.69948770377114
+trial=1
+reset_ms=0.0
+warm_ttfl_ms=18.867
+prefill_ms=11537.725
+decode_ms=269.28
+prefill_tok_s=88.75233202386086
+decode_tok_s=59.417706476530014
+session_close_ms=2.685
+mapping_close_ms=2.5e-2
+peak_rss_bytes=874053632
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+
+smol batch=1 args=[1024, 16, 2] profile=False
+prefill_logits=LastLogits
+context=1024
+decode_count=16
+capacity=1040
+trials=2
+load_ms=24.064
+session_init_ms=81.195
+cold_ttfl_ms=53.847
+trial=0
+reset_ms=1.0e-3
+warm_ttfl_ms=11.135
+prefill_ms=7445.457
+decode_ms=269.966
+prefill_tok_s=137.53353219285262
+decode_tok_s=59.266722476163665
+trial=1
+reset_ms=1.0e-3
+warm_ttfl_ms=9.213
+prefill_ms=7410.519
+decode_ms=265.704
+prefill_tok_s=138.1819545972421
+decode_tok_s=60.21738475897992
+session_close_ms=2.557
+mapping_close_ms=2.7e-2
+peak_rss_bytes=877002752
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+metal_ffn_batch=8
+
+smol batch=1 args=[1024, 16, 2] profile=False
+prefill_logits=LastLogits
+context=1024
+decode_count=16
+capacity=1040
+trials=2
+load_ms=23.187
+session_init_ms=82.572
+cold_ttfl_ms=54.302
+trial=0
+reset_ms=1.0e-3
+warm_ttfl_ms=11.073
+prefill_ms=7436.934
+decode_ms=268.895
+prefill_tok_s=137.69115068118126
+decode_tok_s=59.50277989549825
+trial=1
+reset_ms=0.0
+warm_ttfl_ms=9.859
+prefill_ms=7394.659
+decode_ms=268.096
+prefill_tok_s=138.47832604586637
+decode_tok_s=59.68011458582001
+session_close_ms=2.641
+mapping_close_ms=2.6e-2
+peak_rss_bytes=877166592
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+metal_ffn_batch=8
+
+smol batch=0 args=[1024, 16, 2] profile=False
+prefill_logits=LastLogits
+context=1024
+decode_count=16
+capacity=1040
+trials=2
+load_ms=24.309
+session_init_ms=74.105
+cold_ttfl_ms=52.761
+trial=0
+reset_ms=1.0e-3
+warm_ttfl_ms=11.117
+prefill_ms=11590.891
+decode_ms=268.13
+prefill_tok_s=88.34523592707411
+decode_tok_s=59.67254689889233
+trial=1
+reset_ms=1.0e-3
+warm_ttfl_ms=18.928
+prefill_ms=11526.938
+decode_ms=270.055
+prefill_tok_s=88.83538716005933
+decode_tok_s=59.247190387143355
+session_close_ms=2.719
+mapping_close_ms=2.7e-2
+peak_rss_bytes=874037248
+M455 PERSISTENT BENCHMARK: PASS
+ metal_weights=mapped
+
+smol ctx=1024 pp=88.50->137.97 (1.559x) tg=59.51->59.67 (1.003x)
+M8.5 correctness and profile PASS. Review throughput ratios separately.

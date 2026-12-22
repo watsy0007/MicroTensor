@@ -7,10 +7,10 @@ import Data.Int (Int64)
 import Control.Monad (unless)
 foreign import ccall "mt455_now_ns" now :: IO Int64
 
-profileOps :: TransformerOps w b -> IO (TransformerOps w b, IO [(String,Integer)])
+profileOps :: TransformerOps w b -> IO (TransformerOps w b, IO [(String,Integer)], String -> IO () -> IO ())
 profileOps ops = do
     enabled <- lookupEnv "MT_PROFILE"
-    if enabled /= Just "1" then return (ops, return []) else do
+    if enabled /= Just "1" then return (ops, return [], \_ action -> action) else do
         let names = ["embedding","weight_read","copy","residual","rms","head_norm","rope","attention_kv","gate","prepare","qkv","attn_output","ffn_gate_up","ffn_down","lm_head","other_projection"]
         refs <- mapM (\_ -> newIORef (0,0)) names
         let timed i action = do
@@ -44,4 +44,4 @@ profileOps ops = do
             , opPrepare = \a b -> timed 9 (opPrepare ops a b)
             , opProject = \a b c d e f -> timed (projection c) (opProject ops a b c d e f)
             , opOutput = \a b c d -> timed 14 (opOutput ops a b c d)
-            }, snapshot)
+            }, snapshot, \name -> timed (projection name))

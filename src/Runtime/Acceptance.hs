@@ -43,7 +43,7 @@ runArgs args open =
                     i <- readIORef count
                     let j = i+1
                     writeIORef count j
-                    if selective == Just "1" || j `elem` checkpoints then do
+                    if selective == Just "ffn-long" || selective == Just "1" || j `elem` checkpoints then do
                         r <- dump p (fromInteger n)
                         check "write logits" (r == 0)
                     else return ()
@@ -55,7 +55,23 @@ runArgs args open =
                     reject "closed prefill" (prefill s [])
                 silent _ _ = return ()
             check "invalid vocabulary" (vocab > 0)
-            if selective == Just "1" then do
+            if selective == Just "ffn-long" then do
+                -- One continuous KV history, then reset and repeat the first prefix.
+                open m (cap+2) emit $ \s -> do
+                    let extend a b = do
+                            prefillWith LastLogits s (take (b-a) (drop a ids))
+                            pos s (toInteger b)
+                    extend 0 128
+                    extend 128 512
+                    extend 512 1024
+                    decodeToken s 42
+                    decodeToken s 17
+                    pos s (cap+2)
+                    resetDecoder s
+                    extend 0 128
+                    readIORef count >>= check "FFN long callback count" . (== 6)
+                putStrLn "FFN LONG: PASS"
+            else if selective == Just "1" then do
                 -- Compare output rows externally, preserving the native float bytes.
                 longBatch <- lookupEnv "MT_VALIDATE_LAYER_BATCH"
                 let first = if longBatch == Just "1" then 35 else 8
