@@ -152,3 +152,28 @@ endpoint distance as denominator. Each component must be finite and
 satisfy abs(a-b) <= 1e-4 + 5e-4 * max(abs(a), abs(b)). A failure lists
 the flat input index, AD value and numerical estimate. The reference CPU
 executes both paths, so these checks do not establish backend parity.
+
+## M10.1 Matrix expressions
+
+Use one lower call for a whole formula so repeated terms can share graph
+nodes. Shape checks run during lowering. The existing Graph API still works.
+
+```haskell
+import Tensor
+import Expr (Expr(Ref), lower, (|@|), transposeE)
+import NN (linearE, siluE)
+
+-- x is [batch,in], w is [out,in].
+project x w = lower (Ref x |@| transposeE (Ref w))
+
+-- linearE takes weights first and accepts activations of shape [...,in].
+ffn gate up down x =
+    let h = siluE (linearE gate x) * linearE up x
+    in x + linearE down h
+
+block gate up down x = lower (ffn (Ref gate) (Ref up) (Ref down) (Ref x))
+```
+
+The operator |@| and transposeE require rank 2. For explicit views use
+reshapeE, permuteE and expandE. These operations lower to existing graph
+primitives and use the same reverse pass. Run make test-ad and make test.

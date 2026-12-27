@@ -5,6 +5,23 @@ import Tensor
 
 data Expr = Ref Tensor | Lit Float | U Unary Expr | B Binary Expr Expr
           | SumE Int Expr | MaxE Int Expr | MeanE Int Expr
+          | MatMulE Expr Expr | LinearE Expr Expr
+          | ReshapeE Shape Expr | PermuteE [Int] Expr | ExpandE Shape Expr
+
+-- Same precedence as elementwise multiplication. Both operands are matrices.
+infixl 7 |@|
+(|@|) :: Expr -> Expr -> Expr
+(|@|) = MatMulE
+
+reshapeE, expandE :: Shape -> Expr -> Expr
+reshapeE = ReshapeE
+expandE = ExpandE
+
+permuteE :: [Int] -> Expr -> Expr
+permuteE = PermuteE
+
+transposeE :: Expr -> Expr
+transposeE = permuteE [1,0]
 
 instance Num Expr where
     (+) = B Add
@@ -44,6 +61,11 @@ same (B u a b) (B v c d) = u == v && same a c && same b d
 same (SumE i a) (SumE j b) = i == j && same a b
 same (MaxE i a) (MaxE j b) = i == j && same a b
 same (MeanE i a) (MeanE j b) = i == j && same a b
+same (MatMulE a b) (MatMulE c d) = same a c && same b d
+same (LinearE a b) (LinearE c d) = same a c && same b d
+same (ReshapeE s x) (ReshapeE t y) = s == t && same x y
+same (PermuteE s x) (PermuteE t y) = s == t && same x y
+same (ExpandE s x) (ExpandE t y) = s == t && same x y
 same _ _ = False
 
 -- The environment caches structurally equal subexpressions within this call.
@@ -59,11 +81,12 @@ lower e = fmap fst (go [] e)
     build env (Ref t) = return (t,env)
     build env (Lit x) = do t <- scalar x; return (t,env)
     build env (U op x) = one env x (unary op)
-    build env (B op x y) = do
-        (a,e1) <- go env x
-        (b,e2) <- go e1 y
-        t <- binary op a b
-        return (t,e2)
+    build env (B op x y) = two env x y (binary op)
+    build env (MatMulE x y) = two env x y matmul
+    build env (LinearE w x) = two env w x linearProjection
+    build env (ReshapeE s x) = one env x (reshape s)
+    build env (PermuteE axes x) = one env x (permute axes)
+    build env (ExpandE s x) = one env x (expand s)
     build env (SumE axis x) = one env x (sumAlong axis)
     build env (MaxE axis x) = one env x (maxAlong axis)
     build env (MeanE axis x) = one env x (meanAlong axis)
@@ -71,3 +94,8 @@ lower e = fmap fst (go [] e)
         (a,e1) <- go env x
         t <- f a
         return (t,e1)
+    two env x y f = do
+        (a,e1) <- go env x
+        (b,e2) <- go e1 y
+        t <- f a b
+        return (t,e2)

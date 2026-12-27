@@ -2,6 +2,9 @@ module TestAutodiff where
 import Tensor
 import CPU (runCPU)
 import Autodiff
+import Expr (Expr(Ref), lower, (|@|))
+import qualified Expr as E
+import NN (linearE)
 import GradientCheck (checkVJP)
 
 evaluate :: Graph Tensor -> IO [Float]
@@ -59,6 +62,46 @@ finite = do
 
 main :: IO ()
 main = do
+    expect "expr matrix transpose" [2,2] [14,32,32,77] $ do
+        x <- input [2,3] [1..6]
+        lower (Ref x |@| E.transposeE (Ref x))
+    expect "expr linear vector" [2] [14,32] $ do
+        x <- input [3] [1..3]
+        w <- input [2,3] [1..6]
+        lower (linearE (Ref w) (Ref x))
+    expect "expr linear rank3" [2,1,2] [14,32,32,77] $ do
+        x <- input [2,1,3] [1..6]
+        w <- input [2,3] [1..6]
+        lower (linearE (Ref w) (Ref x))
+    expect "expr view sharing keys" [2,2] [2,5,5,8] $ do
+        x <- input [4] [1..4]
+        let a = E.reshapeE [2,2] (Ref x)
+        lower (E.permuteE [0,1] a + E.transposeE a)
+    expect "expr shared matmul gradient" [2,2] [8,8,12,12] $ do
+        x <- input [2,2] [1..4]
+        w <- input [2,2] [1..4]
+        let h = Ref x |@| Ref w
+        loss <- lower (E.reshapeE [] (E.sum 0 (E.sum 1 (h + h))))
+        tape <- graphTape [loss]
+        check (length [() | (_,MatMul _ _) <- tape] == 1) "duplicate matmul"
+        grad loss w
+    reject "expr rank-1 matmul" $ do
+        x <- fill [2] 1
+        lower (Ref x |@| Ref x)
+    reject "expr incompatible linear" $ do
+        w <- fill [2,3] 1
+        lower (linearE (Ref w) (Ref w |@| E.transposeE (Ref w)))
+    reject "expr invalid reshape" $ do
+        x <- fill [2] 1
+        lower (E.reshapeE [3] (Ref x))
+    reject "expr invalid transpose" $ do
+        x <- fill [2] 1
+        lower (E.transposeE (Ref x))
+    checkVJP "expr broadcast linear" [3] [0.2,-0.5,0.7]
+        (\x -> do
+            w <- input [2,3] [1..6]
+            lower (linearE (Ref w) (E.expandE [2,3] (Ref x))))
+        [2,2] [0.1,-0.2,0.5,0.3]
     expect "shared" [] [12] $ do
         x <- scalar 3
         y <- mul x x

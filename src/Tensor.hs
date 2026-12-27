@@ -2,7 +2,7 @@
 module Tensor (Shape, NodeId, StorageId, Unary(..), Binary(..), Op(..), Node(..), Tensor, graphTape, cseGraph, opRefs, Graph,
     prefixScores, prefixSoftmax, prefixValues, shape, nodeId, runGraph, runStorageGraph, runStorageGraphMany, validateGraph, numel, validShape, input, external, slice,
     fill, scalar, broadcastShape, unary, binary, add, sub, mul, divide, expT, logT, sqrtT, neg,
-    reshape, permute, transpose, expand, sumAlong, maxAlong, meanAlong, matmul, failGraph, check) where
+    reshape, permute, transpose, expand, sumAlong, maxAlong, meanAlong, matmul, linearProjection, failGraph, check) where
 
 import Data.List (foldl')
 
@@ -164,6 +164,16 @@ matmul :: Tensor -> Tensor -> Graph Tensor
 matmul a b = case (shape a,shape b) of
     ([m,k],[l,n]) | k == l -> emitFrom [a,b] [m,n] (MatMul (nodeId a) (nodeId b))
     _ -> failGraph "matmul requires compatible rank-2 tensors"
+
+-- Llama checkpoint convention: weights [out, in], activations [..., in].
+linearProjection :: Tensor -> Tensor -> Graph Tensor
+linearProjection weight x = case (shape weight, reverse (shape x)) of
+    ([outputDim,inputDim], activationDim:batchDimsReversed) | inputDim == activationDim -> do
+        flatInput <- reshape [product batchDimsReversed, inputDim] x
+        transposedWeight <- transpose weight
+        projected <- matmul flatInput transposedWeight
+        reshape (reverse batchDimsReversed ++ [outputDim]) projected
+    _ -> failGraph "linear: incompatible shapes"
 
 external :: Shape -> StorageId -> Graph Tensor
 external s i = do

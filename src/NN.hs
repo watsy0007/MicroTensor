@@ -32,15 +32,11 @@ silu = lower . siluE . Ref
 rmsnorm :: Float -> Tensor -> Tensor -> Graph Tensor
 rmsnorm epsilon weight x = lower (rmsnormE (Lit epsilon) (Ref weight) (Ref x))
 
--- Llama checkpoint convention: weights [out, in], activations [..., in].
+linearE :: Expr -> Expr -> Expr
+linearE = LinearE
+
 linear :: Tensor -> Tensor -> Graph Tensor
-linear weight x = case (shape weight, reverse (shape x)) of
-    ([outputDim,inputDim], activationDim:batchDimsReversed) | inputDim == activationDim -> do
-        flatInput <- reshape [product batchDimsReversed, inputDim] x
-        transposedWeight <- transpose weight
-        projected <- matmul flatInput transposedWeight
-        reshape (reverse batchDimsReversed ++ [outputDim]) projected
-    _ -> failGraph "linear: incompatible shapes"
+linear = linearProjection
 
 -- Reference gather via one-hot projection. No new IR or backend dependency.
 -- Replace with a true gather before large-vocabulary inference.
