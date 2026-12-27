@@ -1,6 +1,7 @@
 module TestNativeCompile where
 
 import MicroTensor
+import qualified CompileContract as Contract
 import MicroTensor.Autodiff (grad)
 import qualified MicroTensor.Compile as C
 import qualified MicroTensor.Compile.NativeCPU as N
@@ -47,6 +48,7 @@ ffn n pass = do
 
 main :: IO ()
 main = do
+    Contract.shapes "native" N.compile N.inputShape N.outputShape
     reject (N.compile [0] id)
     reject (N.compile [2] transpose)
     check "identity" [2] id [1,2] [1,2]
@@ -61,6 +63,7 @@ main = do
             N.run s [1,2] >>= \r -> unless (r == Right [2,4]) (error "first input")
             N.run s [1] >>= reject
             N.run s [1,2,3] >>= reject
+            Contract.oversized (N.run s)
             N.run s [3,4] >>= \r -> unless (r == Right [4,6]) (error "rebind")
     N.withSession p reuse
     N.withSession p reuse

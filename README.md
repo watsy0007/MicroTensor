@@ -459,3 +459,31 @@ a fresh program and session. The first three measurements are single samples.
 Execution includes list input and output copies. Session teardown and reference
 compilation are excluded. Compare the sum of the first three columns for a
 single request. Use native_ms for repeated calls within the same session.
+
+### C3.5.3 Program shapes and input binding
+
+Both compiler modules export `inputShape` and `outputShape` on their opaque
+programs. These queries use validated graph metadata and require no session
+or sample data. An unused argument still has its declared shape.
+
+```haskell
+import MicroTensor
+import qualified MicroTensor.Compile as C
+
+main = case C.compile [2,3] transpose of
+    Left err -> putStrLn err
+    Right p -> print (C.inputShape p, C.outputShape p)  -- ([2,3],[3,2])
+```
+
+| Entry point | Inspect | Execute |
+|---|---|---|
+| C.compile | C.inputShape p, C.outputShape p | C.run p xs |
+| C.compileArena | C.inputShape p, C.outputShape p | C.run p xs |
+| N.compile | N.inputShape p, N.outputShape p | N.withSession p (\s -> N.run s xs) |
+
+Here N denotes `MicroTensor.Compile.NativeCPU`. For repeated native calls keep
+the session open as shown above. A scalar has shape `[]` and takes one element.
+A single-element vector has shape `[1]`. Each run accepts exactly the product
+of the input dimensions in row-major order. Short and long lists return
+`Left "compiled input size mismatch"` before execution. Excess input is
+detected at the first extra cell, without consuming the rest of the list.

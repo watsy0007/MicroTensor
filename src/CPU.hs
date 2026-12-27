@@ -1,7 +1,8 @@
-module CPU (runCPU, runCPUMany, traceCPU, Program, prepareUnary, prepareArena, arenaElements, runUnary) where
+module CPU (runCPU, runCPUMany, traceCPU, Program, prepareUnary, prepareArena, inputShape, outputShape, arenaElements, runUnary) where
 
 import Tensor
 import qualified NodeIndex as I
+import Runtime.Backend (runChecked)
 import Runtime.Memory (LiveRange(..), planWorkspace)
 import Runtime.Storage (validFloatCapacity)
 import Data.List (groupBy, sort)
@@ -82,6 +83,10 @@ single _ = Left "invalid output"
 data Program = Program NodeId Shape [Node] Tensor (Maybe Arena)
 data Arena = Arena Int [(NodeId,Int,Int)]
 
+inputShape, outputShape :: Program -> Shape
+inputShape (Program _ s _ _ _) = s
+outputShape (Program _ _ _ out _) = shape out
+
 arenaElements :: Program -> Maybe Int
 arenaElements (Program _ _ _ _ layout) = case layout of
     Just (Arena n _) -> Just n
@@ -131,9 +136,8 @@ prepare arena dims f = do
 
 -- Only the input payload changes. Keep the validated topology immutable.
 runUnary :: Program -> [Float] -> IO (Either String [Float])
-runUnary (Program i s rest out layout) xs
-    | length xs /= numel s = return (Left "compiled input size mismatch")
-    | otherwise = fmap single (case layout of
+runUnary (Program i s rest out layout) xs = runChecked (numel s) xs $
+    fmap single (case layout of
         Nothing -> execute ns [out]
         Just plan -> executeArena plan ns out)
   where ns = Node i s (Input xs):rest

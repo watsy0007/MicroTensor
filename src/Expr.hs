@@ -130,6 +130,10 @@ matmulShared a b = case (reverse (shape a), shape b) of
 lower :: Expr -> Graph Tensor
 lower = lowerIn 0 []
 
+-- Bind an existing graph input without creating an expression literal.
+lowerUnary :: (Expr -> Expr) -> Tensor -> Graph Tensor
+lowerUnary f = lower . f . Ref
+
 -- Each binding has a private cache. Only lexical arguments cross scopes.
 lowerIn :: Int -> [(Int,Tensor)] -> Expr -> Graph Tensor
 lowerIn depth scope e = fmap fst (go [] e)

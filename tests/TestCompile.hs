@@ -1,5 +1,6 @@
 module TestCompile (run) where
 import MicroTensor
+import qualified CompileContract as Contract
 import MicroTensor.Autodiff (grad)
 import qualified MicroTensor.Compile as C
 import Expr (lower)
@@ -52,6 +53,8 @@ run = do
     expect "through share" [4,8,12] (eval (grad (\t -> sumAll (twice (t*t))) x))
     expect "nested share" [3,6,9] (eval (share x (\a -> share (a+a) (\b -> a+b))))
     eval (share (vector []) (\_ -> 1)) >>= reject "strict share"
+    Contract.shapes "reference" C.compile C.inputShape C.outputShape
+    Contract.shapes "arena" C.compileArena C.inputShape C.outputShape
     compiled C.compile
     compiled C.compileArena
     p <- prepare C.compile [4] id
@@ -70,6 +73,7 @@ compiled compile = do
     expect "rebind gradient" [-4,0,16] (C.run p [-1,0,4])
     C.run p [1,2] >>= reject "short input"
     C.run p [1,2,3,4] >>= reject "long input"
+    Contract.oversized (C.run p)
     expect "reuse after error" [4,8,12] (C.run p [1,2,3])
     q <- build [] (\t -> t + 0)
     expect "slot distinct from zero" [7] (C.run q [7])
