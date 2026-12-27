@@ -11,6 +11,7 @@ testFFNPlan :: IO ()
 testFFNPlan = do
     testDAG
     testMemory
+    testSlotOrder
     ref <- newIORef ([] :: [String])
     let logOp msg = modifyIORef ref (\xs -> xs ++ [msg])
         unused = error "unexpected operation"
@@ -97,3 +98,18 @@ testMemory = do
     live <- either error return (liveTasks [0] [2] [Task 1 [0] (),Task 2 [1] (),Task 3 [0] ()])
     check (liveRanges [0] [2] [(i,ds) | Task i ds _ <- live] == [LiveRange 0 0 1,LiveRange 1 1 2,LiveRange 2 2 3])
     putStrLn "M724 MEMORY: 10/10 PASS"
+
+-- Exercise the same first-fit transitions used directly by StorageCPU.
+testSlotOrder :: IO ()
+testSlotOrder = do
+    let slots = [(32,4,2),(16,16,3),(0,16,1)]
+        check ok = unless ok (error "first-fit order or capacity changed")
+    check (allocateSlot 36 slots 4 8 8 == (16,36,[(16,16,8),(32,4,2),(0,16,1)]))
+    check (allocateSlot 36 slots 3 8 8 == (0,36,[(0,16,8),(32,4,2),(16,16,3)]))
+    check (allocateSlot 36 slots 1 2 4 == (36,40,(36,4,2):slots))
+    let ranges = [(LiveRange 9 0 2,8),(LiveRange 2 0 0,4),(LiveRange 5 1 1,2)]
+    check (planWorkspace ranges == Right (12,[(9,0),(2,8),(5,8)]))
+    check (planWorkspace (ranges ++ [(LiveRange 9 2 2,1)]) == Left "workspace: duplicate value")
+    check (planWorkspace [(LiveRange 0 0 0,maxBound),(LiveRange 1 1 1,1)] ==
+           Left "workspace: overflow")
+    putStrLn "C3.4.3 SLOT ORDER: 6/6 PASS"
