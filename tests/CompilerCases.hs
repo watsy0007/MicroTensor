@@ -3,7 +3,7 @@ import qualified Tensor as T
 import qualified Expr as E
 import qualified StorageCPU as S
 import Runtime.Plan
-import Compiler.Kernel
+import qualified Compiler.AOT as A
 import CasesFFN (ffnCases)
 
 cases :: [(String,T.Graph [T.Tensor],Bool)]
@@ -29,8 +29,4 @@ cases = [("rms-" ++ show r ++ "-" ++ show d, rms r d,True) | r <- [1,8,32,128], 
         return [y]
 
 plans = [(name, either error id (S.compileMany g), either error id (S.compileGenerated g), row) | (name,g,row) <- cases]
-launches = [either error id (lowerTask env t) | (_,_,Plan _ ts env _ _,_) <- plans, (t,_) <- ts, generated t]
-generated (Fused _ _ _) = True
-generated (Reduced _ _ _ _ _) = True
-generated (RowFused _ _ _ _ _ _ _) = True
-generated _ = False
+launches = concat [either error id (A.lowerPlan p) | (_,_,p,_) <- plans]

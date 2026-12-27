@@ -487,3 +487,55 @@ A single-element vector has shape `[1]`. Each run accepts exactly the product
 of the input dimensions in row-major order. Short and long lists return
 `Left "compiled input size mismatch"` before execution. Excess input is
 detected at the first extra cell, without consuming the rest of the list.
+
+### C3.5.4 Ahead-of-time Expr kernels
+
+`make test-aot` builds the source generator, compiles its C output, links an
+independent kernel table and checks generated execution against the reference
+CPU. It also writes `build/obj/tests/expr.metal` for inspection on macOS.
+The generator and consumer share the program definitions in `tests/AOTCases.hs`.
+
+```haskell
+import qualified MicroTensor as M
+import qualified MicroTensor.Compile.AOT as A
+
+program = A.compile [2,3] (\x -> x + M.sum 1 (x*x))
+
+main = case program of
+    Left msg -> error msg
+    Right p -> putStr (A.emitC [p])
+```
+
+Emit all programs for one binary together. Compile the resulting C file with
+`-ffp-contract=off` and link that object once with the CPU storage runtime.
+Include `native/generated_elementwise.h` when compiling the MicroHs consumer.
+See the TestAOT recipe in `mk/tests.mk`. In the consumer, import
+`MicroTensor.Compile.GeneratedCPU` qualified as G and reuse the same definition.
+
+```haskell
+runExample p = do
+    available <- G.linked p
+    if available then G.withSession p $ \s -> do
+        G.run s [1..6] >>= print
+        G.run s [6,5..1] >>= print
+    else error "regenerate the C kernel table"
+```
+
+A.compile constructs the host plan. A.launchCount counts generated calls
+before deduplication. A program consisting only of views or MatMul can have
+zero launches. The linked table uses structural kernel keys. Missing keys
+fail during preparation. Plain tasks continue using StorageCPU. The generator
+and ordinary NativeCPU applications do not link the generated symbols.
+
+| Operation | Route |
+|---|---|
+| Fused elementwise expressions | Generated scalar kernels |
+| Eligible rank-two last-axis reductions and row epilogues | Generated reduction or row kernels |
+| MatMul, copies, fills and remaining reductions | Existing CPU commands |
+| Aliased views | Host layout metadata |
+
+A.emitMetal emits the same kernel subset as Metal source. The current Expr
+API does not provide a Metal host runner, bindings or a complete GPU schedule.
+Row kernels require one SIMD group per row. Device buffer limits and 32-bit
+index bounds need checking before dispatch. This export is independent of
+the existing transformer Metal path.

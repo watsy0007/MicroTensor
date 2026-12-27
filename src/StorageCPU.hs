@@ -1,6 +1,6 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
 -- | Compile tensor graphs and manage CPU storage, bindings, persistent sessions and generated execution.
-module StorageCPU (compileGenerated, withGeneratedSession, Generated, runPersistentResult, nativeArgmax, nativeSample, compileMany, runPersistentManyInto, runManyInto, outputShapes, withPersistentBindings, PersistentSession, runPersistentInto, runPersistent, forcePlan, Plan, Session, Buffer, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
+module StorageCPU (withGeneratedBindings, compileGenerated, withGeneratedSession, Generated, runPersistentResult, nativeArgmax, nativeSample, compileMany, runPersistentManyInto, runManyInto, outputShapes, withPersistentBindings, PersistentSession, runPersistentInto, runPersistent, forcePlan, Plan, Session, Buffer, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
 import Tensor
 import NodeIndex (index, findIndex)
 import Runtime.Plan
@@ -204,10 +204,12 @@ withBorrowedBindings plan@(Plan _ ts _ _ _) bindings action = do
 -- execution, so closing a buffer before the session cannot cause a dangling read.
 data PersistentSession = PersistentSession Session [(Buffer,Int,Ptr Float)]
 withPersistentBindings :: Plan -> [(StorageId,Buffer)] -> (PersistentSession -> IO a) -> IO a
-withPersistentBindings = withPrepared preparePersistent
+withPersistentBindings = withGeneratedBindings (\_ _ _ _ -> return Nothing)
 
-preparePersistent :: Plan -> [(StorageId,Buffer)] -> (PersistentSession -> IO a) -> IO a
-preparePersistent plan@(Plan _ ts _ _ _) bindings action = do
+withGeneratedBindings :: Generated -> Plan -> [(StorageId,Buffer)] -> (PersistentSession -> IO a) -> IO a
+withGeneratedBindings gen = withPrepared (preparePersistent gen)
+
+preparePersistent gen plan@(Plan _ ts _ _ _) bindings action = do
     let keys = [(key,numel sh) | (Plain (Node _ sh (External key)),_) <- ts]
     unless (all ((==1) . length) (group (sort (map fst keys)))) (error "duplicate persistent external key")
     pins <- mapM (\(key,n) -> case lookup key bindings of
@@ -215,7 +217,7 @@ preparePersistent plan@(Plan _ ts _ _ _) bindings action = do
         Just b -> withPtr b n (\p -> return (b,n,p))) keys
     -- Duplicate physical buffers would deadlock when pinning.
     unless (all ((==1) . length) (group (sort [p | (_,_,p) <- pins]))) (error "aliased persistent bindings")
-    sessionBindingsMode 2 plan bindings $ \session -> action (PersistentSession session (sortBy (\(_,_,a) (_,_,b) -> compare a b) pins))
+    sessionBindingsGenerated gen 2 plan bindings $ \session -> action (PersistentSession session (sortBy (\(_,_,a) (_,_,b) -> compare a b) pins))
 
 withPins [] action = action
 withPins ((b,n,p):rest) action = withPtr b n $ \q ->

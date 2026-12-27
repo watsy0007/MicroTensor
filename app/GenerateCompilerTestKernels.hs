@@ -1,8 +1,14 @@
 module GenerateCompilerTestKernels where
 import CompilerCases
+import qualified AOTCases as E
+import qualified MicroTensor.Compile.AOT as A
 import Compiler.C
 import Compiler.Metal
 import System.Environment (getArgs)
 main = do
     args <- getArgs
-    putStr (if args == ["metal"] then emitMetal launches else emitC launches)
+    putStr (case args of
+        ["expr-c"] -> A.emitC E.programs
+        ["expr-metal"] -> A.emitMetal E.programs
+        ["metal"] -> emitMetal launches
+        _ -> emitC launches)

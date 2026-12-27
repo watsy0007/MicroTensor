@@ -109,3 +109,21 @@ $(eval $(call cpu_app,TestNativeCompile,$(STORAGE_H),,$(TEST_DIR)/native-compile
 .PHONY: test-native-compile
 test-native-compile: $(TEST_DIR)/native-compile
 	./$<
+
+# Use a separate table so a missing Expr kernel cannot match a graph fixture.
+$(TEST_DIR)/expr.c: $(TEST_DIR)/generate
+	$< expr-c > $@.tmp
+	mv $@.tmp $@
+$(TEST_DIR)/expr.metal: $(TEST_DIR)/generate
+	$< expr-metal > $@.tmp
+	mv $@.tmp $@
+$(TEST_DIR)/expr.o: $(TEST_DIR)/expr.c $(CP)/config
+	$(CC) -O3 -ffp-contract=off -MMD -MP -c $< -o $@
+$(CP)/TestAOT.c: tests/TestAOT.hs $(HS_SRC) $(TEST_SRC) $(OBJ_ROOT)/mhs.config $(TEST_DIR)/config
+	@mkdir -p $(@D)
+	$(MHS) -isrc -itests TestAOT -o$@.tmp.c
+	mv $@.tmp.c $@
+$(eval $(call cpu_app,TestAOT,$(STORAGE_H) native/generated_elementwise.h,,$(TEST_DIR)/test-aot,$(STORAGE) $(TEST_DIR)/expr.o,))
+.PHONY: test-aot
+test-aot: $(TEST_DIR)/test-aot $(TEST_DIR)/expr.metal
+	./$<

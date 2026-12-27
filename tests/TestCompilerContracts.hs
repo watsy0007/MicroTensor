@@ -12,14 +12,11 @@ import TestCost (testCost)
 import TestPrefillContract (testPrefillContract)
 import qualified Tensor as T
 import Data.List (isPrefixOf)
-import Compiler.Kernel
-import Compiler.C
+import Compiler.GeneratedCPU (prepare)
 import Runtime.Plan
 import qualified StorageCPU as S
 import Tensor (numel)
-import Foreign.C.String (CString,withCString)
 import Foreign.Ptr (Ptr)
-import Foreign.Storable (peekElemOff)
 import Foreign.Marshal.Array (withArray)
 import Data.Int (Int64)
 import Control.Monad (when, unless,replicateM_)
@@ -32,18 +29,9 @@ traceStage verbose msg = do
     when verbose $ do
         hPutStrLn stderr msg
         hFlush stderr
-foreign import ccall "mt_m61_find" findKernel :: CString -> IO Int64
-foreign import ccall "mt_m61_run" runKernel :: Int64 -> Ptr Float -> Ptr (Ptr Float) -> Int64 -> IO ()
 foreign import ccall "mt_m64_compare"
     compareNative :: Ptr Float -> Ptr Float -> Int64 -> IO Int64
 
-prepare :: S.Generated
-prepare env task out table = do
-    k@(Launch n slots _) <- either error return (lowerTask env task)
-    i <- withCString (kernelKey k) findKernel
-    unless (i >= 0) (error "missing AOT kernel")
-    ps <- mapM (peekElemOff table) slots
-    return (Just (withArray ps (\t -> runKernel i out t (fromIntegral n))))
 withBuffers [] f = f []
 withBuffers (n:ns) f = S.withBuffer n $ \b -> withBuffers ns (\bs -> f (b:bs))
 main = do
