@@ -77,3 +77,8 @@ bench-tensor:
 	@mkdir -p build
 	$(MHS) -isrc -itests BenchTensor -obuild/bench-tensor
 	$(PYTHON) tools/bench-tensor.py
+
+# Keep benchmarks serial even if an outer make enables parallel jobs.
+.PHONY: validate-c33
+validate-c33:
+	$(MAKE) -j1 test-ad graph test-cpu-stack validate-m10 validate-c31 bench-expr bench-tensor bench-c31
