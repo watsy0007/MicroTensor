@@ -1,5 +1,6 @@
 module TestAutodiff where
 import Tensor
+import qualified NodeIndex as I
 import CPU (runCPU)
 import Autodiff
 import Expr (Expr(Ref), lower, (|@|))
@@ -67,6 +68,14 @@ finite = do
 
 main :: IO ()
 main = do
+    let keys = [0,2,5,9,15,20]
+        original = I.index [(i,i) | i <- keys]
+        updated = I.replace 0 7 (I.replace 9 8 (I.replace 20 6 original))
+    if map (flip I.findIndex original) keys == map Just keys &&
+       map (flip I.findIndex updated) keys == map Just [7,2,5,8,15,6] &&
+       I.findIndex 3 updated == Nothing && I.findIndex 21 updated == Nothing
+        then putStrLn "persistent sparse node index PASS"
+        else error "incorrect node index"
     TestPublicMath.run
     TestFunctionalAD.run
     TestCompile.run
@@ -161,6 +170,19 @@ main = do
                 t <- add a b >>= add c
                 add t d
             _ -> failGraph "wrong gradient count"
+    expect "targets after loss" [] [4] $ do
+        x <- scalar 2
+        loss <- mul x x
+        later <- add loss x
+        ds <- gradients loss [later,x,later]
+        case ds of
+            [a,b,c] -> add a b >>= add c
+            _ -> failGraph "wrong gradient count"
+    expect "empty target list" [] [5] $ do
+        x <- scalar 5
+        ds <- gradients x []
+        check (null ds) "unexpected adjoints"
+        return x
     expect "inactive maximum" [] [3] $ do
         x <- scalar 2
         m <- input [2] [1,3] >>= maxAlong 0 >>= reshape []

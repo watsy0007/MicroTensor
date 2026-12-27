@@ -2,6 +2,8 @@
 module Autodiff (grad, gradients, vjp) where
 
 import Tensor
+import Data.List (foldl')
+import NodeIndex (index, findIndex, replace)
 import Control.Monad (foldM)
 
 grad :: Tensor -> Tensor -> Graph Tensor
@@ -18,31 +20,38 @@ vjp :: Tensor -> Tensor -> [Tensor] -> Graph [Tensor]
 vjp y seed xs = do
     check (shape seed == shape y) "vjp seed shape mismatch"
     tape <- graphTape (y:seed:xs)
-    let refs = [(nodeId t,t) | (t,_) <- tape]
-        wanted = map nodeId xs
-        -- Mark descendants of requested nodes, then follow only paths
-        -- reached by the reverse sweep. Constant branches need no adjoints.
-        mark ids (t,op)
-            | nodeId t `elem` wanted || any (`elem` ids) (opRefs op) = nodeId t:ids
-            | otherwise = ids
-        active = foldl mark [] (reverse tape)
-        get i = case lookup i refs of
+    -- graphTape is newest first. Build fixed-key indices in ascending order.
+    let forward = reverse tape
+        refs = index [(nodeId t,t) | (t,_) <- forward]
+        slots x = index [(nodeId t,x) | (t,_) <- forward]
+        targets = foldl' (\m t -> replace (nodeId t) True m) (slots False) xs
+        mark m (t,op)
+            | any (\i -> findIndex i m == Just True) (opRefs op) =
+                replace (nodeId t) True m
+            | otherwise = m
+        active = foldl' mark targets forward
+        needed i = findIndex i active == Just True
+        get i = case findIndex i refs of
             Just x -> x
             Nothing -> error "invalid graph tape"
-        step env (t,op) = case lookup (nodeId t) env of
-            Just d | any (`elem` active) (opRefs op) ->
+        adjoint i env = case findIndex i env of
+            Just d -> d
+            Nothing -> error "invalid adjoint slot"
+        step env (t,op) = case adjoint (nodeId t) env of
+            Just d | any needed (opRefs op) ->
                 foldM accumulate env (pull get t op d)
             _ -> return env
         accumulate env (i,build)
-            | i `notElem` active = return env
+            | not (needed i) = return env
             | otherwise = do
                 dx <- build >>= sumTo (shape (get i))
-                total <- case lookup i env of
+                total <- case adjoint i env of
                     Nothing -> return dx
                     Just old -> add old dx
-                return ((i,total):env)
-    result <- foldM step [(nodeId y,seed)] tape
-    mapM (\x -> case lookup (nodeId x) result of
+                return (replace i (Just total) env)
+    let initial = replace (nodeId y) (Just seed) (slots Nothing)
+    result <- foldM step initial tape
+    mapM (\x -> case adjoint (nodeId x) result of
         Just dx -> return dx
         Nothing -> fill (shape x) 0) xs
 
