@@ -7,6 +7,7 @@ data Expr = Ref Tensor | Lit Float | U Unary Expr | B Binary Expr Expr
           | SumE Int Expr | MaxE Int Expr | MeanE Int Expr
           | MatMulE Expr Expr | LinearE Expr Expr
           | ReshapeE Shape Expr | PermuteE [Int] Expr | ExpandE Shape Expr
+          | ArrayE Shape [Float] | InvalidE String | SumAllE Expr
 
 -- Same precedence as elementwise multiplication. Both operands are matrices.
 infixl 7 |@|
@@ -53,9 +54,15 @@ sqrtE = sqrt
 logE = log
 
 -- Structural sharing within one pure expression. Do not equate signed zeros.
+sameFloat :: Float -> Float -> Bool
+sameFloat a b = a == b && (a /= 0 || 1/a == 1/b)
+
 same :: Expr -> Expr -> Bool
 same (Ref a) (Ref b) = a == b
-same (Lit a) (Lit b) = a == b && (a /= 0 || 1/a == 1/b)
+same (Lit a) (Lit b) = sameFloat a b
+same (ArrayE s xs) (ArrayE t ys) =
+    s == t && length xs == length ys && and (zipWith sameFloat xs ys)
+same (SumAllE x) (SumAllE y) = same x y
 same (U u a) (U v b) = u == v && same a b
 same (B u a b) (B v c d) = u == v && same a c && same b d
 same (SumE i a) (SumE j b) = i == j && same a b
@@ -80,6 +87,9 @@ lower e = fmap fst (go [] e)
             return (t,(x,t):env')
     build env (Ref t) = return (t,env)
     build env (Lit x) = do t <- scalar x; return (t,env)
+    build env (InvalidE msg) = failGraph msg
+    build env (ArrayE s xs) = do t <- input s xs; return (t,env)
+    build env (SumAllE x) = one env x total
     build env (U op x) = one env x (unary op)
     build env (B op x y) = two env x y (binary op)
     build env (MatMulE x y) = two env x y matmul
@@ -90,6 +100,11 @@ lower e = fmap fst (go [] e)
     build env (SumE axis x) = one env x (sumAlong axis)
     build env (MaxE axis x) = one env x (maxAlong axis)
     build env (MeanE axis x) = one env x (meanAlong axis)
+    -- Flatten in logical row-major order, including non-contiguous views.
+    total t = case shape t of
+        [] -> return t
+        [_] -> sumAlong 0 t >>= reshape []
+        s -> reshape [numel s] t >>= sumAlong 0 >>= reshape []
     one env x f = do
         (a,e1) <- go env x
         t <- f a

@@ -1,0 +1,33 @@
+-- | Pure expressions for small, immutable array literals.
+module MicroTensor
+    ( Expr, Shape, scalar, vector, matrix, tensor, sumAll, (|@|), eval ) where
+
+import Tensor (Shape)
+import Expr (Expr(..), lower, (|@|))
+import CPU (runCPU)
+
+scalar :: Float -> Expr
+scalar = Lit
+
+vector :: [Float] -> Expr
+vector xs = tensor [length xs] xs
+
+matrix :: [[Float]] -> Expr
+matrix [] = InvalidE "matrix: expected at least one row"
+matrix rows@(first:rest)
+    | cols == 0 = InvalidE "matrix: empty row"
+    | any (\row -> length row /= cols) rest = InvalidE "matrix: unequal row lengths"
+    | otherwise = tensor [length rows,cols] (concat rows)
+  where cols = length first
+
+-- | Dimensions followed by flat row-major data. Tensor.input checks the size.
+tensor :: Shape -> [Float] -> Expr
+tensor = ArrayE
+
+-- | Reduce all elements to shape []. A scalar is unchanged.
+sumAll :: Expr -> Expr
+sumAll = SumAllE
+
+-- | Reference CPU evaluation. A scalar result has one element.
+eval :: Expr -> IO (Either String [Float])
+eval = runCPU . lower

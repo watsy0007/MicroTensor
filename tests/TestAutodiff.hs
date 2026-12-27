@@ -5,6 +5,7 @@ import Autodiff
 import Expr (Expr(Ref), lower, (|@|))
 import qualified Expr as E
 import NN (linearE)
+import qualified MicroTensor as M
 import GradientCheck (checkVJP)
 
 evaluate :: Graph Tensor -> IO [Float]
@@ -62,6 +63,7 @@ finite = do
 
 main :: IO ()
 main = do
+    literalTests
     expect "expr matrix transpose" [2,2] [14,32,32,77] $ do
         x <- input [2,3] [1..6]
         lower (Ref x |@| E.transposeE (Ref x))
@@ -154,3 +156,41 @@ main = do
         m <- input [2] [1,3] >>= maxAlong 0 >>= reshape []
         mul x m >>= (\y -> grad y x)
     finite
+
+literalTests :: IO ()
+literalTests = do
+    let x = M.vector [1,2,3]
+        y = M.vector [4,5,6]
+        z = x * y + 2
+        a = M.matrix [[1,2,3],[4,5,6]]
+    expect "literal vector" [3] [6,12,20] (lower z)
+    expect "literal scalar" [] [3] (lower (M.sumAll (M.scalar 3)))
+    expect "literal matrix" [2,1] [14,32] (lower (a |@| M.matrix [[1],[2],[3]]))
+    expect "literal tensor" [1,2,2] [2,3,4,5] (lower (M.tensor [1,2,2] [1..4] + 1))
+    expect "total transpose" [] [21] (lower (M.sumAll (E.transposeE a)))
+    expect "total expanded" [] [12] (lower (M.sumAll (E.expandE [2,3] x)))
+    expect "total gradient" [3] [4,5,6] $ do
+        t <- input [3] [1,2,3]
+        loss <- lower (M.sumAll (Ref t * y + 2))
+        grad loss t
+    expect "literal sharing" [3] [2,4,6] $ do
+        out <- lower (x + M.vector [1,2,3])
+        tape <- graphTape [out]
+        check (length [() | (_,Input _) <- tape] == 1) "literal not shared"
+        return out
+    expect "literal signed zero" [1] [0] $ do
+        out <- lower (M.vector [0] + M.vector [negate 0])
+        tape <- graphTape [out]
+        check (length [() | (_,Input _) <- tape] == 2) "merged signed zero"
+        return out
+    reject "empty vector" (lower (M.vector []))
+    reject "empty matrix" (lower (M.matrix []))
+    reject "empty row" (lower (M.matrix [[]]))
+    reject "ragged matrix" (lower (M.matrix [[1,2],[3],[4,5,6]]))
+    reject "tensor invalid size" (lower (M.tensor [2,2] [1..3]))
+    reject "tensor zero axis" (lower (M.tensor [2,0] []))
+    reject "literal prefix mismatch" (lower (x + M.tensor [3] [1,2]))
+    result <- M.eval (M.sumAll z)
+    case result of
+        Right [38] -> putStrLn "literal eval PASS"
+        _ -> error (show result)

@@ -177,3 +177,28 @@ block gate up down x = lower (ffn (Ref gate) (Ref up) (Ref down) (Ref x))
 The operator |@| and transposeE require rank 2. For explicit views use
 reshapeE, permuteE and expandE. These operations lower to existing graph
 primitives and use the same reverse pass. Run make test-ad and make test.
+
+## M10.2 Array literals and total reduction
+
+```haskell
+import MicroTensor
+
+x = vector [1,2,3]
+y = vector [4,5,6]
+z = x * y + 2
+loss = sumAll z
+
+main = eval loss >>= print  -- Right [38.0]
+```
+
+Use scalar 2 for a scalar, matrix [[1,2],[3,4]] for a rectangular matrix,
+or tensor [2,2] [1..4] for flat row-major data. Eval runs the reference
+CPU and returns Either String [Float] in IO. Invalid sizes, ragged rows
+and empty dimensions fail during lowering. Shape [] holds one scalar.
+The total reduction sums in logical row-major order and returns shape [].
+
+These constructors describe small immutable constants. Equal literals can
+share a node within one lower call. For independent differentiation targets
+create distinct Tensor.input handles and use Expr.Ref. Large model weights
+should continue to use the existing storage path. Run make test-ad for
+the expression and gradient tests.
