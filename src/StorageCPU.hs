@@ -2,6 +2,7 @@
 -- | Compile tensor graphs and manage CPU storage, bindings, persistent sessions and generated execution.
 module StorageCPU (compileGenerated, withGeneratedSession, Generated, runPersistentResult, nativeArgmax, nativeSample, compileMany, runPersistentManyInto, runManyInto, outputShapes, withPersistentBindings, PersistentSession, runPersistentInto, runPersistent, forcePlan, Plan, Session, Buffer, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
 import Tensor
+import NodeIndex (index, findIndex)
 import Runtime.Plan
 import Runtime.Dependency (useCounts, reachable)
 import Runtime.Memory (allocateSlot)
@@ -89,14 +90,6 @@ deps (Plain (Node _ _ op)) = opRefs op
 deps (Fused _ _ e) = leaves e
 deps (Reduced _ _ _ _ e) = leaves e
 deps (RowFused _ _ _ _ e r ep) = leaves e ++ filter (/= r) (leaves ep)
-data Index a = Empty | Branch Int a (Index a) (Index a)
-index xs = fst (build (length xs) xs) where
-    build 0 ys = (Empty,ys)
-    build n ys = let (l,(k,v):zs)=build (n `div` 2) ys
-                     (r,rest)=build (n-n `div` 2-1) zs
-                 in (Branch k v l r,rest)
-findIndex _ Empty = Nothing
-findIndex k (Branch i v l r) | k==i = Just v | k<i = findIndex k l | otherwise = findIndex k r
 groupByKey = groupBy (\a b -> fst a == fst b)
 get i xs = case lookup i xs of Just x -> x; Nothing -> error "invalid plan reference"
 -- Fuse only single-consumer elementwise nodes; cap expression size to bound interpreter overhead.
