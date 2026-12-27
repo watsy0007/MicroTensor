@@ -5,7 +5,8 @@ import Foreign.Ptr (Ptr)
 import Foreign.Marshal.Array (mallocArray)
 import Foreign.Marshal.Alloc (free)
 import Foreign.Storable (peekElemOff, pokeElemOff)
-import Control.Exception (bracket)
+import Control.Exception (bracket, mask_)
+import Data.IORef (newIORef, readIORef, modifyIORef')
 import Data.List (foldl')
 
 -- Borrow view. All allocations owned by the enclosing execution scope.
@@ -51,7 +52,6 @@ bin Mul = (*)
 bin Div = (/)
 
 -- Reference backend deliberately uses one allocation per materialized node.
--- Nested brackets guarantee cleanup on normal return and synchronous exceptions.
 runCPU :: Graph Tensor -> IO (Either String [Float])
 runCPU g = do
     result <- runCPUMany (fmap (:[]) g)
@@ -77,16 +77,28 @@ prepareUnary dims f = do
 runUnary :: Program -> [Float] -> IO (Either String [Float])
 runUnary (Program i s rest out) xs
     | length xs /= numel s = return (Left "compiled input size mismatch")
-    | otherwise = fmap single (execute (Node i s (Input xs):rest) [] [out])
+    | otherwise = fmap single (execute (Node i s (Input xs):rest) [out])
 
 -- Read all requested views before leaving the allocation brackets.
 runCPUMany :: Graph [Tensor] -> IO (Either String [[Float]])
 runCPUMany g = case runGraphMany g of
     Left e -> return (Left e)
-    Right (outs, ns) -> execute ns [] outs
+    Right (outs, ns) -> execute ns outs
 
-execute :: [Node] -> Env -> [Tensor] -> IO (Either String [[Float]])
-execute [] env outs = case mapM findView outs of
+-- Each nested catch consumes a native stack frame in MicroHs. Own all
+-- materialized buffers in one execution scope, including aliased views.
+execute :: [Node] -> [Tensor] -> IO (Either String [[Float]])
+execute ns outs = bracket (newIORef []) release $ \owned -> do
+    let alloc n = mask_ $ do
+            p <- mallocArray n
+            modifyIORef' owned (p:)
+            return p
+    walk alloc ns [] outs
+  where
+    release owned = readIORef owned >>= mapM_ free
+
+walk :: (Int -> IO (Ptr Float)) -> [Node] -> Env -> [Tensor] -> IO (Either String [[Float]])
+walk _ [] env outs = case mapM findView outs of
     Nothing -> return (Left "missing output")
     Just views -> fmap Right (mapM readView views)
     where
@@ -96,7 +108,7 @@ execute [] env outs = case mapM findView outs of
             | i == n    = return (reverse acc)
             | otherwise = do x <- readFlat v i; x `seq` collect v (i+1) n (x:acc)
 
-execute (Node i s op:rest) env out = case op of
+walk alloc (Node i s op:rest) env out = case op of
         Permute axes a -> let View p _ st off = get a in next (View p s (map (st !!) axes) off)
         Expand a -> next (expandView s (get a))
         Reshape a -> let v@(View p old st off) = get a in
@@ -114,8 +126,9 @@ execute (Node i s op:rest) env out = case op of
                 foldIO k (\acc t -> do x <- readAt va [row, t]; y <- readAt vb [t, col]; return (acc + x*y)) 0
     where
         get a = case lookup a env of Just v -> v; Nothing -> error "invalid graph reference"
-        next v = execute rest ((i, v):env) out
-        allocate f = bracket (mallocArray (numel s)) free $ \p -> do
+        next v = walk alloc rest ((i, v):env) out
+        allocate f = do
+            p <- alloc (numel s)
             f p
             next (View p s (strides s) 0)
         materialize f = allocate $ \p -> loop (numel s) $ \j -> f j >>= pokeElemOff p j

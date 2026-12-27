@@ -56,3 +56,18 @@ validate-m10:
 	@mkdir -p build
 	$(MHS) -isrc -itests ValidateM10 -obuild/validate-m10
 	$(PYTHON) tools/validate-m10.py
+
+.PHONY: validate-c31 bench-c31
+build/validate-c31: $(HS_SRC) $(TEST_SRC) $(OBJ_ROOT)/mhs.config
+	@mkdir -p build
+	$(MHS) -isrc -itests ValidateC31 -o$@
+
+validate-c31 bench-c31: build/validate-c31
+	./build/validate-c31 guards
+	$(PYTHON) tools/validate-c31.py $(if $(filter bench-c31,$@),--large)
+
+.PHONY: test-cpu-stack
+test-cpu-stack:
+	@mkdir -p build
+	$(MHS) -isrc -itests TestCPUStack -obuild/test-cpu-stack
+	ulimit -s 2048 && ./build/test-cpu-stack
