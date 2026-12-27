@@ -56,9 +56,7 @@ matmul = (|@|)
 -- | Lower the first expression once. Its handle is local to the continuation.
 -- This is a strict binding at graph construction time, even if unused.
 share :: Expr -> (Expr -> Expr) -> Expr
-share x body = DeferredE (do
-    t <- lower x
-    lower (body (Ref t)))
+share = ShareE
 
 -- | Reference CPU evaluation. A scalar result has one element.
 eval :: Expr -> IO (Either String [Float])

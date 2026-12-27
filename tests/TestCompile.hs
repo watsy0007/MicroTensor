@@ -23,6 +23,20 @@ run = do
         twice x = share x (\y -> y + y)
         x = vector [1,2,3]
         shared = twice (grad loss x)
+    -- A captured argument and the innermost binder can have equal values.
+    let nested a = share 2 (\b -> share 4 (\_ -> a) - share 4 (\_ -> b))
+        mixed a = grad (\b -> a*b) a - grad (\b -> b*b) a
+        repeated t = let d = grad loss t in d+d
+    expect "distinct lexical captures" [1] (eval (grad nested 2))
+    expect "different nested gradients" [-1] (eval (grad mixed 3))
+    expect "share vs gradient" [3] (eval (share 3 (\a -> a*a) - grad (\b -> b*b) 3))
+    expect "automatic gradient sharing" [4,8,12] (eval (repeated x))
+    case runGraph (lower (repeated x)) of
+        Right (_,ns) | length [() | Node _ _ (Input _) <- ns] == 1 ->
+            putStrLn "automatic single gradient input PASS"
+        _ -> error "automatic gradient lowered twice"
+    let signed z = share 1 (\a -> a / scalar z)
+    expect "signed zero in binding body" [1/0] (eval (signed 0 - signed (negate 0)))
     expect "shared gradient" [4,8,12] (eval shared)
     case runGraph (lower shared) of
         Right (_,ns) | length [() | Node _ _ (Input _) <- ns] == 1 ->

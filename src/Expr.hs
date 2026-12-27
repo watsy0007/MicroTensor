@@ -2,13 +2,15 @@
 module Expr where
 import Prelude hiding (exp, log, sqrt, sum, maximum)
 import Tensor
+import qualified Autodiff as AD
 
 data Expr = Ref Tensor | Lit Float | U Unary Expr | B Binary Expr Expr
           | SumE Int Expr | MaxE Int Expr | MeanE Int Expr
           | MatMulE Expr Expr | LinearE Expr Expr
           | ReshapeE Shape Expr | PermuteE [Int] Expr | ExpandE Shape Expr
           | ArrayE Shape [Float] | InvalidE String | SumAllE Expr | MeanAllE Expr
-          | DeferredE (Graph Tensor)
+          | ShareE Expr (Expr -> Expr) | GradE Expr (Expr -> Expr)
+          | BoundE Int
 
 -- Same precedence as elementwise multiplication. The right operand is a vector or shared matrix.
 infixl 7 |@|
@@ -64,25 +66,32 @@ sameArray [] [] = True
 sameArray (x:xs) (y:ys) = sameFloat x y && sameArray xs ys
 sameArray _ _ = False
 
-same :: Expr -> Expr -> Bool
-same (Ref a) (Ref b) = a == b
-same (Lit a) (Lit b) = sameFloat a b
-same (ArrayE s xs) (ArrayE t ys) =
-    s == t && sameArray xs ys
-same (MeanAllE x) (MeanAllE y) = same x y
-same (SumAllE x) (SumAllE y) = same x y
-same (U u a) (U v b) = u == v && same a b
-same (B u a b) (B v c d) = u == v && same a c && same b d
-same (SumE i a) (SumE j b) = i == j && same a b
-same (MaxE i a) (MaxE j b) = i == j && same a b
-same (MeanE i a) (MeanE j b) = i == j && same a b
-same (MatMulE a b) (MatMulE c d) = same a c && same b d
-same (LinearE a b) (LinearE c d) = same a c && same b d
-same (ReshapeE s x) (ReshapeE t y) = s == t && same x y
-same (PermuteE s x) (PermuteE t y) = s == t && same x y
-same (ExpandE s x) (ExpandE t y) = s == t && same x y
--- Deferred graph actions have no structural equality.
-same _ _ = False
+-- Compare bodies under the same fresh lexical level. Nested binders
+-- increment the level so a capture cannot alias the inner argument.
+sameAt :: Int -> Expr -> Expr -> Bool
+sameAt depth = same
+  where
+    bodies f g = let v = BoundE depth in sameAt (depth+1) (f v) (g v)
+    same (BoundE i) (BoundE j) = i == j
+    same (ShareE a f) (ShareE b g) = same a b && bodies f g
+    same (GradE a f) (GradE b g) = same a b && bodies f g
+    same (Ref a) (Ref b) = a == b
+    same (Lit a) (Lit b) = sameFloat a b
+    same (ArrayE s xs) (ArrayE t ys) =
+        s == t && sameArray xs ys
+    same (MeanAllE x) (MeanAllE y) = same x y
+    same (SumAllE x) (SumAllE y) = same x y
+    same (U u a) (U v b) = u == v && same a b
+    same (B u a b) (B v c d) = u == v && same a c && same b d
+    same (SumE i a) (SumE j b) = i == j && same a b
+    same (MaxE i a) (MaxE j b) = i == j && same a b
+    same (MeanE i a) (MeanE j b) = i == j && same a b
+    same (MatMulE a b) (MatMulE c d) = same a c && same b d
+    same (LinearE a b) (LinearE c d) = same a c && same b d
+    same (ReshapeE s x) (ReshapeE t y) = s == t && same x y
+    same (PermuteE s x) (PermuteE t y) = s == t && same x y
+    same (ExpandE s x) (ExpandE t y) = s == t && same x y
+    same _ _ = False
 
 -- Collapse leading axes into rows. Only axes introduced for vectors
 -- disappear, so original singleton batch and matrix axes survive.
@@ -103,14 +112,28 @@ matmulShared a b = case (reverse (shape a), shape b) of
 -- The environment caches structurally equal subexpressions within this call.
 -- Traverse left before right to preserve graph construction order.
 lower :: Expr -> Graph Tensor
-lower e = fmap fst (go [] e)
+lower = lowerIn 0 []
+
+-- Each binding has a private cache. Only lexical arguments cross scopes.
+lowerIn :: Int -> [(Int,Tensor)] -> Expr -> Graph Tensor
+lowerIn depth scope e = fmap fst (go [] e)
   where
-    go env x = case [t | (k,t) <- env, same k x] of
+    go env x = case [t | (k,t) <- env, sameAt depth k x] of
         t:_ -> return (t,env)
         [] -> do
             (t,env') <- build env x
             return (t,(x,t):env')
-    build env (DeferredE action) = do t <- action; return (t,env)
+    body = lowerBody depth scope
+    build env (BoundE i) = case lookup i scope of
+        Just t -> return (t,env)
+        Nothing -> failGraph "unbound expression variable"
+    build env (ShareE x f) = do
+        t <- lowerIn depth scope x >>= body f
+        return (t,env)
+    build env (GradE x f) = do
+        source <- lowerIn depth scope x
+        (_,dx) <- differentiate source (body f)
+        return (dx,env)
     build env (Ref t) = return (t,env)
     build env (Lit x) = do t <- scalar x; return (t,env)
     build env (InvalidE msg) = failGraph msg
@@ -141,3 +164,14 @@ lower e = fmap fst (go [] e)
         (b,e2) <- go e1 y
         t <- f a b
         return (t,e2)
+
+lowerBody :: Int -> [(Int,Tensor)] -> (Expr -> Expr) -> Tensor -> Graph Tensor
+lowerBody depth scope f arg = lowerIn (depth+1) ((depth,arg):scope) (f (BoundE depth))
+
+-- Even a captured argument with the same value needs its own AD target.
+differentiate :: Tensor -> (Tensor -> Graph Tensor) -> Graph (Tensor,Tensor)
+differentiate source body = do
+    arg <- reshape (shape source) source
+    loss <- body arg
+    dx <- AD.grad loss arg
+    return (loss,dx)

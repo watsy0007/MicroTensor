@@ -9,7 +9,7 @@ for mode, n, count in [
     ("tree", 12, 13), ("shared-tree", 12, 13),
     ("tree", 16, 17), ("shared-tree", 16, 17),
     ("array", 32768, 2),
-    ("gradient", 6, 511), ("shared-gradient", 6, 13),
+    ("gradient", 6, 13), ("shared-gradient", 6, 13),
 ]:
     samples = []
     for _ in range(6):

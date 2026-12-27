@@ -24,22 +24,23 @@ def measure(mode, task, n, expected, repeats):
     cmd = ["build/validate-c31", mode, task, str(n)]
     builds, eager, runs = [], [], []
     peak = 0.0
+    outputs = []
     for _ in range(repeats):
         lines = subprocess.check_output(cmd, text=True, timeout=120).splitlines()
         if len(lines) != 7:
             raise RuntimeError(f"unexpected output for {cmd}: {lines}")
         nodes, products, build = ast.literal_eval(lines[0])
-        # M10 topology snapshot. Update explicitly when sharing changes.
-        copies = 2 if mode == "plain" and task != "forward" else 1
+        # Both forms must lower to the explicit-sharing baseline.
         target = {"forward": (32*n + 1, 3*n),
-                  "loss": (copies*(32*n + 1) + 6, copies*3*n),
-                  "grad": (copies*70*n + 16, copies*6*n)}[task]
+                  "loss": (32*n + 7, 3*n),
+                  "grad": (70*n + 16, 6*n)}[task]
         if (nodes, products) != target:
             raise RuntimeError(f"{cmd}: got {(nodes, products)}, expected {target}")
         builds.append(build)
         for i, line in enumerate(lines[1:]):
             (direct, a), (reuse, b) = ast.literal_eval(line)
             np.testing.assert_array_equal(a, b)
+            outputs.append(a)
             ref = expected[i % len(expected)]
             if np.shape(a) != ref.shape or not np.isfinite(a).all():
                 raise ValueError(f"{cmd}: invalid result {a}")
@@ -50,6 +51,7 @@ def measure(mode, task, n, expected, repeats):
                 runs.append(reuse)
     times = " ".join(f"{median(t)/1e9:9.3f}" for t in (builds, eager, runs))
     print(f"{mode:5} {task:7} {n:2} {nodes:5} {products:4} {times} {peak:.3g}", flush=True)
+    return np.asarray(outputs, dtype=np.float32)
 
 
 def main():
@@ -61,10 +63,15 @@ def main():
     for n in ((16, 32) if args.large else (1, 2, 4, 8)):
         for task in ("forward", "loss", "grad"):
             expected = reference(task, n)
-            for mode in (("share",) if task == "forward" else ("share", "plain")):
-                measure(mode, task, n, expected, 3 if args.large else 1)
+            repeats = 3 if args.large else 1
+            shared = measure("share", task, n, expected, repeats)
+            count += 1
+            if task != "forward":
+                plain = measure("plain", task, n, expected, repeats)
+                np.testing.assert_array_equal(plain.view(np.uint32), shared.view(np.uint32),
+                                              err_msg=f"{task} depth {n}")
                 count += 1
-    print(f"C3.1 M10 baseline: {count} cases PASS")
+    print(f"C3.2 sharing: {count} cases PASS")
 
 
 if __name__ == "__main__":

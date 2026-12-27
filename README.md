@@ -313,7 +313,8 @@ Only uses of the bound argument contribute to its derivative. Equal
 literals captured by the function remain independent.
 
 - grad returns an expression with the argument's shape. Errors surface at
-  lowering. Separate deferred gradients are not deduplicated.
+  lowering. Within one scope, repeated gradients with structurally equal
+  arguments and bodies can reuse the same result.
 - valueAndGrad executes one reference CPU graph and returns
   IO (Either String (Float, [Float])). The gradient is flat and row-major.
 - Existing reverse rules apply. Active paths through maximum, including
@@ -339,11 +340,16 @@ main = case C.compile [3] (twice . grad loss) of
         C.run p [-1,0,4] >>= print  -- Right [-4.0,0.0,16.0]
 ```
 
-Use share at a fan-out where a large subtree or deferred gradient would
-otherwise be revisited. It lowers the argument once, even if unused, and
-passes a graph-local reference to the body. Separate share calls do not
-share a cache. Ordinary Haskell let bindings still use structural comparison.
-For example, use twice at each step of repeated doubling.
+Since C3.2, a repeated expression such as `let y = model x in meanAll (y*y)`
+can share a sequential model without a final explicit binding. The compiler
+compares share and grad bodies using lexical variable levels. Captured
+variables retain their original levels. Each grad argument still gets a
+fresh differentiation target when lowered.
+
+Explicit share lowers its input even when unused and starts a fresh cache
+for its body. Keep it at layer boundaries or in repeated doubling to bound
+structural comparison costs. No operation is reassociated. Sharing can
+change FP32 adjoint accumulation relative to a previously duplicated graph.
 
 C.compile lowers and validates a single-input function once. Keep the opaque
 Program and call C.run with flat row-major values matching the fixed shape.
