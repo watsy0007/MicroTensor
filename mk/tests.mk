@@ -100,3 +100,12 @@ bench-cpu-arena:
 	@mkdir -p build
 	$(MHS) -isrc -itests BenchCPUArena -obuild/bench-cpu-arena
 	./build/bench-cpu-arena
+
+$(CP)/TestNativeCompile.c: tests/TestNativeCompile.hs $(HS_SRC) $(TEST_SRC) $(OBJ_ROOT)/mhs.config $(TEST_DIR)/config
+	@mkdir -p $(@D)
+	$(MHS) -isrc -itests TestNativeCompile -o$@.tmp.c
+	mv $@.tmp.c $@
+$(eval $(call cpu_app,TestNativeCompile,$(STORAGE_H),,$(TEST_DIR)/native-compile,$(STORAGE),))
+.PHONY: test-native-compile
+test-native-compile: $(TEST_DIR)/native-compile
+	./$<

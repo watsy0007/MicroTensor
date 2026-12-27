@@ -411,3 +411,34 @@ can become expensive. The sequential cases also cover depth 8.
   graph with a fresh input. Both execution columns show median process
   CPU times over five calls after one warm-up. Timings are diagnostic,
   with no speed threshold. They do not measure native kernels or Metal.
+
+## C3.5.1 Native CPU sessions for expressions
+
+Use `MicroTensor.Compile` for reference execution. Its optional `compileArena`
+plans FP32 buffer reuse and keeps the same `run` interface. For repeated native
+execution, link the storage, session and kernels C objects as shown by
+`make test-native-compile`. Reference-only programs keep their existing build.
+
+```haskell
+import MicroTensor
+import MicroTensor.Autodiff (grad)
+import qualified MicroTensor.Compile.NativeCPU as N
+
+main = case N.compile [3] (grad (\x -> sumAll (x*x))) of
+    Left err -> putStrLn err
+    Right p -> N.withSession p $ \s -> do
+        N.run s [1,2,3] >>= print    -- Right [2.0,4.0,6.0]
+        N.run s [-1,0,4] >>= print   -- Right [-2.0,0.0,8.0]
+```
+
+Compile once per input shape. The immutable program holds a StorageCPU plan.
+Each session owns a separate input buffer and prepared commands. Use the session
+only inside its callback. Each run checks the flat input length, copies it into
+the session and returns a flat row-major result. An input length error leaves
+the session reusable. Calls on one session are serialized.
+
+This path uses the existing fused CPU interpreter and native kernels. It does
+not emit model-specific C or Metal code. FP32 arithmetic may differ from the
+reference backend. The test compares two inputs per FFN case with an absolute
+tolerance of 2e-5. Timings include input and output copies and exclude compilation
+and session setup. Each column reports the median of five runs after warm-up.
