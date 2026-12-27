@@ -1,4 +1,4 @@
-module CPU (runCPU, runCPUMany, Program, prepareUnary, runUnary) where
+module CPU (runCPU, runCPUMany, traceCPU, Program, prepareUnary, runUnary) where
 
 import Tensor
 import Foreign.Ptr (Ptr)
@@ -90,17 +90,37 @@ runCPUMany g = case runGraphMany g of
 -- Each nested catch consumes a native stack frame in MicroHs. Own all
 -- materialized buffers in one execution scope, including aliased views.
 execute :: [Node] -> [Tensor] -> IO (Either String [[Float]])
-execute ns outs = bracket (newIORef []) release $ \owned -> do
+execute ns outs = withBuffers $ \alloc -> do
+    env <- newMutIOArr (length ns) (error "uninitialized CPU view")
+    walk (\_ -> alloc) ns env outs
+
+-- Diagnostics only. Record successful materializations, never borrowed views.
+-- Counts are Float elements. No pointers or mutable state escape the run.
+traceCPU :: Graph [Tensor] -> IO (Either String ([[Float]],[Tensor],[Node],[(NodeId,Int)]))
+traceCPU g = case runGraphMany g of
+    Left e -> return (Left e)
+    Right (outs,ns) -> withBuffers $ \alloc -> do
+        logRef <- newIORef []
+        let record i n = do
+                p <- alloc n
+                modifyIORef' logRef ((i,n):)
+                return p
+        env <- newMutIOArr (length ns) (error "uninitialized CPU view")
+        result <- walk record ns env outs
+        events <- readIORef logRef
+        return (fmap (\ys -> (ys,outs,ns,reverse events)) result)
+
+withBuffers :: ((Int -> IO (Ptr Float)) -> IO a) -> IO a
+withBuffers action = bracket (newIORef []) release $ \owned -> do
     let alloc n = mask_ $ do
             p <- mallocArray n
             modifyIORef' owned (p:)
             return p
-    env <- newMutIOArr (length ns) (error "uninitialized CPU view")
-    walk alloc ns env outs
+    action alloc
   where
     release owned = readIORef owned >>= mapM_ free
 
-walk :: (Int -> IO (Ptr Float)) -> [Node] -> Env -> [Tensor] -> IO (Either String [[Float]])
+walk :: (NodeId -> Int -> IO (Ptr Float)) -> [Node] -> Env -> [Tensor] -> IO (Either String [[Float]])
 walk _ [] env outs = fmap Right (mapM readOutput outs)
     where
         readOutput t = unsafeReadMutIOArr env (nodeId t) >>= readView
@@ -139,7 +159,7 @@ walk alloc (Node i s op:rest) env out = case op of
         get = unsafeReadMutIOArr env
         next v = unsafeWriteMutIOArr env i v >> walk alloc rest env out
         allocate f = do
-            p <- alloc (numel s)
+            p <- alloc i (numel s)
             f p
             next (View p s (strides s) 0)
         materialize f = allocate $ \p -> loop (numel s) $ \j -> f j >>= pokeElemOff p j

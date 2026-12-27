@@ -88,3 +88,9 @@ bench-cpu-views:
 	@mkdir -p build
 	$(MHS) -isrc -itests BenchCPUViews -obuild/bench-cpu-views
 	./build/bench-cpu-views
+
+.PHONY: bench-cpu-memory
+bench-cpu-memory:
+	@mkdir -p build
+	$(MHS) -isrc -itests BenchCPUMemory -obuild/bench-cpu-memory
+	./build/bench-cpu-memory
