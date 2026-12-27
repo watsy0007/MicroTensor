@@ -71,3 +71,9 @@ test-cpu-stack:
 	@mkdir -p build
 	$(MHS) -isrc -itests TestCPUStack -obuild/test-cpu-stack
 	ulimit -s 2048 && ./build/test-cpu-stack
+
+.PHONY: bench-tensor
+bench-tensor:
+	@mkdir -p build
+	$(MHS) -isrc -itests BenchTensor -obuild/bench-tensor
+	$(PYTHON) tools/bench-tensor.py

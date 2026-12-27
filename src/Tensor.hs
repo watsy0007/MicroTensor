@@ -4,6 +4,7 @@ module Tensor (Shape, NodeId, StorageId, Unary(..), Binary(..), Op(..), Node(..)
     fill, scalar, broadcastShape, unary, binary, add, sub, mul, divide, expT, logT, sqrtT, neg,
     reshape, permute, transpose, expand, sumAlong, maxAlong, meanAlong, matmul, linearProjection, failGraph, check) where
 
+import qualified NodeIndex as I
 import Data.List (foldl')
 
 type Shape = [Int]
@@ -217,24 +218,36 @@ validateGraph out = validateMany [out]
 
 -- Check topology once even when the caller asks for many gradients.
 validateMany :: [Tensor] -> [Node] -> Either String ()
-validateMany outs ns = do
-    -- Prefix intermediates have undefined tails: only the matching next
-    -- prefix operator may consume them, and they cannot escape as outputs.
-    mapM_ checkPrefix ns
-    go 0 [] ns
+validateMany outs ns = go 0 (Nothing,Nothing) ns
   where
-    checkPrefix (Node i _ (PrefixScores _ _ n)) = restricted i (\op -> case op of PrefixSoftmax a z -> a==i && z==n; _ -> False)
-    checkPrefix (Node i _ (PrefixSoftmax _ n)) = restricted i (\op -> case op of PrefixValues a b z -> a==i && b/=i && z==n; _ -> False)
-    checkPrefix _ = Right ()
-    restricted i allowed = ensure (all (\t -> nodeId t /= i) outs && all (\(Node _ _ op) -> not (i `elem` opRefs op) || allowed op) ns) "prefix intermediate escaped"
+    -- Only earlier nodes are visible, even though the index covers the graph.
+    -- Unary and binary chains often use only the last two nodes.
+    table = I.index (zip [0..] ns)
     ensure True _ = Right ()
     ensure False e = Left e
-    get env i = maybe (Left "invalid graph reference") Right (lookup i env)
+    resolve limit (a,b) i
+        | i == limit-1 = a
+        | i == limit-2 = b
+        | otherwise = I.findIndex i table
+    get (limit,consumer,previous) i
+        | i < 0 || i >= limit = Left "invalid graph reference"
+        | otherwise = case resolve limit previous i of
+            Nothing -> Left "invalid graph reference"
+            Just (Node _ s producer) -> do
+                ensure (allowed i producer consumer) "prefix intermediate escaped"
+                return s
+    -- Undefined prefix tails must never be read or exported.
+    allowed i (PrefixScores _ _ n) (Just (PrefixSoftmax a z)) = a == i && z == n
+    allowed _ (PrefixScores _ _ _) _ = False
+    allowed i (PrefixSoftmax _ n) (Just (PrefixValues a b z)) = a == i && b /= i && z == n
+    allowed _ (PrefixSoftmax _ _) _ = False
+    allowed _ _ _ = True
     output env out = do
         s <- get env (nodeId out)
         ensure (s == shape out) "invalid output shape"
-    go _ env [] = mapM_ (output env) outs
-    go i env (Node j s op:rest) = do
+    go i previous [] = mapM_ (output (i,Nothing,previous)) outs
+    go i previous@(lastNode,_) (node@(Node j s op):rest) = do
+        let env = (i,Just op,previous)
         ensure (i == j && validShape s) "invalid node id or shape"
         expected <- case op of
             Input xs -> ensure (length xs == numel s) "invalid input" >> return s
@@ -276,7 +289,7 @@ validateMany outs ns = do
                     ([m,k],[l,n]) | k == l -> return [m,n]
                     _ -> Left "invalid matmul"
         ensure (s == expected) "inconsistent node shape"
-        go (i+1) ((i,s):env) rest
+        go (i+1) (Just node,lastNode) rest
     reduction env axis a = do
         x <- get env a
         ensure (axis >= 0 && axis < length x) "invalid reduction axis"
@@ -292,11 +305,17 @@ opRefs op = case op of
 -- CSE only for immutable pure operations; Input and Fill retain identity.
 -- Canonical references are rewritten before comparing structural keys.
 cseGraph :: [Tensor] -> [Node] -> ([Tensor],[Node])
-cseGraph os ns = (map (\t -> find (nodeId t) mapping) os, reverse nodes) where
-    find i env = case lookup i env of Just t -> t; Nothing -> error "invalid CSE reference"
-    (mapping,nodes,_) = foldl' step ([],[],0) ns
-    step (env,acc,next) (Node i sh op) =
-        let r a = nodeId (find a env)
+cseGraph os ns = (map (\t -> at (nodeId t) mapping) os, reverse nodes) where
+    -- Validated graphs have consecutive IDs. Bucket collisions always
+    -- fall back to exact shape and operation equality.
+    count = length ns
+    slots x = I.index [(i,x) | i <- [0..count-1]]
+    at i env = case I.findIndex i env of
+        Just x -> x
+        Nothing -> error "invalid CSE reference"
+    (mapping,_,nodes,_) = foldl' step (slots (error "forward CSE reference"),slots [],[],0) ns
+    step (env,buckets,acc,next) (Node i sh op) =
+        let r a = nodeId (at a env)
             op' = case op of
                 Slice ax st a -> Slice ax st (r a)
                 Unary u a -> Unary u (r a)
@@ -311,11 +330,19 @@ cseGraph os ns = (map (\t -> find (nodeId t) mapping) os, reverse nodes) where
                 PrefixSoftmax a n -> PrefixSoftmax (r a) (r n)
                 PrefixValues a b n -> PrefixValues (r a) (r b) (r n)
                 _ -> op
-            matches = case op' of Input _ -> []; Fill _ -> []; _ -> [j | Node j s o <- acc, s==sh, o==op']
-            tensor j = Tensor j sh
-        in case matches of
-            j:_ -> ((i,tensor j):env,acc,next)
-            [] -> ((i,tensor next):env,Node next sh op':acc,next+1)
+            emitNew bs = (I.replace i (Tensor next sh) env,bs,Node next sh op':acc,next+1)
+            intern key =
+                let bucket = key `mod` count
+                    candidates = at bucket buckets
+                in case [j | Node j s o <- candidates, s == sh, o == op'] of
+                    j:_ -> (I.replace i (Tensor j sh) env,buckets,acc,next)
+                    [] -> emitNew (I.replace bucket (Node next sh op':candidates) buckets)
+        in case op' of
+            Input _ -> emitNew buckets
+            Fill _ -> emitNew buckets
+            External k -> intern k
+            Slice _ start a -> intern (31*a + start)
+            _ -> intern (foldl' (\h a -> h*31 + a) 0 (opRefs op'))
 
 -- Snapshot live operands in reverse emission order. Backward nodes appended
 -- by the caller cannot enter this snapshot. Reject frozen runner outputs.

@@ -10,6 +10,7 @@ reject label result = case result of
 
 testGraphBoundary :: IO ()
 testGraphBoundary = do
+    testIndex
     (a,ns) <- either error return (runGraph (scalar 2))
     either error return (validateGraph a ns)
     reject "left operand" (runGraph (scalar 3 >>= add a))
@@ -35,3 +36,44 @@ testGraphBoundary = do
         Left "prefix intermediate escaped" -> return ()
         _ -> error "prefix escaped through secondary output"
     putStrLn "GRAPH BOUNDARY: PASS"
+
+testIndex :: IO ()
+testIndex = do
+    (out,_) <- either error return (runGraph (scalar 1))
+    let bad ref = case validateGraph out [Node 0 [] (Unary Neg ref),Node 1 [] (Fill 0)] of
+            Left "invalid graph reference" -> return ()
+            _ -> error "non-topological reference accepted"
+    mapM_ bad [-1,0,1,2]
+    let escaped g = case runStorageGraph g of
+            Left "prefix intermediate escaped" -> return ()
+            _ -> error "invalid prefix consumer accepted"
+    escaped $ do
+        q <- fill [1,2,2] 0
+        k <- fill [3,1,2] 0
+        n <- scalar 1
+        other <- scalar 1
+        s <- prefixScores q k n
+        p <- prefixSoftmax s other
+        prefixValues p k other
+    escaped $ do
+        x <- fill [2,3] 1
+        n <- scalar 2
+        p <- prefixSoftmax x n
+        neg p
+    (outs,ns) <- either error return (runStorageGraphMany $ do
+        a <- input [] [1]
+        b <- input [] [1]
+        c <- scalar 0
+        d <- scalar 0
+        u <- neg a
+        v <- neg a
+        w <- unary Exp a
+        x <- sub u w
+        y <- sub v w
+        z <- sub w u
+        return [a,b,c,d,u,v,w,x,y,z,u])
+    let (os,cs) = cseGraph outs ns
+    if map nodeId os == [0,1,2,3,4,4,5,6,6,7,4] && length cs == 8
+        then mapM_ (\t -> either error return (validateGraph t cs)) os
+        else error "CSE identity, collision or operand order"
+    putStrLn "INDEXED VALIDATION AND CSE: PASS"
