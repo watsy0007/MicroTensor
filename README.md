@@ -346,10 +346,17 @@ compares share and grad bodies using lexical variable levels. Captured
 variables retain their original levels. Each grad argument still gets a
 fresh differentiation target when lowered.
 
-Explicit share lowers its input even when unused and starts a fresh cache
-for its body. Keep it at layer boundaries or in repeated doubling to bound
-structural comparison costs. No operation is reassociated. Sharing can
-change FP32 adjoint accumulation relative to a previously duplicated graph.
+C3.3.4 stores one operand for structurally equal sides of elementwise
+`+`, `-`, `*` and `/` when equality is known without opening a binding.
+Lowering still emits the original binary operation with two edges. Both
+edges contribute to reverse mode. Signed zeros remain distinct and NaN
+literals do not compare equal.
+
+Explicit share evaluates its input at graph construction even when unused
+and starts a fresh cache for its body. Keep it at layer boundaries and for
+deep fan-out involving share or grad. Those bodies are compared only during
+lowering, when their scope is known. Sharing can change FP32 adjoint
+accumulation relative to a previously duplicated graph.
 
 C.compile lowers and validates a single-input function once. Keep the opaque
 Program and call C.run with flat row-major values matching the fixed shape.

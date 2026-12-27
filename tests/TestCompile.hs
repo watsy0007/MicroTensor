@@ -37,6 +37,13 @@ run = do
         _ -> error "automatic gradient lowered twice"
     let signed z = share 1 (\a -> a / scalar z)
     expect "signed zero in binding body" [1/0] (eval (signed 0 - signed (negate 0)))
+    let undefinedRatio = let z = scalar 0 in z/z
+    result <- eval undefinedRatio
+    case result of
+        Right [v] | v /= v -> putStrLn "repeated zero division PASS"
+        _ -> error "folded zero division"
+    expect "binding level isolation" [1] (eval
+        (share 3 (\a -> grad (\b -> (a+a) + (b-a)) a)))
     expect "shared gradient" [4,8,12] (eval shared)
     case runGraph (lower shared) of
         Right (_,ns) | length [() | Node _ _ (Input _) <- ns] == 1 ->

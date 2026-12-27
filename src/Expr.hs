@@ -5,6 +5,7 @@ import Tensor
 import qualified Autodiff as AD
 
 data Expr = Ref Tensor | Lit Float | U Unary Expr | B Binary Expr Expr
+          | BothE Binary Expr
           | SumE Int Expr | MaxE Int Expr | MeanE Int Expr
           | MatMulE Expr Expr | LinearE Expr Expr
           | ReshapeE Shape Expr | PermuteE [Int] Expr | ExpandE Shape Expr
@@ -27,17 +28,24 @@ permuteE = PermuteE
 transposeE :: Expr -> Expr
 transposeE = permuteE [1,0]
 
+-- Remember a repeated operand in the lazy syntax itself. Never inspect
+-- binding bodies here: their lexical level is only known during lowering.
+pairE :: Binary -> Expr -> Expr -> Expr
+pairE op a b
+    | sameWith Nothing a b = BothE op a
+    | otherwise = B op a b
+
 instance Num Expr where
-    (+) = B Add
-    (-) = B Sub
-    (*) = B Mul
+    (+) = pairE Add
+    (-) = pairE Sub
+    (*) = pairE Mul
     negate = U Neg
     fromInteger = Lit . fromInteger
     abs _ = InvalidE "Expr.abs unsupported"
     signum _ = InvalidE "Expr.signum unsupported"
 
 instance Fractional Expr where
-    (/) = B Div
+    (/) = pairE Div
     fromRational = Lit . fromRational
 
 exp, log, sqrt :: Expr -> Expr
@@ -69,12 +77,17 @@ sameArray _ _ = False
 -- Compare bodies under the same fresh lexical level. Nested binders
 -- increment the level so a capture cannot alias the inner argument.
 sameAt :: Int -> Expr -> Expr -> Bool
-sameAt depth = same
+sameAt depth = sameWith (Just depth)
+
+sameWith :: Maybe Int -> Expr -> Expr -> Bool
+sameWith level = same
   where
-    bodies f g = let v = BoundE depth in sameAt (depth+1) (f v) (g v)
+    binding a f b g = case level of
+        Nothing -> False
+        Just depth -> let v = BoundE depth in same a b && sameAt (depth+1) (f v) (g v)
     same (BoundE i) (BoundE j) = i == j
-    same (ShareE a f) (ShareE b g) = same a b && bodies f g
-    same (GradE a f) (GradE b g) = same a b && bodies f g
+    same (ShareE a f) (ShareE b g) = binding a f b g
+    same (GradE a f) (GradE b g) = binding a f b g
     same (Ref a) (Ref b) = a == b
     same (Lit a) (Lit b) = sameFloat a b
     same (ArrayE s xs) (ArrayE t ys) =
@@ -82,6 +95,9 @@ sameAt depth = same
     same (MeanAllE x) (MeanAllE y) = same x y
     same (SumAllE x) (SumAllE y) = same x y
     same (U u a) (U v b) = u == v && same a b
+    same (BothE u a) (BothE v b) = u == v && same a b
+    same (BothE u a) (B v b c) = u == v && same a b && same a c
+    same (B u a b) (BothE v c) = u == v && same a c && same b c
     same (B u a b) (B v c d) = u == v && same a c && same b d
     same (SumE i a) (SumE j b) = i == j && same a b
     same (MaxE i a) (MaxE j b) = i == j && same a b
@@ -141,6 +157,8 @@ lowerIn depth scope e = fmap fst (go [] e)
     build env (SumAllE x) = one env x (total sumAlong)
     build env (MeanAllE x) = one env x (total meanAlong)
     build env (U op x) = one env x (unary op)
+    -- Keep both graph edges, including both contributions to the VJP.
+    build env (BothE op x) = one env x (\a -> binary op a a)
     build env (B op x y) = two env x y (binary op)
     build env (MatMulE x y) = two env x y matmulShared
     build env (LinearE w x) = two env w x linearProjection

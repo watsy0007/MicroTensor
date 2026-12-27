@@ -210,6 +210,28 @@ literalTests = do
         tape <- graphTape [out]
         check (length [() | (_,Input _) <- tape] == 1) "literal not shared"
         return out
+    expect "repeated binary edges" [] [16] $ do
+        t <- scalar 2
+        let z = Ref t * Ref t
+        out <- lower (z + z)
+        tape <- graphTape [out]
+        case tape of
+            [(_,Binary Add a b),(u,Binary Mul c d),_] ->
+                check (a == b && a == nodeId u && c == d && c == nodeId t) "lost edge"
+            _ -> failGraph "unexpected repeated graph"
+        grad out t >>= add out
+    expect "distinct equal inputs" [] [1] $ do
+        u <- scalar 2
+        v <- scalar 2
+        out <- lower (Ref u - Ref v)
+        grad out u
+    expect "repeated operand mismatch" [] [9] $
+        lower ((M.scalar 2 + 2) + (M.scalar 2 + 3))
+    expect "deep repeated gradient" [] [65536] $ do
+        t <- scalar 1
+        let double z = z + z
+        y <- lower (iterate double (Ref t) !! 16)
+        grad y t
     expect "literal signed zero" [1] [0] $ do
         out <- lower (M.vector [0] + M.vector [negate 0])
         tape <- graphTape [out]

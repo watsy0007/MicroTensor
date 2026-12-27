@@ -8,6 +8,7 @@ print("case size nodes median_ms")
 for mode, n, count in [
     ("tree", 12, 13), ("shared-tree", 12, 13),
     ("tree", 16, 17), ("shared-tree", 16, 17),
+    ("tree", 32, 33), ("shared-tree", 32, 33),
     ("array", 32768, 2),
     ("gradient", 6, 13), ("shared-gradient", 6, 13),
 ]:
