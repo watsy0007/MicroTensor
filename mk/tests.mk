@@ -38,3 +38,9 @@ bench-graph:
 	@mkdir -p build
 	$(MHS) -isrc -itests BenchGraph -obuild/bench-graph
 	$(PYTHON) tools/bench-graph.py
+
+.PHONY: test-ad
+test-ad:
+	@mkdir -p build
+	$(MHS) -isrc -itests TestAutodiff -obuild/test-ad
+	./build/test-ad

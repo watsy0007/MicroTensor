@@ -102,3 +102,53 @@ files. Use `--keep-outputs` with validate-runtime.py for cross-backend compariso
 Run `make bench-last-cpu` or `make bench-last-metal` to measure generation-style
 prefill separately from historical AllLogits runs. Archive the output before
 repeating. Compare matched hardware, models, compiler options and schedules.
+
+## M8.5 FFN prefill
+
+FFN batching is opt-in. Use MT_CPU_FFN_BATCH=gemm for dense F32 CPU
+layer-major prefill or MT_METAL_FFN_BATCH=1 for Metal chunked LastLogits.
+Leave these unset for the reference FFN path. See benches/m85/{cpu,metal}
+for measured ratios. CPU results cover Smol only. The final-m85.py scripts
+overwrite these summaries when rerun.
+
+## M9.1 Reverse-mode AD
+
+Run `make test-ad` with MicroHs. No weights or Metal export are needed.
+Build derivatives inside the same Graph, before running it or applying CSE.
+
+```haskell
+import Tensor
+import Autodiff
+
+example :: Graph Tensor
+example = do
+    x <- input [2] [2,3]
+    loss <- mul x x >>= sumAlong 0 >>= reshape []
+    grad loss x  -- [4,6]
+```
+
+Use `gradients loss xs` for multiple targets and `vjp y seed xs` for
+non-scalar outputs. The seed must match the output shape exactly.
+Sum and mean keep the reduced axis. Reshape a one-element loss to [].
+Gradients are with respect to graph nodes, even when storage is shared.
+The pass supports unary and binary arithmetic, broadcast, views (reshape,
+expand, permute), sum, mean and rank-2 matmul. Maximum, slice and prefix
+attention fail on active paths. Unconnected inputs receive zeros.
+This initial implementation uses list lookups for small graphs. Tests run
+on the reference CPU interpreter. No optimizer or training runtime is included.
+
+## M9.2 Gradient checks
+
+Run `make test-ad` for both exact contracts and numerical checks.
+The helper in tests/GradientCheck.hs takes a name, input shape and values,
+a graph function, output shape and a fixed seed. It checks every input
+coordinate of the VJP against central differences of the scalar dot product
+of the seed and the function output. This dot product uses host arithmetic
+outside the tensor graph. Inputs should be small, smooth and away from
+domain boundaries.
+
+The FP32 step is 0.005 times max(1, abs(x)), using the actual rounded
+endpoint distance as denominator. Each component must be finite and
+satisfy abs(a-b) <= 1e-4 + 5e-4 * max(abs(a), abs(b)). A failure lists
+the flat input index, AD value and numerical estimate. The reference CPU
+executes both paths, so these checks do not establish backend parity.

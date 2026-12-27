@@ -1,5 +1,5 @@
 -- | Explicit, shape-checked tensor DAG. Node IDs are graph-local; shapes describe logical dimensions, not physical storage.
-module Tensor (Shape, NodeId, StorageId, Unary(..), Binary(..), Op(..), Node(..), Tensor, cseGraph, opRefs, Graph,
+module Tensor (Shape, NodeId, StorageId, Unary(..), Binary(..), Op(..), Node(..), Tensor, graphTape, cseGraph, opRefs, Graph,
     prefixScores, prefixSoftmax, prefixValues, shape, nodeId, runGraph, runStorageGraph, runStorageGraphMany, validateGraph, numel, validShape, input, external, slice,
     fill, scalar, broadcastShape, unary, binary, add, sub, mul, divide, expT, logT, sqrtT, neg,
     reshape, permute, transpose, expand, sumAlong, maxAlong, meanAlong, matmul, failGraph, check) where
@@ -301,3 +301,10 @@ cseGraph os ns = (map (\t -> find (nodeId t) mapping) os, reverse nodes) where
         in case matches of
             j:_ -> ((i,tensor j):env,acc,next)
             [] -> ((i,tensor next):env,Node next sh op':acc,next+1)
+
+-- Snapshot live operands in reverse emission order. Backward nodes appended
+-- by the caller cannot enter this snapshot. Reject frozen runner outputs.
+graphTape :: [Tensor] -> Graph [(Tensor, Op)]
+graphTape args = Graph $ \i ns -> do
+    mapM_ requireLive args
+    Right ([(Live j s, op) | Node j s op <- ns], i, ns)

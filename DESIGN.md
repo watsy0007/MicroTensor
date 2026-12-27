@@ -1,6 +1,6 @@
 # MicroTensor — 当前架构与路线图
 
-状态：M8.3 推理核心阶段结束；C2 核心运行时已验收，生成源码逐字节一致性和受控性能对比未验证。
+状态：M8.5 的 CPU Smol 和 Metal Smol/Qwen 正确性及 profiling 验收通过。M9.1 开始实现逻辑图反向自动微分。
 
 ## 设计目标
 
@@ -21,9 +21,9 @@
 
 见 [数学与编译器说明](docs/compiler-and-math.md)。保持 FP32 运算顺序、归约顺序、NaN/Inf 与 signed zero 语义；不为简化公式而隐式改变数值行为。
 
-## 后续路线（建议，尚未实现）
+## 后续路线
 
-M9：Reverse-mode AD；M10：Training/LoRA；M11：按真实需求扩展 dtype、量化、batched MatMul 和 scheduling；M12：WebGPU/WASM；M13：分布式执行。M8.4 收尾验收和基准后，M8.5 先测多行投影，再进入 M9。模型扩展可独立安排。
+M9：Reverse-mode AD；M10：Training/LoRA；M11：按真实需求扩展 dtype、量化、batched MatMul 和 scheduling；M12：WebGPU/WASM；M13：分布式执行。模型扩展可独立安排。
 
 原始设计及阶段报告见 [历史档案](docs/history/README.md)。当前构建和验收入口见 README。
 

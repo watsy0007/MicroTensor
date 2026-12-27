@@ -3,11 +3,11 @@
     "microhs": {
       "flake": false,
       "locked": {
-        "lastModified": 1797879743,
-        "narHash": "sha256-3MTeOe1yluwySM0INmhdluAFaTHo5ZkbJZzCvYvnwL0=",
+        "lastModified": 1798350931,
+        "narHash": "sha256-k5J53B5OcP5u8k3p0pBnxHRV6Xe1Ffj95VATCm+4b60=",
         "owner": "augustss",
         "repo": "MicroHs",
-        "rev": "d586302c527e6fd3c7a66a8ebb3f25d923b73fde",
+        "rev": "0d8506e56bf81a1f212492f299f265aa98a4fefa",
         "type": "github"
       },
       "original": {
