@@ -1,6 +1,6 @@
 -- | Explicit, shape-checked tensor DAG. Node IDs are graph-local; shapes describe logical dimensions, not physical storage.
 module Tensor (Shape, NodeId, StorageId, Unary(..), Binary(..), Op(..), Node(..), Tensor, graphTape, cseGraph, opRefs, Graph,
-    prefixScores, prefixSoftmax, prefixValues, shape, nodeId, runGraph, runStorageGraph, runStorageGraphMany, validateGraph, numel, validShape, input, external, slice,
+    prefixScores, prefixSoftmax, prefixValues, shape, nodeId, runGraph, runGraphMany, runStorageGraph, runStorageGraphMany, validateGraph, numel, validShape, input, external, slice,
     fill, scalar, broadcastShape, unary, binary, add, sub, mul, divide, expT, logT, sqrtT, neg,
     reshape, permute, transpose, expand, sumAlong, maxAlong, meanAlong, matmul, linearProjection, failGraph, check) where
 
@@ -49,7 +49,12 @@ check False e = failGraph e
 
 runGraph :: Graph Tensor -> Either String (Tensor,[Node])
 runGraph g = do
-    result@(_,ns) <- runStorageGraph g
+    (ts,ns) <- runGraphMany (fmap (:[]) g)
+    case ts of [t] -> Right (t,ns); _ -> Left "invalid output"
+
+runGraphMany :: Graph [Tensor] -> Either String ([Tensor],[Node])
+runGraphMany g = do
+    result@(_,ns) <- runStorageGraphMany g
     if any unsupported ns then Left "external/slice requires StorageCPU" else Right result
   where unsupported (Node _ _ (External _)) = True
         unsupported (Node _ _ (Slice _ _ _)) = True

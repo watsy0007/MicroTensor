@@ -285,3 +285,39 @@ Model.FFN.ffn. The optimized model plan is unchanged.
 
 Run make test-ad to compare this formula with the Graph reference and check
 the input and gate gradients using central differences.
+
+## M10.6 Functional reverse-mode differentiation
+
+```haskell
+import MicroTensor
+import MicroTensor.Autodiff
+import MicroTensor.NN (linear)
+
+square x = sumAll (x * x)
+
+loss w =
+    let d = linear w (vector [1,2]) - vector [1,2]
+    in meanAll (d * d)
+
+main = do
+    let x = vector [1,2,3]
+        w = matrix [[1,1],[2,2]]
+    eval (grad square x) >>= print       -- Right [2.0,4.0,6.0]
+    valueAndGrad loss w >>= print        -- Right (10.0,[2.0,4.0,4.0,8.0])
+    eval (w - 0.01 * grad loss w) >>= print
+```
+
+Both functions differentiate one argument and require a scalar result
+(shape [], including for a single-element vector reduced with sumAll).
+Only uses of the bound argument contribute to its derivative. Equal
+literals captured by the function remain independent.
+
+- grad returns an expression with the argument's shape. Errors surface at
+  lowering. Separate deferred gradients are not deduplicated.
+- valueAndGrad executes one reference CPU graph and returns
+  IO (Either String (Float, [Float])). The gradient is flat and row-major.
+- Existing reverse rules apply. Active paths through maximum, including
+  stable softmax, still fail. For multiple targets or a custom seed use
+  Autodiff.gradients or Autodiff.vjp in the lower-level Graph API.
+
+Run make test-ad for the functional examples and make test for graph contracts.

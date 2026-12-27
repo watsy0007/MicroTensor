@@ -1,4 +1,4 @@
-module CPU (runCPU) where
+module CPU (runCPU, runCPUMany) where
 
 import Tensor
 import Foreign.Ptr (Ptr)
@@ -53,15 +53,26 @@ bin Div = (/)
 -- Reference backend deliberately uses one allocation per materialized node.
 -- Nested brackets guarantee cleanup on normal return and synchronous exceptions.
 runCPU :: Graph Tensor -> IO (Either String [Float])
-runCPU g = case runGraph g of
-    Left e -> return (Left e)
-    Right (out, ns) -> execute ns [] out
+runCPU g = do
+    result <- runCPUMany (fmap (:[]) g)
+    return (case result of
+        Left e -> Left e
+        Right [xs] -> Right xs
+        Right _ -> Left "invalid output")
 
-execute :: [Node] -> Env -> Tensor -> IO (Either String [Float])
-execute [] env out = case lookup (nodeId out) env of
-        Nothing -> return (Left "missing output")
-        Just v -> fmap Right (collect v 0 (numel (shape out)) [])
+-- Read all requested views before leaving the allocation brackets.
+runCPUMany :: Graph [Tensor] -> IO (Either String [[Float]])
+runCPUMany g = case runGraphMany g of
+    Left e -> return (Left e)
+    Right (outs, ns) -> execute ns [] outs
+
+execute :: [Node] -> Env -> [Tensor] -> IO (Either String [[Float]])
+execute [] env outs = case mapM findView outs of
+    Nothing -> return (Left "missing output")
+    Just views -> fmap Right (mapM readView views)
     where
+        findView t = lookup (nodeId t) env
+        readView v@(View _ s _ _) = collect v 0 (numel s) []
         collect v i n acc 
             | i == n    = return (reverse acc)
             | otherwise = do x <- readFlat v i; x `seq` collect v (i+1) n (x:acc)

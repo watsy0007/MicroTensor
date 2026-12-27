@@ -8,6 +8,7 @@ data Expr = Ref Tensor | Lit Float | U Unary Expr | B Binary Expr Expr
           | MatMulE Expr Expr | LinearE Expr Expr
           | ReshapeE Shape Expr | PermuteE [Int] Expr | ExpandE Shape Expr
           | ArrayE Shape [Float] | InvalidE String | SumAllE Expr | MeanAllE Expr
+          | DeferredE (Graph Tensor)
 
 -- Same precedence as elementwise multiplication. The right operand is a vector or shared matrix.
 infixl 7 |@|
@@ -74,6 +75,7 @@ same (LinearE a b) (LinearE c d) = same a c && same b d
 same (ReshapeE s x) (ReshapeE t y) = s == t && same x y
 same (PermuteE s x) (PermuteE t y) = s == t && same x y
 same (ExpandE s x) (ExpandE t y) = s == t && same x y
+-- Deferred graph actions have no structural equality.
 same _ _ = False
 
 -- Collapse leading axes into rows. Only axes introduced for vectors
@@ -102,6 +104,7 @@ lower e = fmap fst (go [] e)
         [] -> do
             (t,env') <- build env x
             return (t,(x,t):env')
+    build env (DeferredE action) = do t <- action; return (t,env)
     build env (Ref t) = return (t,env)
     build env (Lit x) = do t <- scalar x; return (t,env)
     build env (InvalidE msg) = failGraph msg
