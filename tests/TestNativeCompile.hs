@@ -7,6 +7,7 @@ import qualified MicroTensor.Compile.NativeCPU as N
 import ValidateC31 (model)
 import ValidateM10 (dims, samples, timed)
 import Control.Monad (unless)
+import System.CPUTime (getCPUTime)
 import Data.List (sort)
 
 ok (Right x) = x
@@ -25,16 +26,24 @@ ffn n pass = do
         ref = ok (C.compile dims f)
         near x y = abs (x-y) <= 2e-5
         median ts = show (fromIntegral (sort ts !! 2) / 1e9 :: Double)
-    N.withSession (ok (N.compile dims f)) $ \s -> do
+        ms t = show (fromIntegral t / 1e9 :: Double)
+    start <- getCPUTime
+    let program = ok (N.compile dims f)
+    built <- program `seq` getCPUTime
+    N.withSession program $ \s -> do
+        ready <- getCPUTime
         let trial xs = do
                 (a,x) <- timed (C.run ref xs)
                 (b,y) <- timed (N.run s xs)
                 unless (length x == length y && and (zipWith near x y))
                     (error (pass ++ " native FFN mismatch " ++ show (x,y)))
                 return (a,b)
-        _ <- trial (head samples)
+        (first,y) <- timed (N.run s (head samples))
+        (_,x) <- timed (C.run ref (head samples))
+        unless (length x == length y && and (zipWith near x y))
+            (error "native cold run mismatch")
         times <- mapM trial (take 5 (cycle samples))
-        putStrLn (unwords [pass,show n,median (map fst times),median (map snd times)])
+        putStrLn (unwords [pass,show n,ms (built-start),ms (ready-built),ms first,median (map fst times),median (map snd times)])
 
 main :: IO ()
 main = do
@@ -55,6 +64,6 @@ main = do
             N.run s [3,4] >>= \r -> unless (r == Right [4,6]) (error "rebind")
     N.withSession p reuse
     N.withSession p reuse
-    putStrLn "pass layers reference_ms native_ms"
-    mapM_ (\n -> mapM_ (ffn n) ["forward","loss","grad"]) [1,4,16,32]
+    putStrLn "pass layers compile_ms setup_ms first_ms reference_ms native_ms"
+    mapM_ (\n -> mapM_ (ffn n) ["forward","loss","grad"]) [1,4,8,16,32]
     putStrLn "Native CPU compile and reuse PASS"

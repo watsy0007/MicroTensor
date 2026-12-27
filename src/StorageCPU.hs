@@ -91,6 +91,7 @@ deps (Fused _ _ e) = leaves e
 deps (Reduced _ _ _ _ e) = leaves e
 deps (RowFused _ _ _ _ e r ep) = leaves e ++ filter (/= r) (leaves ep)
 groupByKey = groupBy (\a b -> fst a == fst b)
+at i xs = case findIndex i xs of Just x -> x; Nothing -> error "invalid indexed plan reference"
 get i xs = case lookup i xs of Just x -> x; Nothing -> error "invalid plan reference"
 -- Fuse only single-consumer elementwise nodes; cap expression size to bound interpreter overhead.
 compile :: Graph Tensor -> Either String Plan
@@ -146,18 +147,20 @@ compileNodes generated mutable out ns = do
         -- Reverse reachability removes inlined and dead nodes.
         tasks = reachable tid deps (map nodeId out) (map task ns)
         -- Resolve aliases before liveness: every reader extends the root lifetime.
-        layout env t = case t of
-            Plain (Node _ s (Permute axes a)) -> let View r o _ st = get a env in Just (View r o s (map (st !!) axes))
-            Plain (Node _ s (Expand a)) -> let View r o old st = get a env in Just (View r o s (broadcastSteps s old st))
-            Plain (Node _ s (Reshape a)) -> let View r o old st = get a env in if st == strides old then Just (View r o s (strides s)) else Nothing
-            Plain (Node _ s (Slice axis start a)) -> let View r o _ st = get a env in Just (View r (o + start * (st !! axis)) s st)
+        layout t = case t of
+            Plain (Node _ s (Permute axes a)) -> let View r o _ st = at a logical in Just (View r o s (map (st !!) axes))
+            Plain (Node _ s (Expand a)) -> let View r o old st = at a logical in Just (View r o s (broadcastSteps s old st))
+            Plain (Node _ s (Reshape a)) -> let View r o old st = at a logical in if st == strides old then Just (View r o s (strides s)) else Nothing
+            Plain (Node _ s (Slice axis start a)) -> let View r o _ st = at a logical in Just (View r (o + start * (st !! axis)) s st)
             _ -> Nothing
-        logical = foldl' (\env t -> (tid t,case layout env t of Just v -> v; Nothing -> View (tid t) 0 (tshape t) (strides (tshape t))):env) [] tasks
-        root a = let View r _ _ _ = get a logical in r
+        -- Tasks retain increasing IDs after pruning. Aliases refer only to earlier tasks.
+        logical = index [(tid t,maybe (View (tid t) 0 (tshape t) (strides (tshape t))) id (layout t))
+                        | t <- tasks]
+        root a = let View r _ _ _ = at a logical in r
         lasts = index [(fst (head xs),maximum (map snd xs)) | xs <- groupByKey (sort ([(root (nodeId o),length tasks+1) | o <- out] ++ [(root a,j) | (j,t) <- zip [1..] tasks,a <- deps t]))]
         lastUse a = case findIndex a lasts of Just j -> j; Nothing -> 0
         alloc (total,slots,placed,env) (j,t) =
-            let View r delta s st = get (tid t) logical in
+            let View r delta s st = at (tid t) logical in
             if r /= tid t then let View _ o _ _ = get r env in (total,slots,placed,(tid t,View r (o+delta) s st):env)
             else case t of
               Plain (Node _ _ (External _)) -> (total,slots,(t,0):placed,(r,View r 0 s st):env)
@@ -176,7 +179,7 @@ withInts xs = withArray (map i64 xs)
 -- Postorder instruction stream consumed by the native fused interpreter.
 -- Keep opcode numbers and instruction widths synchronized with the native ABI.
 encode env s e = case e of
-    Load a -> let View _ _ sh st=get a env in let bs = broadcastSteps s sh st; op = if all (==0) bs then 10 else if bs == strides s then 9 else 0 in [op,a] ++ bs
+    Load a -> let View _ _ sh st=at a env in let bs = broadcastSteps s sh st; op = if all (==0) bs then 10 else if bs == strides s then 9 else 0 in [op,a] ++ bs
     U u a -> encode env s a ++ instr (case u of Neg->1; Exp->2; Log->3; Sqrt->4)
     B b a c -> encode env s a ++ encode env s c ++ instr (case b of Add->5; Sub->6; Mul->7; Div->8)
   where instr k = k:replicate (length s+1) 0
@@ -236,17 +239,25 @@ withGeneratedSession gen plan = sessionBindingsGenerated gen 0 plan []
 sessionBindingsGenerated gen mode plan@(Plan n ts env out _) bindings action = bracket (mallocArray (max 1 n)) free $ \arena ->
     bracket (mallocArray (maximum (map (numel . shape) out))) free $ \result ->
     inputs ts [] $ \roots ->
-    let ptr a = let View r o _ _ = get a env in case lookup r roots of Just p -> advancePtr p o; Nothing -> advancePtr arena o
+    let buffers = index (reverse roots)
+        resolve (View r o _ _) = case findIndex r buffers of
+            Just p -> advancePtr p o
+            Nothing -> advancePtr arena o
+        ptr a = resolve (at a views)
         count = 1 + maximum (map fst env)
-        pointers = [case lookup i env of Just _ -> ptr i; Nothing -> arena | i <- [0..count-1]]
+        -- Keep original slot numbers, including gaps left by fusion.
+        pointers = [maybe arena resolve (findIndex i views) | i <- [0..count-1]]
         copies [] acc k = k (reverse acc)
-        copies (o:rest) acc k = let View _ _ os ost = get (nodeId o) env in
+        copies (o:rest) acc k = let View _ _ os ost = at (nodeId o) views in
             withInts os $ \ds -> withInts ost $ \ss ->
                 copies rest ((\dst -> cCopy dst (ptr (nodeId o)) (i64 (numel os)) (i64 (length os)) ds ss):acc) k
     in withArray pointers $ \table -> copies out [] $ \cs ->
        prepare ptr table ts [] $ \commands ->
            bracket (newMVar (Just (roots,commands,result,cs))) (\v -> modifyMVar_ v (\_ -> return Nothing)) (action . Session plan)
   where
+    -- Allocation prepends views in reverse emission order. Keep the list
+    -- unchanged for the generated-kernel callback.
+    views = index (reverse env)
     inputs [] acc k = k acc
     inputs ((Plain (Node i s (Input xs)),_):rest) acc k = bracket (mallocArray (numel s)) free $ \p -> do
         pokeArray p xs
@@ -264,8 +275,8 @@ sessionBindingsGenerated gen mode plan@(Plan n ts env out _) bindings action = b
     prepare _ _ [] acc k = k (reverse acc)
     prepare ptr table ((t,_):rest) acc k =
       let p=ptr (tid t); s=tshape t; count=i64 (numel s); rank=i64 (length s)
-          sh a=let View _ _ dims _=get a env in dims
-          steps a=let View _ _ _ st=get a env in st
+          sh a=let View _ _ dims _=at a views in dims
+          steps a=let View _ _ _ st=at a views in st
           next cmd=prepare ptr table rest (cmd:acc) k
           required=do
               cmd <- gen env t p table
@@ -279,7 +290,7 @@ sessionBindingsGenerated gen mode plan@(Plan n ts env out _) bindings action = b
             generated <- gen env t p table
             case generated of
                 Just cmd -> next cmd
-                Nothing -> let code=encode env s e; len=length code `div` (length s+2) in
+                Nothing -> let code=encode views s e; len=length code `div` (length s+2) in
                     withInts s $ \ds -> withInts code $ \cs -> bracket (mallocArray len) free $ \stack -> next (cFuse p table count rank ds cs (i64 len) stack)
         Reduced _ _ _ _ _ -> required
         RowFused _ _ _ _ _ _ _ -> required

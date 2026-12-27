@@ -440,5 +440,22 @@ the session reusable. Calls on one session are serialized.
 This path uses the existing fused CPU interpreter and native kernels. It does
 not emit model-specific C or Metal code. FP32 arithmetic may differ from the
 reference backend. The test compares two inputs per FFN case with an absolute
-tolerance of 2e-5. Timings include input and output copies and exclude compilation
-and session setup. Each column reports the median of five runs after warm-up.
+tolerance of 2e-5, including the first native result.
+
+### C3.5.2 Native timing breakdown
+
+Run `make test-native-compile`, then repeat `./build/obj/tests/native-compile`
+to compare independent processes. Times are CPU milliseconds. Each case uses
+a fresh program and session. The first three measurements are single samples.
+
+| Column | Work measured |
+|---|---|
+| compile_ms | Lower the expression, optimize and force the native plan |
+| setup_ms | Enter the prepared session, including bindings and command setup |
+| first_ms | First native call, including any deferred work |
+| reference_ms | Median of five subsequent reference calls |
+| native_ms | Median of five subsequent native calls |
+
+Execution includes list input and output copies. Session teardown and reference
+compilation are excluded. Compare the sum of the first three columns for a
+single request. Use native_ms for repeated calls within the same session.
