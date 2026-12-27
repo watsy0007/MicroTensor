@@ -8,6 +8,7 @@ import NN (linearE)
 import qualified MicroTensor as M
 import qualified TestPublicMath
 import qualified TestFunctionalAD
+import qualified TestCompile
 import qualified Model.FFN as Reference
 import GradientCheck (checkVJP)
 
@@ -68,6 +69,7 @@ main :: IO ()
 main = do
     TestPublicMath.run
     TestFunctionalAD.run
+    TestCompile.run
     ffnTests
     expect "meanAll gradient" [2,2] [0.25,0.25,0.25,0.25] $ do
         t <- input [2,2] [1..4]

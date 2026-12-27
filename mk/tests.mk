@@ -44,3 +44,9 @@ test-ad:
 	@mkdir -p build
 	$(MHS) -isrc -itests TestAutodiff -obuild/test-ad
 	./build/test-ad
+
+.PHONY: bench-expr
+bench-expr:
+	@mkdir -p build
+	$(MHS) -isrc -itests BenchExpr -obuild/bench-expr
+	$(PYTHON) tools/bench-expr.py

@@ -1,4 +1,4 @@
-module CPU (runCPU, runCPUMany) where
+module CPU (runCPU, runCPUMany, Program, prepareUnary, runUnary) where
 
 import Tensor
 import Foreign.Ptr (Ptr)
@@ -55,10 +55,29 @@ bin Div = (/)
 runCPU :: Graph Tensor -> IO (Either String [Float])
 runCPU g = do
     result <- runCPUMany (fmap (:[]) g)
-    return (case result of
-        Left e -> Left e
-        Right [xs] -> Right xs
-        Right _ -> Left "invalid output")
+    return (single result)
+
+single :: Either String [[Float]] -> Either String [Float]
+single (Left e) = Left e
+single (Right [xs]) = Right xs
+single _ = Left "invalid output"
+
+-- The first node is a private input slot. Keep only its id and shape,
+-- never the placeholder value. No CSE or constant folding before binding.
+data Program = Program NodeId Shape [Node] Tensor
+
+prepareUnary :: Shape -> (Tensor -> Graph Tensor) -> Either String Program
+prepareUnary dims f = do
+    (out,ns) <- runGraph (fill dims 0 >>= f)
+    case ns of
+        Node i s (Fill _):rest -> Right (Program i s rest out)
+        _ -> Left "missing input slot"
+
+-- Only the input payload changes. Keep the validated topology immutable.
+runUnary :: Program -> [Float] -> IO (Either String [Float])
+runUnary (Program i s rest out) xs
+    | length xs /= numel s = return (Left "compiled input size mismatch")
+    | otherwise = fmap single (execute (Node i s (Input xs):rest) [] [out])
 
 -- Read all requested views before leaving the allocation brackets.
 runCPUMany :: Graph [Tensor] -> IO (Either String [[Float]])

@@ -321,3 +321,38 @@ literals captured by the function remain independent.
   Autodiff.gradients or Autodiff.vjp in the lower-level Graph API.
 
 Run make test-ad for the functional examples and make test for graph contracts.
+
+## M10.7 Explicit sharing and reusable CPU graphs
+
+```haskell
+import MicroTensor
+import MicroTensor.Autodiff (grad)
+import qualified MicroTensor.Compile as C
+
+loss x = sumAll (x*x)
+twice x = share x (\y -> y + y)
+
+main = case C.compile [3] (twice . grad loss) of
+    Left err -> putStrLn err
+    Right p -> do
+        C.run p [1,2,3] >>= print   -- Right [4.0,8.0,12.0]
+        C.run p [-1,0,4] >>= print  -- Right [-4.0,0.0,16.0]
+```
+
+Use share at a fan-out where a large subtree or deferred gradient would
+otherwise be revisited. It lowers the argument once, even if unused, and
+passes a graph-local reference to the body. Separate share calls do not
+share a cache. Ordinary Haskell let bindings still use structural comparison.
+For example, use twice at each step of repeated doubling.
+
+C.compile lowers and validates a single-input function once. Keep the opaque
+Program and call C.run with flat row-major values matching the fixed shape.
+Each call binds new data and allocates fresh reference CPU buffers. There
+is no native code generation, global cache or model runtime change here.
+
+Run make test-ad for correctness and make bench-expr for model-free timings.
+The benchmark checks output ids and node counts. It reports the median of
+five runs after one warm-up, including process startup, graph construction
+and validation. It does not execute tensor kernels. Compare tree and gradient
+cases with their shared variants on the same machine. The array case compares
+equal 32768-element literals during structural sharing.

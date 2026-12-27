@@ -58,11 +58,17 @@ logE = log
 sameFloat :: Float -> Float -> Bool
 sameFloat a b = a == b && (a /= 0 || 1/a == 1/b)
 
+-- Compare lengths and elements in a single pass, stopping at the first mismatch.
+sameArray :: [Float] -> [Float] -> Bool
+sameArray [] [] = True
+sameArray (x:xs) (y:ys) = sameFloat x y && sameArray xs ys
+sameArray _ _ = False
+
 same :: Expr -> Expr -> Bool
 same (Ref a) (Ref b) = a == b
 same (Lit a) (Lit b) = sameFloat a b
 same (ArrayE s xs) (ArrayE t ys) =
-    s == t && length xs == length ys && and (zipWith sameFloat xs ys)
+    s == t && sameArray xs ys
 same (MeanAllE x) (MeanAllE y) = same x y
 same (SumAllE x) (SumAllE y) = same x y
 same (U u a) (U v b) = u == v && same a b
