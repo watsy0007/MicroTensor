@@ -7,6 +7,7 @@ import qualified Expr as E
 import NN (linearE)
 import qualified MicroTensor as M
 import qualified TestPublicMath
+import qualified Model.FFN as Reference
 import GradientCheck (checkVJP)
 
 evaluate :: Graph Tensor -> IO [Float]
@@ -65,6 +66,7 @@ finite = do
 main :: IO ()
 main = do
     TestPublicMath.run
+    ffnTests
     expect "meanAll gradient" [2,2] [0.25,0.25,0.25,0.25] $ do
         t <- input [2,2] [1..4]
         loss <- lower (M.meanAll (M.transpose (Ref t)))
@@ -249,3 +251,41 @@ matmulTests = do
         (\t -> lower (Ref t |@| M.tensor [3,2] weights)) [2,2,2] seed
     checkVJP "shared matrix rhs" [3,2] weights
         (\t -> lower (batch |@| Ref t)) [2,2,2] seed
+
+-- Non-square weights and distinct gate/up values catch layout and order errors.
+ffnTests :: IO ()
+ffnTests = do
+    let ns = [1,0.75]
+        gs = [0.5,-0.25,0.2,0.1,-0.3,0.4]
+        us = [0.1,0.3,-0.4,0.2,0.5,0.6]
+        ds = [0.3,0.2,-0.1,0.2,-0.5,0.4]
+        xs = [0.4,-0.7,0.5,0.2]
+        seed = [0.5,-0.25,0.3,0.6]
+        norm = M.vector ns
+        gate = M.tensor [3,2] gs
+        up = M.tensor [3,2] us
+        down = M.tensor [2,3] ds
+        block = TestPublicMath.ffn norm gate up down
+        reference = do
+            n <- input [2] ns
+            g <- input [3,2] gs
+            u <- input [3,2] us
+            d <- input [2,3] ds
+            x <- input [2,2] xs
+            Reference.ffn 1e-6 n g u d x
+    expected <- evaluate reference
+    expect "public FFN reference" [2,2] expected $ do
+        out <- lower (block (M.tensor [2,2] xs))
+        tape <- graphTape [out]
+        check (length [() | (_,MatMul _ _) <- tape] == 3) "FFN projection count"
+        check (length [() | (_,Unary Sqrt _) <- tape] == 1) "FFN normalization duplicated"
+        return out
+    expect "public FFN vector" [2] (take 2 expected)
+        (lower (block (M.vector (take 2 xs))))
+    expect "public FFN rank3" [1,2,2] expected
+        (lower (block (M.tensor [1,2,2] xs)))
+    checkVJP "public FFN input" [2,2] xs
+        (\x -> lower (block (Ref x))) [2,2] seed
+    checkVJP "public FFN gate" [3,2] gs
+        (\g -> lower (TestPublicMath.ffn norm (Ref g) up down (M.tensor [2,2] xs)))
+        [2,2] seed

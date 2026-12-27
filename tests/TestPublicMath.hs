@@ -1,18 +1,15 @@
 -- Compile the examples using only the public interface.
-module TestPublicMath (run) where
+module TestPublicMath (run, ffn) where
 import Prelude hiding (exp, log, sqrt, sum, maximum)
 import MicroTensor
+import MicroTensor.NN
 
-silu :: Expr -> Expr
-silu x = x / (1 + exp (-x))
-
-softmax :: Expr -> Expr
-softmax x =
-    let e = exp (x - maximum (-1) x)
-    in e / sum (-1) e
-
-rmsnorm :: Expr -> Expr -> Expr
-rmsnorm w x = w * (x / sqrt (mean (-1) (x * x) + 1e-6))
+ffn :: Expr -> Expr -> Expr -> Expr -> Expr -> Expr
+ffn norm gate up down x =
+    let h = rmsnorm 1e-6 norm x
+        g = linear gate h
+        u = linear up h
+    in x + linear down (swiglu g u)
 
 expect :: String -> [Float] -> Expr -> IO ()
 expect name expected expr = do
@@ -36,8 +33,14 @@ run = do
     let a = matrix [[1,2,3],[4,5,6]]
     expect "public silu" [0,0.7310586] (silu (vector [0,1]))
     expect "public softmax" [0.26894142,0.73105858,0.5,0.5]
-        (softmax (matrix [[1000,1001],[-500,-500]]))
-    expect "public rmsnorm" [0.84852814,2.2627417] (rmsnorm (vector [1,2]) (vector [3,4]))
+        (softmax (-1) (matrix [[1000,1001],[-500,-500]]))
+    expect "public rmsnorm" [0.84852814,2.2627417] (rmsnorm 1e-6 (vector [1,2]) (vector [3,4]))
+    expect "public swiglu" [0,1.4621172] (swiglu (vector [0,1]) (vector [3,2]))
+    expect "public linear rank3" [14,32,32,77] (linear a (reshape [2,1,3] a))
+    expect "public softmax axis zero" [0.5,0.5,0.5,0.5]
+        (softmax 0 (matrix [[1,2],[1,2]]))
+    reject "public linear mismatch" (linear a (vector [1,2]))
+    reject "public softmax invalid axis" (softmax 2 a)
     expect "public log" [-1,0,2] (log (exp (vector [-1,0,2])))
     expect "public keep axis" [-1,0,1,-1,0,1] (a - mean (-1) a)
     expect "public total sharing" [24.5] (sumAll a + meanAll a)

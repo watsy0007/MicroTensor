@@ -258,3 +258,30 @@ Scalars, incompatible contraction sizes and batched right operands fail
 during lowering. The low-level Tensor.matmul still takes two matrices.
 Leading dimensions flatten into rows for one MatMul, then reshape back.
 The existing reverse pass accumulates shared weight gradients over all rows.
+
+## M10.5 Pure neural network expressions
+
+```haskell
+import MicroTensor
+import MicroTensor.NN
+
+ffn norm gate up down x =
+    let h = rmsnorm 1e-6 norm x
+        g = linear gate h
+        u = linear up h
+    in x + linear down (swiglu g u)
+```
+
+Here ffn is a user-defined example. Use norm [d], gate and up [hidden,d],
+down [d,hidden] and input [...,d]. The expression follows ordinary
+broadcasting rules. It does not enforce the stricter shape checks of
+Model.FFN.ffn. The optimized model plan is unchanged.
+
+- linear takes weights [out,in] first, then activations [...,in].
+- swiglu takes projected activations and computes silu gate * up.
+- rmsnorm takes epsilon, scale and input. Use scalar eps for a Float variable.
+- softmax takes an axis and input. Use softmax (-1) for the final axis.
+  Differentiation through maximum remains unsupported.
+
+Run make test-ad to compare this formula with the Graph reference and check
+the input and gate gradients using central differences.
