@@ -93,9 +93,7 @@ main = do
         tape <- graphTape [loss]
         check (length [() | (_,MatMul _ _) <- tape] == 1) "duplicate matmul"
         grad loss w
-    reject "expr rank-1 matmul" $ do
-        x <- fill [2] 1
-        lower (Ref x |@| Ref x)
+    matmulTests
     reject "expr incompatible linear" $ do
         w <- fill [2,3] 1
         lower (linearE (Ref w) (Ref w |@| E.transposeE (Ref w)))
@@ -200,3 +198,54 @@ literalTests = do
     case result of
         Right [38] -> putStrLn "literal eval PASS"
         _ -> error (show result)
+
+matmulTests :: IO ()
+matmulTests = do
+    let v = M.vector [1,2,3]
+        a = M.matrix [[1,2,3],[4,5,6]]
+        b = M.transpose a
+        x = M.tensor [2,2,3] [1..12]
+    expect "dot scalar" [] [32] (lower (v |@| M.vector [4,5,6]))
+    expect "matrix vector" [2] [14,32] (lower (M.matmul a v))
+    expect "vector matrix" [2] [14,32] (lower (v |@| b))
+    expect "matrix matrix direct" [2,2] [14,32,32,77] $ do
+        out <- lower (a |@| b)
+        tape <- graphTape [out]
+        check (null [() | (_,Reshape _) <- tape]) "redundant matrix reshape"
+        return out
+    expect "batch shared matrix" [2,2,2] [14,32,32,77,50,122,68,167] $ do
+        out <- lower (x |@| b)
+        tape <- graphTape [out]
+        check (length [() | (_,MatMul _ _) <- tape] == 1) "expected one matmul"
+        return out
+    expect "batch vector" [2,2] [14,32,50,68] (lower (x |@| v))
+    expect "batch permuted" [2,2] [14,50,32,68] (lower (M.permute [1,0,2] x |@| v))
+    expect "singleton columns" [1,2,1,1] [14,32]
+        (lower (M.reshape [1,2,1,3] a |@| M.reshape [3,1] v))
+    expect "singleton vector result" [1] [14] (lower (v |@| M.reshape [3,1] v))
+    expect "shared dot gradient" [3] [2,4,6] $ do
+        t <- input [3] [1..3]
+        loss <- lower (Ref t |@| Ref t)
+        grad loss t
+    reject "matmul left scalar" (lower (1 |@| v))
+    reject "matmul right scalar" (lower (v |@| 1))
+    reject "matmul unequal vectors" (lower (v |@| M.vector [1,2]))
+    reject "matmul unequal inner" (lower (x |@| a))
+    reject "matmul batched rhs" (lower (v |@| M.tensor [1,3,2] [1..6]))
+    reject "graph primitive stays rank 2" $ do
+        t <- fill [3] 1
+        matmul t t
+    let values = [0.2,-0.5,0.7]
+        weights = [0.5,-1,0.75,0.25,0.1,0.3]
+        batch = M.tensor [2,2,3] (values ++ values ++ weights)
+        seed = [0.5,0.25,-0.3,0.7,0.1,-0.6,0.8,0.4]
+    checkVJP "dot lhs" [3] values
+        (\t -> lower (Ref t |@| M.vector values)) [] [0.5]
+    checkVJP "vector matrix lhs" [3] values
+        (\t -> lower (Ref t |@| M.tensor [3,2] weights)) [2] (take 2 seed)
+    checkVJP "batch vector rhs" [3] values
+        (\t -> lower (batch |@| Ref t)) [2,2] (take 4 seed)
+    checkVJP "batch matrix lhs" [2,2,3] (values ++ values ++ weights)
+        (\t -> lower (Ref t |@| M.tensor [3,2] weights)) [2,2,2] seed
+    checkVJP "shared matrix rhs" [3,2] weights
+        (\t -> lower (batch |@| Ref t)) [2,2,2] seed

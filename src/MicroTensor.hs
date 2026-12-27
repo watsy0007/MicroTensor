@@ -48,6 +48,8 @@ permute = E.permuteE
 transpose :: Expr -> Expr
 transpose = E.transposeE
 
+-- | Contract the last axis with a vector or the first axis of a matrix.
+-- A vector on the right drops the contracted axis. Two vectors yield [].
 matmul :: Expr -> Expr -> Expr
 matmul = (|@|)
 

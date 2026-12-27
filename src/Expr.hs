@@ -9,7 +9,7 @@ data Expr = Ref Tensor | Lit Float | U Unary Expr | B Binary Expr Expr
           | ReshapeE Shape Expr | PermuteE [Int] Expr | ExpandE Shape Expr
           | ArrayE Shape [Float] | InvalidE String | SumAllE Expr | MeanAllE Expr
 
--- Same precedence as elementwise multiplication. Both operands are matrices.
+-- Same precedence as elementwise multiplication. The right operand is a vector or shared matrix.
 infixl 7 |@|
 (|@|) :: Expr -> Expr -> Expr
 (|@|) = MatMulE
@@ -76,6 +76,22 @@ same (PermuteE s x) (PermuteE t y) = s == t && same x y
 same (ExpandE s x) (ExpandE t y) = s == t && same x y
 same _ _ = False
 
+-- Collapse leading axes into rows. Only axes introduced for vectors
+-- disappear, so original singleton batch and matrix axes survive.
+matmulShared :: Tensor -> Tensor -> Graph Tensor
+matmulShared a b = case (reverse (shape a), shape b) of
+    ([], _) -> failGraph "matmul: scalar left operand"
+    (_, []) -> failGraph "matmul: scalar right operand"
+    (k:rows, l:cols) -> do
+        check (length cols <= 1) "matmul: batched right operand unsupported"
+        check (k == l) "matmul: inner dimensions differ"
+        left <- view [product rows,k] a
+        right <- view [k,product cols] b
+        result <- matmul left right
+        view (reverse rows ++ cols) result
+  where
+    view dims t = if dims == shape t then return t else reshape dims t
+
 -- The environment caches structurally equal subexpressions within this call.
 -- Traverse left before right to preserve graph construction order.
 lower :: Expr -> Graph Tensor
@@ -94,7 +110,7 @@ lower e = fmap fst (go [] e)
     build env (MeanAllE x) = one env x (total meanAlong)
     build env (U op x) = one env x (unary op)
     build env (B op x y) = two env x y (binary op)
-    build env (MatMulE x y) = two env x y matmul
+    build env (MatMulE x y) = two env x y matmulShared
     build env (LinearE w x) = two env w x linearProjection
     build env (ReshapeE s x) = one env x (reshape s)
     build env (PermuteE axes x) = one env x (permute axes)

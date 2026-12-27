@@ -174,7 +174,7 @@ ffn gate up down x =
 block gate up down x = lower (ffn (Ref gate) (Ref up) (Ref down) (Ref x))
 ```
 
-The operator |@| and transposeE require rank 2. For explicit views use
+transposeE requires rank 2. See M10.4 for |@| shapes. For explicit views use
 reshapeE, permuteE and expandE. These operations lower to existing graph
 primitives and use the same reverse pass. Run make test-ad and make test.
 
@@ -223,8 +223,38 @@ Alternatively use `import qualified MicroTensor as M` and write
 
 Axis reductions sum, mean and maximum keep the reduced dimension at size 1.
 Negative axes count from the right. sumAll and meanAll return shape [].
-Use reshape, expand and permute for views. transpose and matmul (also |@|)
-operate on rank-2 matrices. Unsupported abs and signum now fail during
+Use reshape, expand and permute for views. transpose requires rank 2. See M10.4 for matmul. Unsupported abs and signum now fail during
 lowering through Left. Maximum supports forward evaluation only, so the
 softmax example cannot yet be differentiated through its maximum.
 See tests/TestPublicMath.hs for formulas exercised by make test-ad.
+
+## M10.4 Vector and shared matrix products
+
+Both `MicroTensor.matmul` and `|@|` contract the last left axis with the
+first right axis. The right operand is shared across all leading dimensions.
+
+| Left | Right | Result |
+|---|---|---|
+| [K] | [K] | [] |
+| [M,K] | [K] | [M] |
+| [K] | [K,N] | [N] |
+| [M,K] | [K,N] | [M,N] |
+| [...,M,K] | [K,N] | [...,M,N] |
+| [...,M,K] | [K] | [...,M] |
+
+```haskell
+import MicroTensor
+
+v = vector [1,2,3]
+a = matrix [[1,2,3],[4,5,6]]
+main = do
+    eval (v |@| v) >>= print            -- Right [14.0]
+    eval (matmul a v) >>= print         -- Right [14.0,32.0]
+    eval (v |@| transpose a) >>= print  -- Right [14.0,32.0]
+```
+
+Only promoted vector axes are removed. Existing singleton axes stay intact.
+Scalars, incompatible contraction sizes and batched right operands fail
+during lowering. The low-level Tensor.matmul still takes two matrices.
+Leading dimensions flatten into rows for one MatMul, then reshape back.
+The existing reverse pass accumulates shared weight gradients over all rows.
