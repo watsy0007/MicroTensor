@@ -202,3 +202,29 @@ share a node within one lower call. For independent differentiation targets
 create distinct Tensor.input handles and use Expr.Ref. Large model weights
 should continue to use the existing storage path. Run make test-ad for
 the expression and gradient tests.
+
+## M10.3 Public math API
+
+For unqualified formulas, hide the five overlapping Prelude names.
+
+```haskell
+import Prelude hiding (exp, log, sqrt, sum, maximum)
+import MicroTensor
+
+softmax x =
+    let e = exp (x - maximum (-1) x)
+    in e / sum (-1) e
+
+main = eval (softmax (vector [1000,1001])) >>= print
+```
+
+Alternatively use `import qualified MicroTensor as M` and write
+`M.eval (M.meanAll (M.vector [1,2,3]))`. This keeps Prelude names available.
+
+Axis reductions sum, mean and maximum keep the reduced dimension at size 1.
+Negative axes count from the right. sumAll and meanAll return shape [].
+Use reshape, expand and permute for views. transpose and matmul (also |@|)
+operate on rank-2 matrices. Unsupported abs and signum now fail during
+lowering through Left. Maximum supports forward evaluation only, so the
+softmax example cannot yet be differentiated through its maximum.
+See tests/TestPublicMath.hs for formulas exercised by make test-ad.

@@ -7,7 +7,7 @@ data Expr = Ref Tensor | Lit Float | U Unary Expr | B Binary Expr Expr
           | SumE Int Expr | MaxE Int Expr | MeanE Int Expr
           | MatMulE Expr Expr | LinearE Expr Expr
           | ReshapeE Shape Expr | PermuteE [Int] Expr | ExpandE Shape Expr
-          | ArrayE Shape [Float] | InvalidE String | SumAllE Expr
+          | ArrayE Shape [Float] | InvalidE String | SumAllE Expr | MeanAllE Expr
 
 -- Same precedence as elementwise multiplication. Both operands are matrices.
 infixl 7 |@|
@@ -30,8 +30,8 @@ instance Num Expr where
     (*) = B Mul
     negate = U Neg
     fromInteger = Lit . fromInteger
-    abs _ = error "Expr.abs unsupported"
-    signum _ = error "Expr.signum unsupported"
+    abs _ = InvalidE "Expr.abs unsupported"
+    signum _ = InvalidE "Expr.signum unsupported"
 
 instance Fractional Expr where
     (/) = B Div
@@ -62,6 +62,7 @@ same (Ref a) (Ref b) = a == b
 same (Lit a) (Lit b) = sameFloat a b
 same (ArrayE s xs) (ArrayE t ys) =
     s == t && length xs == length ys && and (zipWith sameFloat xs ys)
+same (MeanAllE x) (MeanAllE y) = same x y
 same (SumAllE x) (SumAllE y) = same x y
 same (U u a) (U v b) = u == v && same a b
 same (B u a b) (B v c d) = u == v && same a c && same b d
@@ -89,7 +90,8 @@ lower e = fmap fst (go [] e)
     build env (Lit x) = do t <- scalar x; return (t,env)
     build env (InvalidE msg) = failGraph msg
     build env (ArrayE s xs) = do t <- input s xs; return (t,env)
-    build env (SumAllE x) = one env x total
+    build env (SumAllE x) = one env x (total sumAlong)
+    build env (MeanAllE x) = one env x (total meanAlong)
     build env (U op x) = one env x (unary op)
     build env (B op x y) = two env x y (binary op)
     build env (MatMulE x y) = two env x y matmul
@@ -101,10 +103,10 @@ lower e = fmap fst (go [] e)
     build env (MaxE axis x) = one env x (maxAlong axis)
     build env (MeanE axis x) = one env x (meanAlong axis)
     -- Flatten in logical row-major order, including non-contiguous views.
-    total t = case shape t of
+    total reduceAll t = case shape t of
         [] -> return t
-        [_] -> sumAlong 0 t >>= reshape []
-        s -> reshape [numel s] t >>= sumAlong 0 >>= reshape []
+        [_] -> reduceAll 0 t >>= reshape []
+        s -> reshape [numel s] t >>= reduceAll 0 >>= reshape []
     one env x f = do
         (a,e1) <- go env x
         t <- f a

@@ -6,6 +6,7 @@ import Expr (Expr(Ref), lower, (|@|))
 import qualified Expr as E
 import NN (linearE)
 import qualified MicroTensor as M
+import qualified TestPublicMath
 import GradientCheck (checkVJP)
 
 evaluate :: Graph Tensor -> IO [Float]
@@ -63,6 +64,11 @@ finite = do
 
 main :: IO ()
 main = do
+    TestPublicMath.run
+    expect "meanAll gradient" [2,2] [0.25,0.25,0.25,0.25] $ do
+        t <- input [2,2] [1..4]
+        loss <- lower (M.meanAll (M.transpose (Ref t)))
+        grad loss t
     literalTests
     expect "expr matrix transpose" [2,2] [14,32,32,77] $ do
         x <- input [2,3] [1..6]
