@@ -7,12 +7,14 @@ import Foreign.Marshal.Alloc (free)
 import Foreign.Storable (peekElemOff, pokeElemOff)
 import Control.Exception (bracket, mask_)
 import Data.IORef (newIORef, readIORef, modifyIORef')
-import Data.List (foldl')
+import Mhs.MutArr (MutIOArr, newMutIOArr, unsafeReadMutIOArr, unsafeWriteMutIOArr)
 
 -- Borrow view. All allocations owned by the enclosing execution scope.
 data View = View (Ptr Float) Shape [Int] Int
 
-type Env = [(NodeId, View)]
+-- runGraphMany validates dense IDs and strictly earlier operands. Program
+-- only replaces the input payload. This table is private to one execution.
+type Env = MutIOArr View
 strides :: Shape -> [Int]
 strides s = tail (scanr (*) 1 s)
 indices :: Shape -> Int -> [Int]
@@ -93,40 +95,49 @@ execute ns outs = bracket (newIORef []) release $ \owned -> do
             p <- mallocArray n
             modifyIORef' owned (p:)
             return p
-    walk alloc ns [] outs
+    env <- newMutIOArr (length ns) (error "uninitialized CPU view")
+    walk alloc ns env outs
   where
     release owned = readIORef owned >>= mapM_ free
 
 walk :: (Int -> IO (Ptr Float)) -> [Node] -> Env -> [Tensor] -> IO (Either String [[Float]])
-walk _ [] env outs = case mapM findView outs of
-    Nothing -> return (Left "missing output")
-    Just views -> fmap Right (mapM readView views)
+walk _ [] env outs = fmap Right (mapM readOutput outs)
     where
-        findView t = lookup (nodeId t) env
+        readOutput t = unsafeReadMutIOArr env (nodeId t) >>= readView
         readView v@(View _ s _ _) = collect v 0 (numel s) []
         collect v i n acc 
             | i == n    = return (reverse acc)
             | otherwise = do x <- readFlat v i; x `seq` collect v (i+1) n (x:acc)
 
 walk alloc (Node i s op:rest) env out = case op of
-        Permute axes a -> let View p _ st off = get a in next (View p s (map (st !!) axes) off)
-        Expand a -> next (expandView s (get a))
-        Reshape a -> let v@(View p old st off) = get a in
+        Permute axes a -> do
+            View p _ st off <- get a
+            next (View p s (map (st !!) axes) off)
+        Expand a -> get a >>= next . expandView s
+        Reshape a -> do
+            v@(View p old st off) <- get a
             if st == strides old then next (View p s (strides s) off)
             else materialize (readFlat v)
         Input xs -> allocate $ \p -> writeList p 0 xs
         Fill x -> materialize (\_ -> return x)
-        Unary u a -> materialize (\j -> fmap (un u) (readFlat (get a) j))
-        Binary b a c -> let va = expandView s (get a); vc = expandView s (get c) in
+        Unary u a -> do
+            v <- get a
+            materialize (\j -> fmap (un u) (readFlat v j))
+        Binary b a c -> do
+            va <- fmap (expandView s) (get a)
+            vc <- fmap (expandView s) (get c)
             materialize $ \j -> do x <- readFlat va j; y <- readFlat vc j; return (bin b x y)
         Sum axis a -> reduction axis a (+) 0
         Maximum axis a -> reduction axis a max (negate (1/0))
-        MatMul a b -> let va@(View _ sa _ _) = get a; vb = get b; k = sa !! 1 in
+        MatMul a b -> do
+            va@(View _ sa _ _) <- get a
+            vb <- get b
+            let k = sa !! 1
             materialize $ \j -> let row = j `div` (s !! 1); col = j `mod` (s !! 1) in
                 foldIO k (\acc t -> do x <- readAt va [row, t]; y <- readAt vb [t, col]; return (acc + x*y)) 0
     where
-        get a = case lookup a env of Just v -> v; Nothing -> error "invalid graph reference"
-        next v = walk alloc rest ((i, v):env) out
+        get = unsafeReadMutIOArr env
+        next v = unsafeWriteMutIOArr env i v >> walk alloc rest env out
         allocate f = do
             p <- alloc (numel s)
             f p
@@ -134,7 +145,8 @@ walk alloc (Node i s op:rest) env out = case op of
         materialize f = allocate $ \p -> loop (numel s) $ \j -> f j >>= pokeElemOff p j
         writeList _ _ [] = return ()
         writeList p j (x:xs) = pokeElemOff p j x >> writeList p (j+1) xs
-        reduction axis a combine initial = let v@(View _ old _ _) = get a in
+        reduction axis a combine initial = do
+            v@(View _ old _ _) <- get a
             materialize $ \j -> let ix = indices s j in
                 foldIO (old !! axis) (\acc t -> do
                     x <- readAt v (take axis ix ++ [t] ++ drop (axis+1) ix)

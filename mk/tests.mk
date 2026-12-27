@@ -82,3 +82,9 @@ bench-tensor:
 .PHONY: validate-c33
 validate-c33:
 	$(MAKE) -j1 test-ad graph test-cpu-stack validate-m10 validate-c31 bench-expr bench-tensor bench-c31
+
+.PHONY: bench-cpu-views
+bench-cpu-views:
+	@mkdir -p build
+	$(MHS) -isrc -itests BenchCPUViews -obuild/bench-cpu-views
+	./build/bench-cpu-views
