@@ -356,3 +356,45 @@ five runs after one warm-up, including process startup, graph construction
 and validation. It does not execute tensor kernels. Compare tree and gradient
 cases with their shared variants on the same machine. The array case compares
 equal 32768-element literals during structural sharing.
+
+## M10.8 Multi-layer FFN validation
+
+Use sequential from MicroTensor.NN for a stack of pure layers. It applies
+the functions from left to right. For example, given the M10.5 ffn and
+weights, define a repeated block as follows.
+
+```haskell
+block = ffn norm gate up down
+model = sequential (replicate 8 block)
+```
+
+Each layer receives a reference to the previous result through share.
+This bounds repeated structural comparison across layers. Sharing is
+strict during lowering, even if a layer ignores its input. Equal constants
+can occupy separate nodes across layers. The empty sequence is identity.
+
+Run the following from the project root with MicroHs and Python + NumPy.
+
+```sh
+make test-ad
+make test
+make validate-m10
+```
+
+The last target runs a small dense residual FFN on two alternating [2,2]
+inputs, with hidden size 3 and identical weights across layers. Raw
+composition is limited to 1, 2 and 4 layers because structural comparison
+can become expensive. The sequential cases also cover depth 8.
+
+- Forward outputs use a NumPy float64 reference. Input gradients of the
+  mean squared output use central differences with step 1e-5. Tolerances
+  are 2e-5 absolute and 2e-4 relative. Direct and compiled CPU outputs
+  must also agree exactly as Haskell Float values.
+- The suite checks output shape, three forward projections per layer,
+  and at most a doubling of sequential graph nodes as depth doubles.
+  Node counts do not bound the time taken by list-based graph passes.
+- build_ms measures one graph build and validation. eval_ms includes
+  lowering and reference execution. run_ms uses a previously prepared
+  graph with a fresh input. Both execution columns show median process
+  CPU times over five calls after one warm-up. Timings are diagnostic,
+  with no speed threshold. They do not measure native kernels or Metal.

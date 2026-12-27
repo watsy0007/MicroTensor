@@ -41,6 +41,8 @@ run = do
         (softmax 0 (matrix [[1,2],[1,2]]))
     reject "public linear mismatch" (linear a (vector [1,2]))
     reject "public softmax invalid axis" (softmax 2 a)
+    expect "empty sequence" [1,2] (sequential [] (vector [1,2]))
+    expect "layer order" [4,6] (sequential [(+1),(*2)] (vector [1,2]))
     expect "public log" [-1,0,2] (log (exp (vector [-1,0,2])))
     expect "public keep axis" [-1,0,1,-1,0,1] (a - mean (-1) a)
     expect "public total sharing" [24.5] (sumAll a + meanAll a)

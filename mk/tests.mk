@@ -50,3 +50,9 @@ bench-expr:
 	@mkdir -p build
 	$(MHS) -isrc -itests BenchExpr -obuild/bench-expr
 	$(PYTHON) tools/bench-expr.py
+
+.PHONY: validate-m10
+validate-m10:
+	@mkdir -p build
+	$(MHS) -isrc -itests ValidateM10 -obuild/validate-m10
+	$(PYTHON) tools/validate-m10.py
