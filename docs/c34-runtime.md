@@ -68,3 +68,22 @@ M5 上 C3.4.2 的 grad-2x32 基准为 1611 次申请、27380 B 有效载荷、
 7104 B 存活峰值、8008 B 模拟容量。升级后保持这些计数，比较 plan_ms。
 StorageCPU 直接使用 allocateSlot，不经过 planWorkspace 的 ID 检查。
 参考 CPU 仍只在诊断中模拟布局，普通执行未启用 arena。
+
+## C3.4.4 可选的参考 CPU Arena
+
+`MicroTensor.Compile.compileArena dims f` 与 `compile dims f` 返回相同的
+抽象 Program 类型。默认 compile 保持逐节点分配。arenaElements 返回
+`Maybe Int`，默认是 Nothing，启用后为 FP32 元素数，乘 4 得字节数。
+
+规划只做一次。参考 CPU 沿用自己的物化顺序，和 StorageCPU 共用底层槽位
+分配算法。计算最后使用位置时，所有借用视图都归到根分配，输出保留到读回。
+每次 run 单独分配一块工作区，逐项核对物化节点和长度，复制出结果后释放。
+Program 只复用图和布局。原生 CPU 与 Metal 执行计划不变。
+
+运行 `make test-ad` 检查两条路径的输入校验、重新绑定、视图和梯度。
+运行 `make bench-cpu-arena` 比较 11 个 FFN 用例。各编译一次，预热一次，
+交替输入并变换运行顺序，逐项用 Float 相等比较结果，报告 7 次运行的
+CPU 时间中位数。编译时间包含建图和校验，Arena 路径还包括存活分析、
+布局及偏移校验。它与 bench-cpu-memory 的 plan_ms 计时范围不同。
+arena_B 只计 FP32 工作区，不含 Haskell 堆或结果列表。选择此模式前
+应同时考虑编译开销、重复运行耗时与内存预算。

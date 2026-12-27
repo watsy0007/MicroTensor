@@ -1,16 +1,21 @@
-module CPU (runCPU, runCPUMany, traceCPU, Program, prepareUnary, runUnary) where
+module CPU (runCPU, runCPUMany, traceCPU, Program, prepareUnary, prepareArena, arenaElements, runUnary) where
 
 import Tensor
+import qualified NodeIndex as I
+import Runtime.Memory (LiveRange(..), planWorkspace)
+import Runtime.Storage (validFloatCapacity)
+import Data.List (groupBy, sort)
 import Foreign.Ptr (Ptr)
-import Foreign.Marshal.Array (mallocArray)
+import Foreign.Marshal.Array (mallocArray, advancePtr)
 import Foreign.Marshal.Alloc (free)
 import Foreign.Storable (peekElemOff, pokeElemOff)
 import Control.Exception (bracket, mask_)
-import Data.IORef (newIORef, readIORef, modifyIORef')
+import Data.IORef (newIORef, readIORef, writeIORef, modifyIORef')
 import Mhs.MutArr (MutIOArr, newMutIOArr, unsafeReadMutIOArr, unsafeWriteMutIOArr)
 
 -- Borrow view. All allocations owned by the enclosing execution scope.
-data View = View (Ptr Float) Shape [Int] Int
+data Layout a = View a Shape [Int] Int
+type View = Layout (Ptr Float)
 
 -- runGraphMany validates dense IDs and strictly earlier operands. Program
 -- only replaces the input payload. This table is private to one execution.
@@ -23,12 +28,20 @@ readAt :: View -> [Int] -> IO Float
 readAt (View p _ st off) ix = peekElemOff p (off + sum (zipWith (*) st ix))
 readFlat :: View -> Int -> IO Float
 readFlat v@(View _ s _ _) i = readAt v (indices s i)
-expandView :: Shape -> View -> View
+expandView :: Shape -> Layout a -> Layout a
 expandView target (View p s st off) = View p target new off where
     pad = length target - length s
     dims = replicate pad 1 ++ s
     steps = replicate pad 0 ++ st
     new = zipWith (\d k -> if d == 1 then 0 else k) dims steps
+
+-- Apply identical alias rules to symbolic roots and runtime pointers.
+alias :: Shape -> Op -> Layout a -> Maybe (Layout a)
+alias s (Permute axes _) (View p _ st off) = Just (View p s (map (st !!) axes) off)
+alias s (Expand _) v = Just (expandView s v)
+alias s (Reshape _) (View p old st off)
+    | st == strides old = Just (View p s (strides s) off)
+alias _ _ _ = Nothing
 
 loop :: Int -> (Int -> IO ()) -> IO ()
 loop n f = go 0 where
@@ -53,7 +66,7 @@ bin Sub = (-)
 bin Mul = (*)
 bin Div = (/)
 
--- Reference backend deliberately uses one allocation per materialized node.
+-- Default reference backend uses one allocation per materialized node.
 runCPU :: Graph Tensor -> IO (Either String [Float])
 runCPU g = do
     result <- runCPUMany (fmap (:[]) g)
@@ -66,20 +79,81 @@ single _ = Left "invalid output"
 
 -- The first node is a private input slot. Keep only its id and shape,
 -- never the placeholder value. No CSE or constant folding before binding.
-data Program = Program NodeId Shape [Node] Tensor
+data Program = Program NodeId Shape [Node] Tensor (Maybe Arena)
+data Arena = Arena Int [(NodeId,Int,Int)]
+
+arenaElements :: Program -> Maybe Int
+arenaElements (Program _ _ _ _ layout) = case layout of
+    Just (Arena n _) -> Just n
+    Nothing -> Nothing
+
+-- The validated graph is in emission order. All consumers, including
+-- exported views, extend the lifetime of the underlying allocation.
+planArena :: Tensor -> [Node] -> Either String Arena
+planArena out ns = do
+    let layouts = I.index [(i,layout i s op) | Node i s op <- ns]
+        get i = case I.findIndex i layouts of
+            Just v -> v
+            Nothing -> error "missing validated layout"
+        layout i s op = case opRefs op of
+            [a] -> maybe fresh id (alias s op (get a))
+            _ -> fresh
+          where fresh = View i s (strides s) 0
+        root i = case get i of View r _ _ _ -> r
+        uses = (root (nodeId out),length ns) :
+               [(root a,i) | Node i _ op <- ns, a <- opRefs op]
+        ends = I.index (map last (groupBy (\a b -> fst a == fst b) (sort uses)))
+        ranges = [(LiveRange i i (maybe i id (I.findIndex i ends)),numel s)
+                 | Node i s _ <- ns, root i == i]
+    (capacity,placed) <- planWorkspace ranges
+    let slots = [(i,n,off) | ((LiveRange _ _ _,n),(i,off)) <- zip ranges placed]
+        fits (LiveRange i _ _,_) (j,n,off) = i == j && off >= 0 && n <= capacity-off
+    if validFloatCapacity (toInteger capacity) && length ranges == length placed
+       && and (zipWith fits ranges slots)
+        then Right (Arena capacity slots)
+        else Left "invalid CPU arena capacity or offset"
+
 
 prepareUnary :: Shape -> (Tensor -> Graph Tensor) -> Either String Program
-prepareUnary dims f = do
+prepareUnary = prepare False
+
+prepareArena :: Shape -> (Tensor -> Graph Tensor) -> Either String Program
+prepareArena = prepare True
+
+prepare :: Bool -> Shape -> (Tensor -> Graph Tensor) -> Either String Program
+prepare arena dims f = do
     (out,ns) <- runGraph (fill dims 0 >>= f)
     case ns of
-        Node i s (Fill _):rest -> Right (Program i s rest out)
+        Node i s (Fill _):rest -> do
+            layout <- if arena then fmap Just (planArena out ns) else return Nothing
+            return (Program i s rest out layout)
         _ -> Left "missing input slot"
 
 -- Only the input payload changes. Keep the validated topology immutable.
 runUnary :: Program -> [Float] -> IO (Either String [Float])
-runUnary (Program i s rest out) xs
+runUnary (Program i s rest out layout) xs
     | length xs /= numel s = return (Left "compiled input size mismatch")
-    | otherwise = fmap single (execute (Node i s (Input xs):rest) [out])
+    | otherwise = fmap single (case layout of
+        Nothing -> execute ns [out]
+        Just plan -> executeArena plan ns out)
+  where ns = Node i s (Input xs):rest
+
+-- One private FP32 allocation per run. Consume placements in emission order.
+executeArena :: Arena -> [Node] -> Tensor -> IO (Either String [[Float]])
+executeArena (Arena capacity slots) ns out =
+    bracket (mallocArray capacity) free $ \base -> do
+        pending <- newIORef slots
+        let alloc i n = do
+                xs <- readIORef pending
+                case xs of
+                    (j,m,off):rest | i == j && n == m -> do
+                        writeIORef pending rest
+                        return (advancePtr base off)
+                    _ -> error "CPU arena materialization mismatch"
+        env <- newMutIOArr (length ns) (error "uninitialized CPU view")
+        result <- walk alloc ns env [out]
+        rest <- readIORef pending
+        if null rest then return result else return (Left "unused CPU arena slots")
 
 -- Read all requested views before leaving the allocation brackets.
 runCPUMany :: Graph [Tensor] -> IO (Either String [[Float]])
@@ -130,14 +204,9 @@ walk _ [] env outs = fmap Right (mapM readOutput outs)
             | otherwise = do x <- readFlat v i; x `seq` collect v (i+1) n (x:acc)
 
 walk alloc (Node i s op:rest) env out = case op of
-        Permute axes a -> do
-            View p _ st off <- get a
-            next (View p s (map (st !!) axes) off)
-        Expand a -> get a >>= next . expandView s
-        Reshape a -> do
-            v@(View p old st off) <- get a
-            if st == strides old then next (View p s (strides s) off)
-            else materialize (readFlat v)
+        Permute _ a -> view a
+        Expand a -> view a
+        Reshape a -> view a
         Input xs -> allocate $ \p -> writeList p 0 xs
         Fill x -> materialize (\_ -> return x)
         Unary u a -> do
@@ -157,6 +226,11 @@ walk alloc (Node i s op:rest) env out = case op of
                 foldIO k (\acc t -> do x <- readAt va [row, t]; y <- readAt vb [t, col]; return (acc + x*y)) 0
     where
         get = unsafeReadMutIOArr env
+        view a = do
+            v <- get a
+            case alias s op v of
+                Just w -> next w
+                Nothing -> materialize (readFlat v)
         next v = unsafeWriteMutIOArr env i v >> walk alloc rest env out
         allocate f = do
             p <- alloc i (numel s)

@@ -94,3 +94,9 @@ bench-cpu-memory:
 	@mkdir -p build
 	$(MHS) -isrc -itests BenchCPUMemory -obuild/bench-cpu-memory
 	./build/bench-cpu-memory
+
+.PHONY: bench-cpu-arena
+bench-cpu-arena:
+	@mkdir -p build
+	$(MHS) -isrc -itests BenchCPUArena -obuild/bench-cpu-arena
+	./build/bench-cpu-arena

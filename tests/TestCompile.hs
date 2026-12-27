@@ -13,7 +13,7 @@ expect name expected action = do
 reject name (Left _) = putStrLn (name ++ " PASS")
 reject name _ = error (name ++ " expected failure")
 
-prepare dims f = case C.compile dims f of
+prepare compile dims f = case compile dims f of
     Left e -> error e
     Right program -> return program
 
@@ -52,19 +52,40 @@ run = do
     expect "through share" [4,8,12] (eval (grad (\t -> sumAll (twice (t*t))) x))
     expect "nested share" [3,6,9] (eval (share x (\a -> share (a+a) (\b -> a+b))))
     eval (share (vector []) (\_ -> 1)) >>= reject "strict share"
-    p <- prepare [3] (twice . grad loss)
+    compiled C.compile
+    compiled C.compileArena
+    p <- prepare C.compile [4] id
+    q <- prepare C.compileArena [4] (negate . negate . negate)
+    case (C.arenaElements p,C.arenaElements q) of
+        (Nothing,Just 8) -> putStrLn "arena reuses dead storage PASS"
+        _ -> error "unexpected CPU arena capacity"
+    expect "arena chain" [-1,-2,-3,-4] (C.run q [1..4])
+
+compiled compile = do
+    let loss x = sumAll (x*x)
+        twice x = share x (\y -> y + y)
+        build = prepare compile
+    p <- build [3] (twice . grad loss)
     expect "compiled gradient" [4,8,12] (C.run p [1,2,3])
     expect "rebind gradient" [-4,0,16] (C.run p [-1,0,4])
     C.run p [1,2] >>= reject "short input"
     C.run p [1,2,3,4] >>= reject "long input"
     expect "reuse after error" [4,8,12] (C.run p [1,2,3])
-    q <- prepare [] (\t -> t + 0)
+    q <- build [] (\t -> t + 0)
     expect "slot distinct from zero" [7] (C.run q [7])
-    r <- prepare [2] id
+    r <- build [2] id
     expect "slot as output" [3,2] (C.run r [3,2])
-    s <- prepare [2,3] transpose
+    s <- build [2,3] transpose
     expect "compiled view" [1,4,2,5,3,6] (C.run s [1..6])
-    c <- prepare [2] (\_ -> 5)
+    c <- build [2] (\_ -> 5)
     expect "constant output" [5] (C.run c [1,2])
-    reject "bad compile shape" (C.compile [0] id)
-    reject "bad compile body" (C.compile [2] transpose)
+    reject "bad compile shape" (compile [0] id)
+    reject "bad compile body" (compile [2] transpose)
+    v <- build [2,2] (\t -> share (transpose t) (\a -> a + negate (negate t)))
+    expect "late transpose consumer" [2,5,5,8] (C.run v [1..4])
+    w <- build [2,2] (reshape [4] . transpose)
+    expect "reshape copies strided view" [1,3,2,4] (C.run w [1..4])
+    b <- build [2] (expand [2,2])
+    expect "broadcast output" [1,2,1,2] (C.run b [1,2])
+    d <- build [] (grad (grad (\a -> a*a)))
+    expect "compiled second derivative" [2] (C.run d [3])
