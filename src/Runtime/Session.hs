@@ -1,5 +1,5 @@
 -- | Decoder lifecycle, position tracking and prefill/decode contracts.
-module Runtime.Session (DecoderSession, withDecoderState, withProfiledDecoderState, withBatchDecoderState, LogitsMode(..), selectLogits, selectiveBatch, prefillWith, decoderProfile, decoderCapacity, decoderPosition, resetDecoder, decodeToken, prefill) where
+module Runtime.Session (DecoderSession, withDecoderState, withProfiledDecoderState, withBatchDecoderState, LogitsMode(..), selectLogits, PrefillRow(..), prefillChunks, selectiveBatch, prefillWith, decoderProfile, decoderCapacity, decoderPosition, resetDecoder, decodeToken, prefill) where
 import Data.IORef
 import Control.Exception (bracket)
 import Control.Monad (unless, forM_)
@@ -36,6 +36,24 @@ decodeToken session@(DecoderSession cap vocab state step _ _) token = do
 -- Only the final token needs output in LastLogits mode.
 selectLogits :: LogitsMode -> Bool -> Bool
 selectLogits mode lastInRequest = mode == AllLogits || lastInRequest
+
+-- Absolute position, token, borrowed slot and output selection. Slots are
+-- reused only after the backend finishes the previous chunk.
+data PrefillRow a = PrefillRow Integer Integer a Bool deriving (Eq,Show)
+
+prefillChunks :: [a] -> ([PrefillRow a] -> IO ()) -> LogitsMode -> Integer -> [Integer] -> IO ()
+prefillChunks slots run mode = go
+  where
+    width = length slots
+    go _ [] = return ()
+    go pos tokens
+        | width == 0 = ioError (userError "prefill: no staging slots")
+        | otherwise = do
+            let (chunk,rest) = splitAt width tokens
+                next = pos + toInteger (length chunk)
+                row p t b = PrefillRow p t b (selectLogits mode (null rest && p == next-1))
+            run (zipWith3 row [pos..] chunk slots)
+            go next rest
 
 selectiveBatch :: (Bool -> Integer -> Integer -> IO ()) -> LogitsMode -> Integer -> [Integer] -> IO ()
 selectiveBatch step mode = go

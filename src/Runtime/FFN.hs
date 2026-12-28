@@ -1,10 +1,12 @@
 -- | Shared CPU/Metal preparation. Workspace is reused serially across layers.
-module Runtime.FFN (withBatch) where
+module Runtime.FFN (withBatch, prepareLayers) where
 
 import qualified Compiler.FFN as C
 import Model.TransformerTypes
+import Model.AttentionPlan (prepareAttentionPlan, runAttentionPlan)
+import Runtime.Session (PrefillRow(..))
 import GGUF.Architecture (ModelSpec(..))
-import Control.Monad (unless)
+import Control.Monad (unless, forM_)
 
 withBatch :: ModelSpec -> Integer -> TransformerOps w b -> b -> b
     -> (Integer -> (b -> IO r) -> IO r)
@@ -46,3 +48,22 @@ withBatch spec rows ops hidden normScratch allocate prepare use = do
         return (\m -> do
             unless (m > 0 && m <= C.capacity template) (ioError (userError "FFN: invalid row count"))
             mapM_ (\run -> run m) commands)
+
+-- Load and store one hidden row around each ordered attention step. The
+-- following FFN operates on the contiguous prefix of the hidden matrix.
+prepareLayers :: ModelSpec -> TransformerOps w b -> TransformerBuffers b
+    -> [(Integer, LayerWeights w)] -> (a -> IO ()) -> (a -> IO ())
+    -> (LayerWeights w -> IO (Integer -> IO ())) -> IO ([PrefillRow a] -> IO ())
+prepareLayers s ops buffers layers load store bindFFN = do
+    let attention = prepareAttentionPlan s
+        bind (i,weights) = do
+            plan <- either (ioError . userError) return (attention i weights ops buffers)
+            run <- bindFFN weights
+            return (plan,run)
+    plans <- mapM bind layers
+    return $ \rows -> do
+        let count = toInteger (length rows)
+        forM_ plans $ \(plan,run) -> do
+            forM_ rows $ \(PrefillRow pos _ slot _) ->
+                load slot >> runAttentionPlan plan pos >> store slot
+            run count

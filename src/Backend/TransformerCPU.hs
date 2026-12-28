@@ -16,7 +16,6 @@ import System.Environment (lookupEnv)
 import Backend.CPU
 import Model.Transformer
 import qualified Runtime.FFN as FFN
-import Model.AttentionPlan (prepareAttentionPlan, runAttentionPlan)
 import Data.Int (Int64)
 import Data.IORef
 import Foreign.Ptr (Ptr)
@@ -78,7 +77,7 @@ withSessionKernels select logger mode policy probe m count emit action = do
                                 gateK prepare project output emit
                             buffers = TransformerBuffers x z w vb ab qb kb y g u logits
                         (profiled, snapshot, timeProjection) <- profileOps ops
-                        phases <- prepareTransformerPhases s preparedLayers emb finalNorm out profiled buffers
+                        schedule@(_,phases) <- prepareTransformerSchedule s preparedLayers emb finalNorm out profiled buffers
                         let step = runPhases phases
                         batchMode <- lookupEnv "MT_CPU_PREFILL"
                         case maybe "layer" id batchMode of
@@ -95,9 +94,11 @@ withSessionKernels select logger mode policy probe m count emit action = do
                                     enabled = mode == FloatActivation && not probe && width >= 4
                                         && (flag == Just "compiled" || (all dense preparedLayers && flag `elem` [Just "gemv",Just "gemm"]))
                                     session batch = withBatchDecoderState count (vocabulary s) (step True) batch snapshot action
-                                if enabled then
-                                    withDenseFFN timeProjection s preparedLayers profiled buffers width flag phases session
-                                else withHiddenBuffers d width $ \slots -> session (layerBatch d x slots phases)
+                                withFloatRows width d $ \hidden slots -> do
+                                    let start = layerBatch d x slots schedule
+                                    if enabled then withDenseFFN timeProjection s preparedLayers profiled buffers
+                                        width flag hidden (\run -> session (start (Just run)))
+                                    else session (start Nothing)
                             _ -> ioError (userError "invalid MT_CPU_PREFILL")
         case mode of
             FloatActivation -> if probe then do
@@ -127,68 +128,36 @@ withSessionKernels select logger mode policy probe m count emit action = do
 prepareLayers :: TransformerPlan -> (String -> IO w) -> ([(Integer, LayerWeights w)] -> IO a) -> IO a
 prepareLayers plan resolve action = mapM (prepareLayer resolve) (planLayers plan) >>= action
 
--- Scoped persistent hidden states; all other workspace remains single-token.
-withHiddenBuffers :: Integer -> Integer -> ([FloatBuffer] -> IO a) -> IO a
-withHiddenBuffers d n action
-    | n <= 0 = action []
-    | otherwise = withFloatBuffer d $ \buf ->
-        withHiddenBuffers d (n-1) (action . (buf:))
-
-layerBatch d x slots (embed, layers, finish) mode = go
+-- Embed directly into the borrowed matrix rows, including short tails.
+layerBatch d x slots (embedAt,(_,layers,finish)) dense mode =
+    prefillChunks slots run mode
   where
-    go _ [] = return ()
-    go pos tokens = do
-        let (chunk, rest) = splitAt (length slots) tokens
-            rows = zip3 [pos..] chunk slots
-        forM_ rows $ \(p,t,h) -> embed p t >> copy d x h
-        forM_ layers $ \layer ->
-            forM_ rows $ \(p,_,h) -> copy d h x >> layer p >> copy d x h
-        let next = pos + toInteger (length chunk)
-        forM_ rows $ \(p,_,h) ->
-            when (selectLogits mode (null rest && p == next-1)) (copy d h x >> finish p)
-        go next rest
+    run rows = do
+        forM_ rows $ \(PrefillRow p t h _) -> embedAt p t h
+        case dense of
+            Just batch | mode == LastLogits && length rows >= 4 -> batch rows
+            _ -> forM_ layers $ \layer ->
+                forM_ rows $ \(PrefillRow p _ h _) -> copy d h x >> layer p >> copy d x h
+        forM_ rows $ \(PrefillRow p _ h want) ->
+            when want (copy d h x >> finish p)
 
 foreign import ccall "mt_ffn_f32" projectF32 ::
     CInt -> Ptr Float -> Ptr Word8 -> Ptr Float -> Int64 -> Int64 -> Int64 -> IO CInt
 
 -- LastLogits only. The original layer schedule handles short tails and AllLogits.
 withDenseFFN timeProjection s layers ops buffers@(TransformerBuffers x _ w _ _ _ _ _ _ _ _)
-             width flag phases@(embed,_,finish) session =
-    withFloatRows width d $ \hidden slots ->
+             width flag hidden use =
     FFN.withBatch s width ops hidden w withFloatBuffer prepare $ \bindFFN -> do
-        plans <- mapM (bind bindFFN) layers
+        run <- FFN.prepareLayers s ops buffers layers (\h -> copy d h x) (copy d x) bindFFN
         reported <- newIORef False
-        let fallback = layerBatch d x slots phases
-            batch AllLogits pos ts = fallback AllLogits pos ts
-            batch LastLogits pos ts = go pos ts
-            go _ [] = return ()
-            go pos ts = do
-                let (chunk,rest) = splitAt (length slots) ts
-                    m = toInteger (length chunk)
-                    rows = zip3 [pos..] chunk slots
-                if m < 4 then fallback LastLogits pos ts else do
-                    forM_ rows $ \(p,t,h) -> embed p t >> copy d x h
-                    forM_ plans $ \(runFFN,plan) -> do
-                        forM_ rows $ \(p,_,h) -> copy d h x >> runAttentionPlan plan p >> copy d x h
-                        runFFN m
-                    seen <- readIORef reported
-                    unless seen $ do
-                        hPutStrLn stderr ("cpu_ffn_batch=" ++ maybe "off" id flag)
-                        writeIORef reported True
-                    if null rest then do
-                        let (p,_,h) = last rows
-                        copy d h x
-                        finish p
-                    else go (pos+m) rest
-        session batch
+        use $ \rows -> do
+            run rows
+            seen <- readIORef reported
+            unless seen $ do
+                hPutStrLn stderr ("cpu_ffn_batch=" ++ maybe "off" id flag)
+                writeIORef reported True
   where
     d = embeddingDim s
-    attentionPlan = prepareAttentionPlan s
-    bind bindFFN (i,l) = case attentionPlan i l ops buffers of
-        Left err -> ioError (userError err)
-        Right plan -> do
-            runFFN <- bindFFN l
-            return (runFFN,plan)
     prepare name k n weight = do
         p <- either (ioError . userError) return (bindProjection width k n weight)
         let run = if flag == Just "compiled" then Linear.runPrefix p else dense weight

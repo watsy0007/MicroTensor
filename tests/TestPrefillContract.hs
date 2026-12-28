@@ -13,6 +13,7 @@ reject action = do
 
 testPrefillContract :: IO ()
 testPrefillContract = do
+    testChunks
     calls <- newIORef []
     steps <- newIORef []
     saved <- newIORef Nothing
@@ -54,3 +55,31 @@ testPrefillContract = do
     selectiveBatch record LastLogits 8 []
     readIORef selected >>= check "selective logits schedule" . (== [(True,2,3),(True,3,4),(False,4,5),(False,5,6),(True,6,7),(True,7,8)])
     putStrLn "PREFILL CONTRACT: PASS"
+
+testChunks :: IO ()
+testChunks = do
+    let verify width n mode = do
+            chunks <- newIORef []
+            let tokens = take n [10..]
+                slots = [0..width-1] :: [Int]
+                record rows = modifyIORef chunks (++ [rows])
+                expected = [PrefillRow (5+toInteger i) t (i `mod` width)
+                            (mode == AllLogits || i == n-1) | (i,t) <- zip [0..] tokens]
+            prefillChunks slots record mode 5 tokens
+            seen <- readIORef chunks
+            check "prefill row order or output selection" (concat seen == expected)
+            check "prefill chunk sizes" (map length seen == [min width (n-i) | i <- [0,width..n-1]])
+    mapM_ (\(w,n,m) -> verify w n m)
+        [(w,n,m) | w <- [1,8,32], n <- [0,1,3,4,7,8,9,31,32,33,64,65], m <- [AllLogits,LastLogits]]
+    reject (prefillChunks [] (\_ -> return ()) LastLogits 0 [1])
+    calls <- newIORef (0 :: Int)
+    let failSecond _ = do
+            modifyIORef calls (+1)
+            i <- readIORef calls
+            check "injected chunk failure" (i /= 2)
+        batch = prefillChunks [(),()] failSecond
+    withBatchDecoderState 8 10 (\_ _ -> return ()) batch (return []) $ \s -> do
+        reject (prefillWith LastLogits s [1,2,3,4,5])
+        readIORef calls >>= check "dispatched past failure" . (== 2)
+        reject (decoderPosition s >> return ())
+    putStrLn "M11.7 PREFILL CHUNKS: PASS"

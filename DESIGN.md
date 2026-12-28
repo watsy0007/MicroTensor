@@ -209,3 +209,19 @@ make test-transformer 使用两层 F32 Llama 和 Q8_0 Qwen3 合成 GGUF。
 按词表维度精确反转。对比逐 token、分块预填充及编译后的批量 FFN，
 调度间逐行相对 L2 上限为 2e-5。Dual 仅检查前两种调度。
 导出和构建 Metal 后运行 python3 tools/validate-transformer.py --metal。
+
+## M11.7 共享预填充调度
+
+Runtime.Session.prefillChunks 按后端提供的槽位分块。每行携带绝对位置、
+token、暂存槽及输出标记。LastLogits 只选择整个请求的最后一行。
+执行完一个块才复用槽位，失败时停止派发，整次请求成功后才提交位置。
+
+Runtime.FFN.prepareLayers 负责批量路径的逐层绑定和执行。每层按位置
+顺序装入隐藏状态、更新 Attention 和 KV、写回隐藏状态，再执行批量 FFN。
+CPU 直接将 Embedding 写入连续矩阵的行视图，块宽最多 32，批量 FFN
+仅用于启用该功能且至少 4 行的 LastLogits 块。Metal 为每行显式传入暂存
+缓冲区，批量 FFN 仍限 8 行整块，短尾在同一命令缓冲区内逐行执行。
+Metal 的 AllLogits 继续逐 token 提交，确保回调读取的是对应行。
+
+make test-transformer test-ffn test-attention-kv 覆盖调度、投影和 KV
+回归。graph 包含 1、8、32 个槽位的边界检查和块内失败测试。
