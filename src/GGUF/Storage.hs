@@ -1,7 +1,7 @@
 module GGUF.Storage
     ( StorageLayout, storageLayout, storageType, rowWidth, rowCount
     , blockElements, blockBytes, blocksPerRow, rowBytes, storageBytes
-    , StorageView, openStorageView, viewLayout
+    , StorageView, openStorageView, viewLayout, viewInfo
     , withStorageBytes, withRowBytes, withBlockBytes
     ) where
 import Runtime.Storage
@@ -27,6 +27,8 @@ storageLayout t = case (tensorShape t, blockLayout (tensorType t)) of
 data StorageView = StorageView ResolvedTensor StorageLayout
 viewLayout :: StorageView -> StorageLayout
 viewLayout (StorageView _ l) = l
+viewInfo :: StorageView -> TensorInfo
+viewInfo (StorageView resolved _) = rangeTensor (resolvedRange resolved)
 
 invalid :: String -> IO a
 invalid s = ioError (userError ("GGUF storage: " ++ s))

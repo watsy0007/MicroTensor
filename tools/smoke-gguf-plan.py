@@ -77,6 +77,7 @@ def compare(xs, ys, label):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--metal", action="store_true")
+    parser.add_argument("--weights-only", action="store_true", help="check mapped FFN planning only")
     parser.add_argument("--baseline", type=Path, help="C3 validate-runtime on the same backend")
     args = parser.parse_args()
     binary = Path("build/macos/validate-runtime" if args.metal else "build/validate-runtime")
@@ -85,6 +86,9 @@ def main():
         for arch, mode in [("llama", "float"), ("qwen3", "dual")]:
             model = root / (arch + ".gguf")
             fixture(model, arch)
+            if args.weights_only:
+                subprocess.run(["build/obj/tests/weights", str(model)], check=True)
+                continue
             precision = [] if args.metal else [mode]
             native, generated = [run(root, binary, model, k, precision) for k in ("native", "generated")]
             compare(native, generated, arch)

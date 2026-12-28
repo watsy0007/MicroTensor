@@ -4,7 +4,8 @@ module Backend.TransformerCPU (withSession, withSessionKernels, PrecisionPolicy(
 import GGUF.Architecture
 import GGUF.Mapped (MappedModel, mappedDescriptor)
 import GGUF.Model (lookupTensor)
-import GGUF.Storage (StorageView, openStorageView, viewLayout, storageType, rowWidth, rowCount, withStorageBytes)
+import GGUF.Storage (StorageView, viewLayout, storageType, rowWidth, rowCount, withStorageBytes)
+import GGUF.Weight (openWeightView)
 import GGUF.Tensor (GGMLType(Q8_0,F32))
 import GGUF.Operations
 import GGUF.Activation (floatMatVecInto, withActivationWorkspace, withActivationWorkspaceMode, quantizeInto, quantizedMatVecInto)
@@ -39,7 +40,7 @@ withSessionKernels select logger mode policy probe m count emit action = do
     unless (count > 0 && count <= context s) (ioError (userError "invalid decoder capacity"))
     let d = embeddingDim s; f = feedForwardDim s; k = headDim s
         q = heads s*k; v = kvHeads s*k
-        open = openStorageView m
+        open = openWeightView m
     emb <- open "token_embd.weight"
     out <- if tied then return emb else open "output.weight"
     finalNorm <- open "output_norm.weight"

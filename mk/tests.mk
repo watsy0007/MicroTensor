@@ -137,3 +137,13 @@ test-aot-metal:
 	$(METAL_CC) -O2 -ffp-contract=off -c $(TEST_DIR)/expr.c -o $(TEST_DIR)/expr-host.o
 	$(METAL_CC) -O2 -fobjc-arc -I$(TEST_DIR) -Inative tools/test-aot-metal.m $(TEST_DIR)/expr-host.o -framework Foundation -framework Metal -o $(TEST_DIR)/test-aot-metal
 	./$(TEST_DIR)/test-aot-metal $(TEST_DIR)/expr.metallib
+
+# M11.2: plan real mapped weights without linking CPU or Metal kernels.
+$(CP)/TestWeights.c: tests/TestWeights.hs $(HS_SRC) $(OBJ_ROOT)/mhs.config $(TEST_DIR)/config
+	@mkdir -p $(@D)
+	$(MHS) -isrc -itests TestWeights -o$@.tmp.c
+	mv $@.tmp.c $@
+$(eval $(call cpu_app,TestWeights,native/gguf_map.h native/gguf_scan.h,,$(TEST_DIR)/weights,$(CP)/gguf_map.o $(CP)/gguf_scan.o,))
+.PHONY: test-weights
+test-weights: $(TEST_DIR)/weights
+	$(PYTHON) tools/smoke-gguf-plan.py --weights-only

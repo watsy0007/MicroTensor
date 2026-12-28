@@ -85,3 +85,26 @@ expr.metal、expr-launches.h。
 冒烟测试生成单层 Llama F32 和 Qwen3 Q8_0 合成权重，使用共享输出权重和 GQA。
 每种模式检查 44 行 AllLogits 和 3 行 LastLogits，包括 reset 后的分段 prefill
 和一次 decode。逐行相对 L2 上限为 2e-5。正式模型回归仍按 docs/c37-acceptance.md 执行。
+
+## M11.2 映射权重与 Tensor 计划
+
+GGUF.Weight.openWeight 从一次已验证的 StorageView 解析名称、类型和维度。
+GGUF 的 [in,out] 对应 Tensor 的 [out,in]，向量 [d] 与矩阵 [1,d] 保持不同。
+支持 F32 向量、F32 和 Q8_0 矩阵。每行必须包含完整的量化块。
+绑定复用 PhysicalLayout 和映射句柄，借用字节时继续检查映射是否有效。
+CPU 和 Metal 的模型准备均经过 openWeightView，原有 Metal 缓冲区复制回退保留。
+
+Compiler.Weights.compileWeights 接收输入形状、权重及建图函数。先分配输入槽，
+再分配权重槽。共享参数应重复引用同一 Tensor。按 CSE 和裁剪后的 External
+槽号保留活跃权重。workspaceElements 以 FP32 元素计，物理权重大小使用
+storageBytes 计算。规划仍使用 Tensor 的逻辑形状上限。WeightedPlan 仅供规划，
+尚未接入通用投影执行器。不能把 Q8_0 的逻辑转置步幅用作物理字节偏移。
+
+在 Docker 运行 `make test-weights` 验证合成模型，也可用以下命令只读取实际
+模型并编译第 0 层 FFN。测试程序仅链接 GGUF 映射和扫描所需的项目原生代码。
+
+```sh
+build/obj/tests/weights "$QWEN" "$SMOL"
+```
+
+另按 M11.1 执行推理冒烟测试，覆盖现有解码器使用新的权重检查入口。

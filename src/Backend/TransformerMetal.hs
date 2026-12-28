@@ -5,6 +5,7 @@ import GGUF.Architecture
 import GGUF.Mapped
 import GGUF.Model (lookupTensor)
 import GGUF.Storage
+import GGUF.Weight (openWeightView)
 import GGUF.Tensor (GGMLType(..))
 import Model.Transformer
 import Model.FFNExpression (FFNOps(..), expressFFN)
@@ -88,7 +89,7 @@ withMetalSessionKernels select m cap emit action = do
                 return b
             buf z = bytes (4*z)
             resolve name = do
-                view <- openStorageView m name
+                view <- openWeightView m name
                 withStorageBytes view $ \size src -> do
                     let off = src `minusPtr` base
                     if shared /= nullPtr && off >= 0 && off `mod` 4 == 0 then
