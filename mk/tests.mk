@@ -33,49 +33,48 @@ check-cpu: cpu test
 check-metal: metal
 	$(PYTHON) tools/validate-runtime.py --backend metal --suite full
 
+# Build once per source/configuration change. Always rerun the checks.
+define reference_test
+build/$(1): $(HS_SRC) $(TEST_SRC) $(OBJ_ROOT)/mhs.config $(TEST_DIR)/config
+	@mkdir -p $$(@D)
+	$$(MHS) -isrc -itests $(2) -o$$@
+endef
+
+$(eval $(call reference_test,bench-graph,BenchGraph))
 .PHONY: bench-graph
-bench-graph:
-	@mkdir -p build
-	$(MHS) -isrc -itests BenchGraph -obuild/bench-graph
+bench-graph: build/bench-graph
 	$(PYTHON) tools/bench-graph.py
 
+$(eval $(call reference_test,test-ad,TestAutodiff))
 .PHONY: test-ad
-test-ad:
-	@mkdir -p build
-	$(MHS) -isrc -itests TestAutodiff -obuild/test-ad
+test-ad: build/test-ad
 	./build/test-ad
 
+$(eval $(call reference_test,bench-expr,BenchExpr))
 .PHONY: bench-expr
-bench-expr:
-	@mkdir -p build
-	$(MHS) -isrc -itests BenchExpr -obuild/bench-expr
+bench-expr: build/bench-expr
 	$(PYTHON) tools/bench-expr.py
 
+$(eval $(call reference_test,validate-m10,ValidateM10))
 .PHONY: validate-m10
-validate-m10:
-	@mkdir -p build
-	$(MHS) -isrc -itests ValidateM10 -obuild/validate-m10
+validate-m10: build/validate-m10
 	$(PYTHON) tools/validate-m10.py
 
 .PHONY: validate-c31 bench-c31
-build/validate-c31: $(HS_SRC) $(TEST_SRC) $(OBJ_ROOT)/mhs.config
-	@mkdir -p build
-	$(MHS) -isrc -itests ValidateC31 -o$@
+$(eval $(call reference_test,validate-c31,ValidateC31))
 
 validate-c31 bench-c31: build/validate-c31
 	./build/validate-c31 guards
 	$(PYTHON) tools/validate-c31.py $(if $(filter bench-c31,$@),--large)
 
+$(eval $(call reference_test,test-cpu-stack,TestCPUStack))
 .PHONY: test-cpu-stack
-test-cpu-stack:
-	@mkdir -p build
-	$(MHS) -isrc -itests TestCPUStack -obuild/test-cpu-stack
+test-cpu-stack: build/test-cpu-stack
 	ulimit -s 2048 && ./build/test-cpu-stack
 
+$(eval $(call reference_test,bench-tensor,BenchTensor))
 .PHONY: bench-tensor
-bench-tensor:
-	@mkdir -p build
-	$(MHS) -isrc -itests BenchTensor -obuild/bench-tensor
+bench-tensor: build/bench-tensor
 	$(PYTHON) tools/bench-tensor.py
 
 # Keep benchmarks serial even if an outer make enables parallel jobs.
@@ -83,22 +82,19 @@ bench-tensor:
 validate-c33:
 	$(MAKE) -j1 test-ad graph test-cpu-stack validate-m10 validate-c31 bench-expr bench-tensor bench-c31
 
+$(eval $(call reference_test,bench-cpu-views,BenchCPUViews))
 .PHONY: bench-cpu-views
-bench-cpu-views:
-	@mkdir -p build
-	$(MHS) -isrc -itests BenchCPUViews -obuild/bench-cpu-views
+bench-cpu-views: build/bench-cpu-views
 	./build/bench-cpu-views
 
+$(eval $(call reference_test,bench-cpu-memory,BenchCPUMemory))
 .PHONY: bench-cpu-memory
-bench-cpu-memory:
-	@mkdir -p build
-	$(MHS) -isrc -itests BenchCPUMemory -obuild/bench-cpu-memory
+bench-cpu-memory: build/bench-cpu-memory
 	./build/bench-cpu-memory
 
+$(eval $(call reference_test,bench-cpu-arena,BenchCPUArena))
 .PHONY: bench-cpu-arena
-bench-cpu-arena:
-	@mkdir -p build
-	$(MHS) -isrc -itests BenchCPUArena -obuild/bench-cpu-arena
+bench-cpu-arena: build/bench-cpu-arena
 	./build/bench-cpu-arena
 
 $(CP)/TestNativeCompile.c: tests/TestNativeCompile.hs $(HS_SRC) $(TEST_SRC) $(OBJ_ROOT)/mhs.config $(TEST_DIR)/config

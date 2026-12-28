@@ -54,6 +54,9 @@ Benchmark scripts default to all logits for historical comparisons; pass
 
 ## Validation and performance
 
+See [C3 acceptance](docs/c37-acceptance.md) for the Docker and macOS stages.
+Run `python3 tools/final-c3.py core` for the model-free suite.
+
 | Command | Purpose |
 | --- | --- |
 | `make test-ad` | Public expressions, reference compilation and autodiff |
