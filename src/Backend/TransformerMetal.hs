@@ -68,9 +68,10 @@ withMetalSession = withMetalSessionKernels (\_ _ _ _ _ native -> return native)
 withMetalSessionKernels select m cap emit action = do
     let desc = mappedDescriptor m
         tied = case lookupTensor "output.weight" desc of Nothing -> True; Just _ -> False
-    s <- readSpec desc
+    spec <- readSpec desc
+    let s = spec { context = cap }
     unless (null (validateWeights desc (expectedWeights s tied))) (bad "invalid model schema")
-    unless (cap > 0 && cap <= context s) (bad "invalid capacity")
+    unless (cap > 0 && cap <= context spec) (bad "invalid capacity")
     let d = embeddingDim s; f = feedForwardDim s; k = headDim s
         h = heads s; kh = kvHeads s; q = h*k; v = kh*k; n = vocabulary s
     unless (all (\z -> z > 0 && z <= 4294967295) [d,f,k,h,kh,q,v,n,cap]) (bad "Metal dimension overflow")
@@ -175,7 +176,8 @@ withMetalSessionKernels select m cap emit action = do
                       variant = if storageType (weightLayout (linearWeight linear)) == Q8_0 then 2 else 0
                   return (\rows src dst -> if rows /= 8 then bad "FFN requires eight rows" else ok "FFN project8"
                       (project8 p b off src dst (fromIntegral outputs) (fromIntegral width) variant))
-              bindAttention bindFFN (i,views) = case prepareAttentionPlan s i views ops buffers of
+              attentionPlan = prepareAttentionPlan s
+              bindAttention bindFFN (i,views) = case attentionPlan i views ops buffers of
                   Left err -> bad err
                   Right plan -> do
                       runFFN <- bindFFN views

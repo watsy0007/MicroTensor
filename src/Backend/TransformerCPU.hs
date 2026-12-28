@@ -36,9 +36,10 @@ withSession = withSessionKernels (\_ -> return (add,rms,headNorm,gate))
 withSessionKernels select logger mode policy probe m count emit action = do
     let desc = mappedDescriptor m
         tied = case lookupTensor "output.weight" desc of Nothing -> True; Just _ -> False
-    s <- readSpec desc
+    spec <- readSpec desc
+    let s = spec { context = count }
     unless (null (validateWeights desc (expectedWeights s tied))) (ioError (userError "invalid model schema"))
-    unless (count > 0 && count <= context s) (ioError (userError "invalid decoder capacity"))
+    unless (count > 0 && count <= context spec) (ioError (userError "invalid decoder capacity"))
     let d = embeddingDim s; f = feedForwardDim s; k = headDim s
         q = heads s*k; v = kvHeads s*k
         open = openWeightView m
@@ -184,7 +185,8 @@ withDenseFFN timeProjection s layers ops buffers@(TransformerBuffers x _ w _ _ _
         session batch
   where
     d = embeddingDim s
-    bind bindFFN (i,l) = case prepareAttentionPlan s i l ops buffers of
+    attentionPlan = prepareAttentionPlan s
+    bind bindFFN (i,l) = case attentionPlan i l ops buffers of
         Left err -> ioError (userError err)
         Right plan -> do
             runFFN <- bindFFN l

@@ -77,13 +77,14 @@ prepareTransformerPhases s layers emb finalNorm out ops buffers = do
   where
     prepareUnified = prepareLayerPlan s
     prepareSplit = prepareFFN s
+    prepareAttention = prepareAttentionPlan s
     bind mode attentionMode layerMode (i, views)
       | mode /= Just "legacy" && attentionMode /= Just "legacy" && layerMode /= Just "split" = do
         plan <- prepareUnified i views ops buffers
         return (i, views, Nothing, Nothing, Just plan)
       | otherwise = do
         ffn <- if mode == Just "legacy" then return Nothing else fmap Just (prepareSplit i views ops buffers)
-        attn <- if attentionMode == Just "legacy" then return Nothing else fmap Just (prepareAttentionPlan s i views ops buffers)
+        attn <- if attentionMode == Just "legacy" then return Nothing else fmap Just (prepareAttention i views ops buffers)
         return (i, views, ffn, attn, Nothing)
 
 transformerStepWith :: ModelSpec -> [(Integer, LayerWeights w, Maybe (FFNPlan b), Maybe (AttentionPlan b), Maybe (LayerPlan b))] -> w -> w -> w

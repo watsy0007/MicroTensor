@@ -160,3 +160,7 @@ test-linear: $(TEST_DIR)/linear build/validate-runtime
 .PHONY: test-ffn
 test-ffn: graph build/validate-runtime
 	$(PYTHON) tools/validate-ffn.py
+
+.PHONY: test-attention-kv
+test-attention-kv: graph build/validate-runtime
+	$(PYTHON) tools/validate-attention.py

@@ -43,7 +43,7 @@ runArgs args open =
                     i <- readIORef count
                     let j = i+1
                     writeIORef count j
-                    if selective == Just "ffn-long" || selective == Just "1" || j `elem` checkpoints then do
+                    if selective == Just "kv" || selective == Just "ffn-long" || selective == Just "1" || j `elem` checkpoints then do
                         r <- dump p (fromInteger n)
                         check "write logits" (r == 0)
                     else return ()
@@ -55,7 +55,30 @@ runArgs args open =
                     reject "closed prefill" (prefill s [])
                 silent _ _ = return ()
             check "invalid vocabulary" (vocab > 0)
-            if selective == Just "ffn-long" then do
+            if selective == Just "kv" then do
+                let tokens = take 17 ids
+                open m 17 emit $ \s -> do
+                    prefill s tokens
+                    pos s 17
+                    reject "decode beyond capacity" (decodeToken s 0)
+                    reject "prefill beyond capacity" (prefill s [0])
+                    pos s 17
+                    resetDecoder s
+                    prefillWith LastLogits s (take 8 tokens)
+                    reject "partial overflow" (prefill s (replicate 10 0))
+                    reject "invalid token" (decodeToken s vocab)
+                    pos s 8
+                    prefillWith LastLogits s (take 8 (drop 8 tokens))
+                    decodeToken s (last tokens)
+                    pos s 17
+                    resetDecoder s
+                    prefillWith LastLogits s (reverse tokens)
+                    resetDecoder s
+                    mapM_ (decodeToken s) (take 3 tokens)
+                    pos s 3
+                    readIORef count >>= check "KV callback count" . (== 24)
+                putStrLn "KV PREFIX: PASS"
+            else if selective == Just "ffn-long" then do
                 -- One continuous KV history, then reset and repeat the first prefix.
                 open m (cap+2) emit $ \s -> do
                     let extend a b = do

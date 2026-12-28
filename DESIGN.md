@@ -167,3 +167,25 @@ SwiGLU 覆盖 gate，down 复用已经失效的槽。批量 FFN 临时空间从
 用于检查跨层权重绑定和临时区复用。每组对照要求 legacy 和 planned 的
 47 行结果逐字节一致。批量对照检查实际执行标记、44 行 AllLogits 逐字节一致，
 另 3 行 LastLogits 的逐行相对 L2 不超过 2e-5。Dual 仅验证非批量路径。
+
+## M11.5 Attention 与 KV 前缀
+
+Compiler.Attention 按会话容量和模型形状生成模板。Q/K/V 和输出投影
+与 Compiler.Weights 共用 linear 的布局匹配。Qwen3 允许 embeddingDim
+与 heads * headDim 不同，并在 RoPE 前应用 Q/K 头归一化。
+Model.AttentionPlan 逐层绑定权重和缓冲区，供 split、unified 及批量
+FFN 前的 Attention 使用。legacy 保留为独立对照。
+
+逻辑 KV 形状为 [capacity,kvHeads,headDim]。编译时检查单查询的
+PrefixScores、PrefixSoftmax、PrefixValues 共用同一长度。Tensor 的
+标量前缀长度上限为 2^24。运行时将整段降为一个有副作用的操作，
+后端在位置 pos 写入 K/V，再读取长度 pos+1 的前缀。即使没有输出，
+依赖裁剪也必须保留写入及其输入。KV 仍归会话所有，重置只需回退
+有效长度。CPU 和 Metal 沿用原有内核及物理布局。
+
+容器运行 make test-attention-kv 和 make metal-export，macOS 构建
+make metal 后运行 python3 tools/validate-attention.py --metal。
+脚本可加 --real 使用 QWEN 和 SMOL。关闭批量 FFN，逐字节比较
+legacy、split 和 unified 的 24 行 logits。先连续执行 17 个 token，
+然后重置并以 8+8+1 重放，再用逆序输入填满缓存，重置后逐个解码
+前三个 token。容量和非法 token 检查失败时，位置及输出计数应保持不变。

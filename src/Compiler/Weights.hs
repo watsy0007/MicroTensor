@@ -3,7 +3,7 @@
 module Compiler.Weights
     ( Weight, weight, weightShape, weightLayout, weightResource
     , WeightedPlan, compileWeights, activeWeights, weightOutputs, workspaceElements
-    , LinearPlan, lowerLinear, compileLinear, bindLinear, linearDimensions, linearWeight
+    , LinearPlan, lowerLinear, linearShape, compileLinear, bindLinear, linearDimensions, linearWeight
     ) where
 
 import qualified Compiler.Plan as P
@@ -96,7 +96,26 @@ compileLinear m w = case weightShape w of
 -- Reject extra computation, sliced/offset operands and transposed outputs.
 -- The right operand must be the logical transpose of the mapped matrix.
 lowerLinear :: WeightedPlan t a -> Either String (LinearPlan t a)
-lowerLinear (WeightedPlan (Plan _ tasks env [out] _) [(slot,w)]) =
+lowerLinear (WeightedPlan plan [(slot,w)]) = do
+    (m,k,n) <- matchLinear slot plan
+    bindLinear m k n w
+lowerLinear _ = Left "linear: expected one weight and one output"
+
+-- Shape-only lowering for a shared one-row model projection. No physical
+-- format is assumed; the GGUF backend binds the validated matrix later.
+linearShape :: Integer -> Integer -> Either String (Integer,Integer)
+linearShape k n = do
+    unless (k > 0 && n > 0 && 4*k*n <= toInteger (maxBound :: Int))
+        (Left "linear: invalid matrix dimensions")
+    plan <- P.compile $ do
+        x <- external [1,fromInteger k] 0
+        w <- external [fromInteger n,fromInteger k] 1
+        linearProjection w x
+    (_,cols,rows) <- matchLinear 1 plan
+    return (cols,rows)
+
+matchLinear :: StorageId -> Plan -> Either String (Integer,Integer,Integer)
+matchLinear slot (Plan _ tasks env [out] _) =
     case map fst tasks of
         [Plain (Node x [m,k] (External 0)), Plain (Node a [n,k'] (External key)),
          Plain (Node y dims (MatMul lhs rhs))] ->
@@ -106,7 +125,7 @@ lowerLinear (WeightedPlan (Plan _ tasks env [out] _) [(slot,w)]) =
             in if key == slot && slot == 1 && k == k' && dims == [m,n]
                   && matches lhs x [m,k] [k,1] && matches rhs a [k,n] [1,k]
                   && matches (nodeId out) y [m,n] [n,1]
-               then bindLinear (toInteger m) (toInteger k) (toInteger n) w
+               then Right (toInteger m,toInteger k,toInteger n)
                else Left "linear: unsupported layout or binding"
         _ -> Left "linear: expected one dense projection"
-lowerLinear _ = Left "linear: expected one weight and one output"
+matchLinear _ _ = Left "linear: expected one output"
