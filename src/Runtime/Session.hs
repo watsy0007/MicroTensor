@@ -1,5 +1,5 @@
 -- | Decoder lifecycle, position tracking and prefill/decode contracts.
-module Runtime.Session (DecoderSession, withDecoderState, withProfiledDecoderState, withBatchDecoderState, LogitsMode(..), selectiveBatch, prefillWith, decoderProfile, decoderCapacity, decoderPosition, resetDecoder, decodeToken, prefill) where
+module Runtime.Session (DecoderSession, withDecoderState, withProfiledDecoderState, withBatchDecoderState, LogitsMode(..), selectLogits, selectiveBatch, prefillWith, decoderProfile, decoderCapacity, decoderPosition, resetDecoder, decodeToken, prefill) where
 import Data.IORef
 import Control.Exception (bracket)
 import Control.Monad (unless, forM_)
@@ -34,12 +34,15 @@ decodeToken session@(DecoderSession cap vocab state step _ _) token = do
     writeIORef state (Just (pos+1))
 
 -- Only the final token needs output in LastLogits mode.
+selectLogits :: LogitsMode -> Bool -> Bool
+selectLogits mode lastInRequest = mode == AllLogits || lastInRequest
+
 selectiveBatch :: (Bool -> Integer -> Integer -> IO ()) -> LogitsMode -> Integer -> [Integer] -> IO ()
 selectiveBatch step mode = go
   where
     go _ [] = return ()
     go p (t:ts) = do
-        step (mode == AllLogits || null ts) p t
+        step (selectLogits mode (null ts)) p t
         go (p+1) ts
 
 -- Validate the entire batch before touching the KV cache.

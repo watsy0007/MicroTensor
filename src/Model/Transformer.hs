@@ -2,8 +2,9 @@ module Model.Transformer
     ( LayerWeights(..), TransformerOps(..), TransformerBuffers(..)
     , TransformerPlan(..), transformerPlan, prepareLayer
     , transformerStep, prepareTransformerStep, prepareTransformerStepSelective
-    , prepareTransformerPhases, runPhases
+    , prepareTransformerPhases, prepareTransformerSchedule, prepareEndpoints, runPhases
     ) where
+import qualified Compiler.Transformer as C
 import Model.TransformerTypes
 import Model.FFNPlan
 import Model.AttentionExpression
@@ -12,6 +13,10 @@ import Model.LayerPlan
 import System.Environment (lookupEnv)
 import GGUF.Architecture (ModelSpec(..), Architecture(..))
 import Control.Monad (forM_, when)
+
+type Phases = (Integer -> Integer -> IO (), [Integer -> IO ()], Integer -> IO ())
+type Schedule b = (Integer -> Integer -> b -> IO (), Phases)
+type BoundLayer w b = (Integer, LayerWeights w, Maybe (FFNPlan b), Maybe (AttentionPlan b), Maybe (LayerPlan b))
 
 data TransformerPlan = TransformerPlan
     { planSpec :: ModelSpec, planTied :: Bool
@@ -24,6 +29,15 @@ transformerPlan s tied = TransformerPlan s tied [(i, layer i) | i <- [0..blocks 
         LayerWeights (w "attn_norm") (w "attn_q") (w "attn_k") (w "attn_v")
             (w "attn_output") (w "ffn_norm") (w "ffn_gate") (w "ffn_up") (w "ffn_down")
             (if architecture s == Qwen3 then Just (w "attn_q_norm", w "attn_k_norm") else Nothing)
+
+-- Resolve tied weights exactly once, including for copied Metal resources.
+prepareEndpoints :: TransformerPlan -> (String -> IO w) -> IO (w,w,w)
+prepareEndpoints plan resolve = do
+    emb <- resolve "token_embd.weight"
+    out <- if planTied plan then return emb else resolve "output.weight"
+    norm <- resolve "output_norm.weight"
+    return (emb,norm,out)
+
 prepareLayer :: (String -> IO w) -> (Integer, LayerWeights String) -> IO (Integer, LayerWeights w)
 prepareLayer resolve (i,l) = do
     a <- resolve (attnNorm l)
@@ -64,16 +78,27 @@ prepareTransformerStepSelective s layers emb finalNorm out ops buffers = do
 
 prepareTransformerPhases :: ModelSpec -> [(Integer, LayerWeights w)] -> w -> w -> w
     -> TransformerOps w b -> TransformerBuffers b
-    -> IO (Integer -> Integer -> IO (), [Integer -> IO ()], Integer -> IO ())
+    -> IO Phases
 prepareTransformerPhases s layers emb finalNorm out ops buffers = do
+    (_,phases) <- prepareTransformerSchedule s layers emb finalNorm out ops buffers
+    return phases
+
+-- The explicit destination lets Metal stage a full batch without copying via X.
+prepareTransformerSchedule :: ModelSpec -> [(Integer, LayerWeights w)] -> w -> w -> w
+    -> TransformerOps w b -> TransformerBuffers b
+    -> IO (Schedule b)
+prepareTransformerSchedule s layers emb finalNorm out ops buffers = do
     mode <- lookupEnv "MT_FFN_PLAN"
     attentionMode <- lookupEnv "MT_ATTENTION_PLAN"
     layerMode <- lookupEnv "MT_LAYER_PLAN"
     let valid m = m == Nothing || m == Just "legacy" || m == Just "planned"
     if valid mode && valid attentionMode && (layerMode == Nothing || layerMode == Just "split" || layerMode == Just "unified") then return () else ioError (userError "invalid plan mode")
-    case mapM (bind mode attentionMode layerMode) layers of
+    case C.compile s layers of
         Left err -> ioError (userError err)
-        Right bound -> return (transformerPhases s bound emb finalNorm out ops buffers)
+        Right (C.Template width scheduled tailOps) ->
+            case mapM (bind mode attentionMode layerMode) scheduled of
+                Left err -> ioError (userError err)
+                Right bound -> return (transformerPhases s width tailOps bound emb finalNorm out ops buffers)
   where
     prepareUnified = prepareLayerPlan s
     prepareSplit = prepareFFN s
@@ -87,18 +112,23 @@ prepareTransformerPhases s layers emb finalNorm out ops buffers = do
         attn <- if attentionMode == Just "legacy" then return Nothing else fmap Just (prepareAttention i views ops buffers)
         return (i, views, ffn, attn, Nothing)
 
-transformerStepWith :: ModelSpec -> [(Integer, LayerWeights w, Maybe (FFNPlan b), Maybe (AttentionPlan b), Maybe (LayerPlan b))] -> w -> w -> w
+transformerStepWith :: ModelSpec -> [BoundLayer w b] -> w -> w -> w
     -> TransformerOps w b -> TransformerBuffers b -> Bool -> Integer -> Integer -> IO ()
 transformerStepWith s layers emb finalNorm out ops buffers =
-    runPhases (transformerPhases s layers emb finalNorm out ops buffers)
+    let d = embeddingDim s
+        tailOps = [C.FinalNorm d (epsilon s), C.LMHead d (vocabulary s)]
+    in runPhases (snd (transformerPhases s d tailOps layers emb finalNorm out ops buffers))
 
+runPhases :: Phases -> Bool -> Integer -> Integer -> IO ()
 runPhases (embed, layers, finish) wantLogits pos token = do
     embed pos token
     forM_ layers ($ pos)
     when wantLogits (finish pos)
 
-transformerPhases s layers emb finalNorm out ops (TransformerBuffers x z w vb ab qb kb y g u logits) =
-    (embed, map layer layers, finish)
+transformerPhases :: ModelSpec -> Integer -> [C.Finish] -> [BoundLayer w b] -> w -> w -> w
+    -> TransformerOps w b -> TransformerBuffers b -> Schedule b
+transformerPhases s width tailOps layers emb finalNorm out ops (TransformerBuffers x z w vb ab qb kb y g u logits) =
+    (embedAt, (embed, map layer layers, finish))
   where
     d = embeddingDim s; f = feedForwardDim s; k = headDim s; q = heads s*k
     emit = opEmit ops
@@ -107,9 +137,10 @@ transformerPhases s layers emb finalNorm out ops (TransformerBuffers x z w vb ab
         opReadWeight ops weight w
         opCopy ops d x z
         opRms ops d (epsilon s) w z
-    embed pos token = do
-        opEmbedding ops emb token x
-        emit (show pos ++ "_embedding") d x
+    embed pos token = embedAt pos token x
+    embedAt pos token dst = do
+        opEmbedding ops emb token dst
+        emit (show pos ++ "_embedding") width dst
     layer (i, views, ffnPlan, attnPlan, layerPlan) pos = do
         let project = opProject ops i pos
             traceFF name n buf = if i == blocks s-1 then emit (show pos ++ "_ffn27_" ++ name) n buf else return ()
@@ -172,10 +203,13 @@ transformerPhases s layers emb finalNorm out ops (TransformerBuffers x z w vb ab
                     traceFF "down" d y
                     opAdd ops d y x
         emit (show pos ++ "_layer_" ++ show i) d x
-    finish pos = do
+    actions = map lower tailOps
+    finish pos = forM_ actions ($ pos)
+    lower (C.FinalNorm size eps) = \pos -> do
         opReadWeight ops finalNorm w
-        opRms ops d (epsilon s) w x
-        emit (show pos ++ "_final_norm") d x
-        prepare d x
+        opRms ops size eps w x
+        emit (show pos ++ "_final_norm") size x
+    lower (C.LMHead cols rows) = \pos -> do
+        prepare cols x
         opOutput ops pos out x logits
-        emit (show pos ++ "_logits") (vocabulary s) logits
+        emit (show pos ++ "_logits") rows logits

@@ -102,10 +102,9 @@ withMetalSessionKernels select m cap emit action = do
                         copyBytes dp src (fromInteger size)
                         return (Weight view dst 0)
             prepare plan bind use = mapM (prepareLayer bind) (planLayers plan) >>= use
-        emb <- resolve "token_embd.weight"
-        out <- if tied then return emb else resolve "output.weight"
-        norm <- resolve "output_norm.weight"
-        withPrepared prepare (transformerPlan s tied) resolve $ \layers -> do
+            modelPlan = transformerPlan s tied
+        (emb,norm,out) <- prepareEndpoints modelPlan resolve
+        withPrepared prepare modelPlan resolve $ \layers -> do
           x <- buf d; z <- buf d; w <- buf (max d k)
           vb <- buf v; ab <- buf q; qb <- buf q; kb <- buf v
           y <- buf d; g <- buf f; u <- buf f; logits <- buf n
@@ -165,11 +164,8 @@ withMetalSessionKernels select m cap emit action = do
                   (\_ _ -> return ()) (\_ _ _ -> project) (\_ -> project)
                   (\_ _ _ -> return ())
               buffers = TransformerBuffers x z w vb ab qb kb y g u logits
-          (start,steps,finish) <- prepareTransformerPhases s layers emb norm out ops buffers
-          let forward want pos token = do
-                  start pos token
-                  forM_ steps ($ pos)
-                  when want (finish pos)
+          (embedAt,phases@(_,_,finish)) <- prepareTransformerSchedule s layers emb norm out ops buffers
+          let forward = runPhases phases
               prepare8 _ cols outputsExpected (Weight view b off) = do
                   linear <- either bad return (bindProjection 8 cols outputsExpected view)
                   let (_,width,outputs) = linearDimensions linear
@@ -190,7 +186,7 @@ withMetalSessionKernels select m cap emit action = do
               return $ \pos ts want -> do
                   writeIORef slot Nothing
                   forM_ (zip3 [0..] ts staging) $ \(i,t,b) -> do
-                      embed emb t b
+                      embedAt (pos+i) t b
                       row b 0 hidden i
                   forM_ plans $ \(runFFN,plan) -> do
                       forM_ [0..7] $ \i -> do

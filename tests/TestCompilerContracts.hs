@@ -7,6 +7,7 @@ import TestProjection (testProjection)
 import TestFFNPlan (testFFNPlan)
 import TestFFNTemplate (testFFNTemplate)
 import TestAttentionPlan (testAttentionPlan)
+import TestTransformerPlan (testTransformerPlan)
 import TestDependency (testDependency)
 import TestEffects (testEffects)
 import TestCost (testCost)
@@ -45,6 +46,7 @@ main = do
     testProjection
     testFFNPlan
     testAttentionPlan
+    testTransformerPlan
     args <- getArgs
     let selected = filter
             (\(name,_,_,_) -> null names || name `elem` names)

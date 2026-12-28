@@ -164,3 +164,7 @@ test-ffn: graph build/validate-runtime
 .PHONY: test-attention-kv
 test-attention-kv: graph build/validate-runtime
 	$(PYTHON) tools/validate-attention.py
+
+.PHONY: test-transformer
+test-transformer: graph build/validate-runtime
+	$(PYTHON) tools/validate-transformer.py

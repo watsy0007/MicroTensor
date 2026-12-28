@@ -13,8 +13,8 @@ def string(s):
     return struct.pack("<Q", len(data)) + data
 
 
-def fixture(path, arch, layers=1):
-    # Two query heads, one KV head, tied output and a non-square FFN.
+def fixture(path, arch, layers=1, *, tied=True):
+    # Two query heads, one KV head and a non-square FFN.
     d, h, f = 128, 64, 192
     meta = [string("general.architecture") + struct.pack("<I", 8) + string(arch)]
     for key, value in [("embedding_length", d), ("feed_forward_length", f),
@@ -35,6 +35,8 @@ def fixture(path, arch, layers=1):
     block = [(name, dims) for name, dims in tensors if name.startswith("blk.0.")]
     for i in range(1, layers):
         tensors.extend((name.replace("blk.0.", f"blk.{i}."), dims) for name, dims in block)
+    if not tied:
+        tensors.append(("output", (d, 64)))
     desc, data = bytearray(), bytearray()
     for seed, (name, dims) in enumerate(tensors):
         quant = arch == "qwen3" and len(dims) == 2
@@ -43,6 +45,11 @@ def fixture(path, arch, layers=1):
         desc.extend(struct.pack("<" + "Q" * len(dims) + "IQ", *dims, 8 if quant else 0, len(data)))
         n = math.prod(dims)
         values = [((i * 17 + i // 13 + seed * 7) % 61) - 30 for i in range(n)]
+        if name == "token_embd":
+            embedding = values
+        if name == "output":
+            # A distinct LM head with a known exact permutation of the logits.
+            values = [x for start in reversed(range(0, n, d)) for x in embedding[start:start+d]]
         if quant:
             for i in range(0, n, 32):
                 data.extend(struct.pack("<e32b", 1/512, *values[i:i+32]))

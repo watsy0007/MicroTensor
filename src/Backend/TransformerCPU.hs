@@ -43,16 +43,14 @@ withSessionKernels select logger mode policy probe m count emit action = do
     let d = embeddingDim s; f = feedForwardDim s; k = headDim s
         q = heads s*k; v = kvHeads s*k
         open = openWeightView m
-    emb <- open "token_embd.weight"
-    out <- if tied then return emb else open "output.weight"
-    finalNorm <- open "output_norm.weight"
+        plan = transformerPlan s tied
+    (emb,finalNorm,out) <- prepareEndpoints plan open
     backend <- selectBackend mode
     logger ("backend=" ++ backendName backend)
     fb <- selectBackend FloatActivation
     unless (mode == Int8Activation || policy == StrictPrecision) (ioError (userError "ablation requires INT8"))
     unless (not probe || (mode == FloatActivation && backendMode backend == FloatActivation)) (ioError (userError "probe requires FP32"))
     (addK,rmsK,headK,gateK) <- select s
-    let plan = transformerPlan s tied
     withPrepared prepareLayers plan open $ \preparedLayers -> do
         let run prepare multiply check =
                 withFloatBuffer d $ \x -> withFloatBuffer d $ \z -> withFloatBuffer d $ \w ->
@@ -147,7 +145,7 @@ layerBatch d x slots (embed, layers, finish) mode = go
             forM_ rows $ \(p,_,h) -> copy d h x >> layer p >> copy d x h
         let next = pos + toInteger (length chunk)
         forM_ rows $ \(p,_,h) ->
-            when (mode == AllLogits || (null rest && p == next-1)) (copy d h x >> finish p)
+            when (selectLogits mode (null rest && p == next-1)) (copy d h x >> finish p)
         go next rest
 
 foreign import ccall "mt_ffn_f32" projectF32 ::

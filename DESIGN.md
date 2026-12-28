@@ -189,3 +189,23 @@ make metal 后运行 python3 tools/validate-attention.py --metal。
 legacy、split 和 unified 的 24 行 logits。先连续执行 17 个 token，
 然后重置并以 8+8+1 重放，再用逆序输入填满缓存，重置后逐个解码
 前三个 token。容量和非法 token 检查失败时，位置及输出计数应保持不变。
+
+## M11.6 Transformer 会话执行计划
+
+Compiler.Transformer 在会话初始化时检查层号是否从 0 连续排列，
+并通过 linearShape 检查 LM Head 的输入宽度和词表维度。计划以
+token 为输入，依次执行 Embedding、各层、Final RMSNorm 和 LM Head。
+每一层都有 KV 副作用。编译器分别以空输出和 logits 为根裁剪同一张图，
+提取共享前缀和可选的输出阶段。LastLogits 只在请求的最后一个 token
+执行输出阶段，中间分块仍须更新每层 KV。
+
+Model.Transformer 为 CPU 和 Metal 共用权重解析和逐 token 执行顺序。
+缺少 output.weight 时，LM Head 复用 token_embd.weight 的绑定。
+Metal 批量路径将 Embedding 直接写入每个 token 的暂存区。批量 FFN
+的切块、缓冲区和命令提交仍由各后端管理。
+
+make test-transformer 使用两层 F32 Llama 和 Q8_0 Qwen3 合成 GGUF。
+独立输出矩阵按行反转 Embedding，固定输入序列下每行 logits 必须
+按词表维度精确反转。对比逐 token、分块预填充及编译后的批量 FFN，
+调度间逐行相对 L2 上限为 2e-5。Dual 仅检查前两种调度。
+导出和构建 Metal 后运行 python3 tools/validate-transformer.py --metal。
