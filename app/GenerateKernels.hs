@@ -1,7 +1,7 @@
 module GenerateKernels where
 import qualified Tensor as T
 import qualified Expr as E
-import qualified StorageCPU as S
+import qualified Compiler.Plan as P
 import Runtime.Plan
 import Compiler.Kernel
 import Compiler.StrictCPU (emitStrictCPU)
@@ -24,7 +24,7 @@ graph kind width = do
     return [z]
 
 entry kind width = do
-    plan <- S.compileGenerated (graph kind width)
+    plan <- P.compileGenerated (graph kind width)
     let Plan _ tasks env _ _ = plan
     let inputs = [(i,key) | (Plain (T.Node i _ (T.External key)),_) <- tasks]
         compute = [t | (t,_) <- tasks, case t of Plain (T.Node _ _ (T.External _)) -> False; _ -> True]

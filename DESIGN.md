@@ -1,6 +1,6 @@
 # MicroTensor — 当前架构与路线图
 
-C3.6 进度
+M11.1 进度
 
 M9 和 M10 已实现反向自动微分与函数式表达。C3 接入参考 CPU、Native CPU
 和提前编译的 C 内核。通用 Expr 的 Metal 路径目前可以导出源码，并提供
@@ -14,7 +14,7 @@ M9 和 M10 已实现反向自动微分与函数式表达。C3 接入参考 CPU�
 
 - `Tensor`：逻辑 shape、显式 DAG、节点与外部存储引用。
 - `Expr` / `NN` / `Attention`：数学表达与参考计算。
-- `Runtime.Plan` / `StorageCPU`：Tensor 图编译、融合、视图和存储执行。
+- `Compiler.Plan` 编译 Tensor 图并规划融合、视图和工作区，`Runtime.Plan` 保存计划，`StorageCPU` 负责 CPU 执行并兼容原编译入口。
 - `Compiler.Kernel`：标量与索引 IR、末轴归约和 row fusion；`Compiler.CodeGen`：共享标量代码生成；`Compiler.C` / `Compiler.Metal`：目标代码生成；`Compiler.Cost`：逻辑成本估算。
 - `Model.*` / `Runtime.ModelPlan`：Transformer 表达、模型任务及 effect 依赖；与 Tensor task IR 不同层级。
 - `Backend.*`：CPU/Metal 执行与 prefill 策略；`GGUF.*`：模型格式、权重与量化存储。
@@ -34,7 +34,7 @@ M9 和 M10 已实现反向自动微分与函数式表达。C3 接入参考 CPU�
 | 公共模块 | 资源生命周期与职责 |
 |---|---|
 | MicroTensor.Compile | 复用图。默认逐节点分配，compileArena 为每次执行分配独立工作区 |
-| MicroTensor.Compile.NativeCPU | 编译 StorageCPU 计划，在 withSession 范围内复用输入、命令和工作区 |
+| MicroTensor.Compile.NativeCPU | 通过 Compiler.Plan 编译，在 withSession 范围内复用输入、命令和工作区 |
 | MicroTensor.Compile.AOT | 导出一组程序共享的 C 或 Metal 内核，普通任务保留在主机计划中 |
 | MicroTensor.Compile.GeneratedCPU | 按结构键查找已链接的 C 内核，沿用 Native CPU 的会话管理 |
 
@@ -60,3 +60,28 @@ test-m11 与 test-m12 使用。C3.6.2 将这两个实现和对应测试移到 mk
 原始设计及阶段报告见 [历史档案](docs/history/README.md)。当前构建和验收入口见 README。
 
 C2 最终验收见 [验收流程](docs/c2-acceptance.md)，阶段变更见 [C2 历史](docs/history/C2.md)。归档摘要与 C2 报告的目录编号不同，不能混用。
+
+## M11.1 编译器与推理回归
+
+通用 AOT 和 app/GenerateKernels.hs 共用 Compiler.Plan.compileGenerated。
+两个内核生成工具只链接 MicroHs 运行时及系统库。GGUF 的 add、gate、RMSNorm
+及 head norm 可使用生成内核。投影、KV 和层调度仍由各模型后端执行。
+
+在 Docker 中使用默认 WIDTHS（包含 64、128）运行以下命令。
+
+```sh
+make -j4 graph test-ad test-native-compile test-aot build/validate-runtime
+python3 tools/smoke-gguf-plan.py
+MT_CPU_FFN_BATCH=gemm python3 tools/smoke-gguf-plan.py
+make metal-export
+```
+
+macOS 共享导出目录后运行 `make metal` 和 `python3 tools/smoke-gguf-plan.py --metal`。
+可追加 `--baseline PATH` 对照同一平台的 C3 validate-runtime。比较构建产物时，
+使用相同的 MicroHs 版本和 WIDTHS，对比两个工作树中 build/obj/cpu/generated
+的 kernels.c、kernel_table.h 和 build/obj/tests 的 kernels.c、expr.c、
+expr.metal、expr-launches.h。
+
+冒烟测试生成单层 Llama F32 和 Qwen3 Q8_0 合成权重，使用共享输出权重和 GQA。
+每种模式检查 44 行 AllLogits 和 3 行 LastLogits，包括 reset 后的分段 prefill
+和一次 decode。逐行相对 L2 上限为 2e-5。正式模型回归仍按 docs/c37-acceptance.md 执行。

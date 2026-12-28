@@ -1,0 +1,98 @@
+"""Exercise real GGUF prefill/decode with tiny synthetic weights, without downloads."""
+import argparse
+import math
+import os
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+
+
+def string(s):
+    data = s.encode()
+    return struct.pack("<Q", len(data)) + data
+
+
+def fixture(path, arch):
+    # Two query heads, one KV head, tied output and a non-square FFN.
+    d, h, f = 128, 64, 192
+    meta = [string("general.architecture") + struct.pack("<I", 8) + string(arch)]
+    for key, value in [("embedding_length", d), ("feed_forward_length", f),
+                       ("block_count", 1), ("attention.head_count", 2),
+                       ("attention.head_count_kv", 1), ("context_length", 128)]:
+        meta.append(string(arch + "." + key) + struct.pack("<II", 4, value))
+    meta.append(string(arch + ".attention.layer_norm_rms_epsilon") + struct.pack("<If", 6, 1e-5))
+    meta.append(string("tokenizer.ggml.tokens") + struct.pack("<IIQ", 9, 8, 64)
+                + b"".join(string(str(i)) for i in range(64)))
+    tensors = [("token_embd", (d, 64)), ("output_norm", (d,)),
+               ("blk.0.attn_norm", (d,)), ("blk.0.attn_q", (d, d)),
+               ("blk.0.attn_k", (d, h)), ("blk.0.attn_v", (d, h)),
+               ("blk.0.attn_output", (d, d)), ("blk.0.ffn_norm", (d,)),
+               ("blk.0.ffn_gate", (d, f)), ("blk.0.ffn_up", (d, f)),
+               ("blk.0.ffn_down", (f, d))]
+    if arch == "qwen3":
+        tensors.extend([("blk.0.attn_q_norm", (h,)), ("blk.0.attn_k_norm", (h,))])
+    desc, data = bytearray(), bytearray()
+    for seed, (name, dims) in enumerate(tensors):
+        quant = arch == "qwen3" and len(dims) == 2
+        data.extend(bytes(-len(data) % 32))
+        desc.extend(string(name + ".weight") + struct.pack("<I", len(dims)))
+        desc.extend(struct.pack("<" + "Q" * len(dims) + "IQ", *dims, 8 if quant else 0, len(data)))
+        n = math.prod(dims)
+        values = [((i * 17 + i // 13 + seed * 7) % 61) - 30 for i in range(n)]
+        if quant:
+            for i in range(0, n, 32):
+                data.extend(struct.pack("<e32b", 1/512, *values[i:i+32]))
+        elif len(dims) == 1:
+            data.extend(struct.pack("<f", 1.0) * n)
+        else:
+            data.extend(struct.pack(f"<{n}f", *(v/512 for v in values)))
+    header = struct.pack("<4sIQQ", b"GGUF", 3, len(tensors), len(meta)) + b"".join(meta) + desc
+    path.write_bytes(header + bytes(-len(header) % 32) + data)
+
+
+def run(root, binary, model, mode, precision):
+    out = root / (model.stem + "-" + mode + ".bin")
+    out.unlink(missing_ok=True)
+    env = dict(os.environ, MT_VALIDATION_BIN=str(out), MT_VALIDATE_SELECTIVE="1",
+               MT_VALIDATE_LAYER_BATCH="1", MT_LAYER_PLAN="unified",
+               MT_GENERATED_OPS="all", MT_FFN_PLAN="planned", MT_ATTENTION_PLAN="planned")
+    subprocess.run([str(binary.resolve()), mode, *precision, str(model), "64"],
+                   check=True, env=env)
+    # AllLogits emits 35 + 8 + 1 rows. LastLogits emits the two tails and decode.
+    rows = list(struct.iter_unpack("=64f", out.read_bytes()))
+    if len(rows) != 47 or any(len(set(row)) < 2 for row in rows):
+        raise ValueError(f"{mode}: missing or degenerate logits")
+    compare([rows[34], rows[42], rows[43]], rows[44:], mode + " selective")
+    return rows
+
+
+def compare(xs, ys, label):
+    for x, y in zip(xs, ys, strict=True):
+        error = math.dist(x, y) / max(math.hypot(*x), 1e-12)
+        if not error <= 2e-5:
+            raise ValueError(f"{label}: relative L2 {error}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--metal", action="store_true")
+    parser.add_argument("--baseline", type=Path, help="C3 validate-runtime on the same backend")
+    args = parser.parse_args()
+    binary = Path("build/macos/validate-runtime" if args.metal else "build/validate-runtime")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        for arch, mode in [("llama", "float"), ("qwen3", "dual")]:
+            model = root / (arch + ".gguf")
+            fixture(model, arch)
+            precision = [] if args.metal else [mode]
+            native, generated = [run(root, binary, model, k, precision) for k in ("native", "generated")]
+            compare(native, generated, arch)
+            if args.baseline:
+                for k, rows in [("native", native), ("generated", generated)]:
+                    compare(run(root, args.baseline, model, k, precision), rows, arch + " C3 " + k)
+            print(arch, "synthetic GGUF native/generated 47 rows PASS")
+
+
+if __name__ == "__main__":
+    main()

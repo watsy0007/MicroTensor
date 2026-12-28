@@ -12,7 +12,7 @@ $(CP)/TestCompilerContracts.c: tests/TestCompilerContracts.hs $(HS_SRC) $(TEST_S
 	@mkdir -p $(@D)
 	$(MHS) -isrc -itests TestCompilerContracts -o$@.tmp.c
 	mv $@.tmp.c $@
-$(eval $(call cpu_app,GenerateCompilerTestKernels,$(STORAGE_H),,$(TEST_DIR)/generate,$(STORAGE),))
+$(eval $(call cpu_app,GenerateCompilerTestKernels,,,$(TEST_DIR)/generate,,))
 $(TEST_DIR)/kernels.c: $(TEST_DIR)/generate
 	$< > $@.tmp
 	mv $@.tmp $@

@@ -1,7 +1,7 @@
 module CompilerCases where
 import qualified Tensor as T
 import qualified Expr as E
-import qualified StorageCPU as S
+import qualified Compiler.Plan as P
 import Runtime.Plan
 import qualified Compiler.AOT as A
 import CasesFFN (ffnCases)
@@ -28,5 +28,5 @@ cases = [("rms-" ++ show r ++ "-" ++ show d, rms r d,True) | r <- [1,8,32,128], 
         y <- T.maxAlong 1 t
         return [y]
 
-plans = [(name, either error id (S.compileMany g), either error id (S.compileGenerated g), row) | (name,g,row) <- cases]
+plans = [(name, either error id (P.compileMany g), either error id (P.compileGenerated g), row) | (name,g,row) <- cases]
 launches = concat [either error id (A.lowerPlan p) | (_,_,p,_) <- plans]

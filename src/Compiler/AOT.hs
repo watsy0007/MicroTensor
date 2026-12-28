@@ -3,8 +3,8 @@ module Compiler.AOT (Program(..), compile, inputShape, outputShape, launches, lo
 
 import Compiler.Kernel (Launch, lowerTask)
 import Expr (Expr, lowerUnary)
-import Runtime.Plan (Plan(..), Task(..))
-import qualified StorageCPU as S
+import Runtime.Plan (Plan(..), Task(..), forcePlan, outputShapes)
+import qualified Compiler.Plan as P
 import Tensor (Shape, external)
 
 data Program = Program Shape Shape Plan [Launch]
@@ -25,8 +25,8 @@ lowerPlan (Plan _ tasks env _ _) =
 
 compile :: Shape -> (Expr -> Expr) -> Either String Program
 compile dims f = do
-    plan <- S.compileGenerated (fmap (:[]) (external dims 0 >>= lowerUnary f))
+    plan <- P.compileGenerated (fmap (:[]) (external dims 0 >>= lowerUnary f))
     ks <- lowerPlan plan
-    case S.outputShapes plan of
-        [out] -> S.forcePlan plan `seq` return (Program dims out plan ks)
+    case outputShapes plan of
+        [out] -> forcePlan plan `seq` return (Program dims out plan ks)
         _ -> Left "expected one generated output"

@@ -6,6 +6,8 @@ import Runtime.UnaryCPU (Session, run)
 import qualified Runtime.UnaryCPU as U
 import Expr (Expr, lowerUnary)
 import qualified StorageCPU as S
+import Runtime.Plan (forcePlan, outputShapes)
+import qualified Compiler.Plan as P
 import Tensor (Shape, external)
 
 data Program = Program Shape Shape S.Plan
@@ -17,9 +19,9 @@ outputShape (Program _ s _) = s
 -- The external key belongs to this program. Captured literals stay immutable.
 compile :: Shape -> (Expr -> Expr) -> Either String Program
 compile dims f = do
-    plan <- S.compile (external dims 0 >>= lowerUnary f)
-    case S.outputShapes plan of
-        [out] -> S.forcePlan plan `seq` return (Program dims out plan)
+    plan <- P.compile (external dims 0 >>= lowerUnary f)
+    case outputShapes plan of
+        [out] -> forcePlan plan `seq` return (Program dims out plan)
         _ -> Left "expected one native output"
 
 withSession :: Program -> (Session -> IO a) -> IO a

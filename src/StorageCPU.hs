@@ -1,20 +1,18 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
--- | Compile tensor graphs and manage CPU storage, bindings, persistent sessions and generated execution.
+-- | Manage CPU storage, bindings, persistent sessions and generated execution.
 module StorageCPU (withGeneratedBindings, compileGenerated, withGeneratedSession, Generated, runPersistentResult, nativeArgmax, nativeSample, compileMany, runPersistentManyInto, runManyInto, outputShapes, withPersistentBindings, PersistentSession, runPersistentInto, runPersistent, forcePlan, Plan, Session, Buffer, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
 import Tensor
 import NodeIndex (index, findIndex)
 import Runtime.Plan
-import Runtime.Dependency (useCounts, reachable)
-import Runtime.Memory (allocateSlot)
+import Compiler.Plan (compile, compileWith, compileMany, compileGenerated)
 import Runtime.Backend (withPrepared)
 import Runtime.Storage (validFloatCapacity)
 import Data.Int (Int64)
 import Foreign.Marshal.Utils (with)
 import Foreign.Storable (peek)
-import Data.List (foldl')
 import Foreign.Ptr (Ptr)
 import Control.Concurrent.MVar (MVar, newMVar, withMVar, modifyMVar_)
-import Data.List (sort, sortBy, group, groupBy)
+import Data.List (sort, sortBy, group)
 import Foreign.Marshal.Array (mallocArray, withArray, pokeArray, peekArray, advancePtr, copyArray)
 import Foreign.Marshal.Alloc (free)
 import Control.Exception (bracket)
@@ -34,18 +32,6 @@ checkedPrefix action = do
     ok <- action
     unless (ok == 1) (error "invalid runtime context extent")
 
--- Force plan structure without serializing it or forcing input float payloads.
-forcePlan :: Plan -> ()
-forcePlan (Plan n ts env out mutable) = n `seq` foldl' (\z (t,o) -> forceTask t `seq` o `seq` z) () ts `seq` foldl' (\z (i,View r o s st) -> i `seq` r `seq` o `seq` ints s `seq` ints st `seq` z) () env `seq` foldl' (\z t -> nodeId t `seq` ints (shape t) `seq` z) () out `seq` ints mutable
-  where
-    ints = foldl' (\z x -> x `seq` z) ()
-    forceTask (Plain (Node i s op)) = i `seq` ints s `seq` op `seq` ints (opRefs op)
-    forceTask (Fused i s e) = i `seq` ints s `seq` expr e
-    forceTask (Reduced i s op d e) = i `seq` ints s `seq` op `seq` d `seq` expr e
-    forceTask (RowFused i s op d e r ep) = i `seq` ints s `seq` op `seq` d `seq` expr e `seq` r `seq` expr ep
-    expr (Load i) = i `seq` ()
-    expr (U u a) = u `seq` expr a
-    expr (B b a c) = b `seq` expr a `seq` expr c
 -- A scoped allocation; Nothing marks a closed handle.
 data Buffer = Buffer Int (MVar (Maybe (Ptr Float)))
 data Session = Session Plan (MVar (Maybe ([(NodeId,Ptr Float)], [IO ()], Ptr Float, [Ptr Float -> IO ()])))
@@ -69,112 +55,10 @@ gatherRows src rows cols ids action
             sequence_ [copyArray (advancePtr q (j*cols)) (advancePtr p (i*cols)) cols | (j,i) <- zip [0..] ids]
         action dst
 
-arenaElements (Plan n _ _ _ _) = n
-kernelCount (Plan _ ts _ _ _) = length [() | (t,_) <- ts, case t of Plain (Node _ _ (Input _)) -> False; Plain (Node _ _ (External _)) -> False; _ -> True]
-inputSlots (Plan _ ts _ _ _) = [(tid t,tshape t) | (t,_) <- ts, Plain (Node _ _ (Input _)) <- [t]]
-strides s = tail (scanr (*) 1 s)
 i64 :: Int -> Int64
 i64 = fromIntegral
-leaves (Load a) = [a]
-leaves (U _ a) = leaves a
-leaves (B _ a b) = leaves a ++ leaves b
-tid (Plain (Node i _ _)) = i
-tid (Fused i _ _) = i
-tid (Reduced i _ _ _ _) = i
-tid (RowFused i _ _ _ _ _ _) = i
-tshape (Plain (Node _ s _)) = s
-tshape (Fused _ s _) = s
-tshape (Reduced _ s _ _ _) = s
-tshape (RowFused _ s _ _ _ _ _) = s
-deps (Plain (Node _ _ op)) = opRefs op
-deps (Fused _ _ e) = leaves e
-deps (Reduced _ _ _ _ e) = leaves e
-deps (RowFused _ _ _ _ e r ep) = leaves e ++ filter (/= r) (leaves ep)
-groupByKey = groupBy (\a b -> fst a == fst b)
 at i xs = case findIndex i xs of Just x -> x; Nothing -> error "invalid indexed plan reference"
 get i xs = case lookup i xs of Just x -> x; Nothing -> error "invalid plan reference"
--- Fuse only single-consumer elementwise nodes; cap expression size to bound interpreter overhead.
-compile :: Graph Tensor -> Either String Plan
-compile = compileWith []
--- Only explicitly designated input nodes may be updated.
-compileWith :: [NodeId] -> Graph Tensor -> Either String Plan
-compileWith mutable g = do
-    (out,ns) <- runStorageGraphMany (fmap (:[]) g)
-    compileNodes False mutable out ns
-
-compileMany :: Graph [Tensor] -> Either String Plan
-compileMany g = do
-    (out,ns) <- runStorageGraphMany g
-    let (os,nodes) = cseGraph out ns
-    compileNodes False [] os nodes
-
-compileGenerated :: Graph [Tensor] -> Either String Plan
-compileGenerated g = do
-    (out,ns) <- runStorageGraphMany g
-    let (os,nodes) = cseGraph out ns
-    compileNodes True [] os nodes
-
--- Compile in dependency order: fuse, prune, resolve views, compute last uses,
--- then allocate arena slots. External and input roots own no arena space.
-compileNodes generated mutable out ns = do
-    let table = index [(i,(s,op)) | Node i s op <- ns]
-        counts = index (useCounts (map nodeId out) [(i,opRefs op) | Node i _ op <- ns])
-        uses a = case findIndex a counts of Just n -> n; Nothing -> 0
-        expr depth a = case findIndex a table of
-            Just (_,Unary u b) | depth > 0 && uses a == 1 -> U u (expr (depth-1) b)
-            Just (_,Binary b x y) | depth > 0 && uses a == 1 -> B b (expr (depth-1) x) (expr (depth-1) y)
-            _ -> Load a
-        reduction a = case findIndex a table of
-            Just ([rows,1],Sum 1 b) -> source rows SumRows b
-            Just ([rows,1],Maximum 1 b) -> source rows MaxRows b
-            _ -> Nothing
-        source rows op b = case findIndex b table of
-            Just ([r,d],_) | r == rows -> Just (rows,d,op,expr 4 b)
-            _ -> Nothing
-        -- Only a single row-local reduction, with matching rank-2 output.
-        -- Other consumers remain reachable through their original dependencies.
-        fuse i s e = case (generated,s,group (sort (leaves e))) of
-            (True,[rows,cols],ls) -> case [(a,d,op,p) | a:_ <- ls, uses a == 1,
-                Just (r,d,op,p) <- [reduction a], r == rows, d == cols] of
-                [(a,d,op,p)] -> RowFused i s op d p a e
-                _ -> Fused i s e
-            _ -> Fused i s e
-        task n@(Node i s op) = case op of
-            Unary u a -> fuse i s (U u (expr 4 a))
-            Binary b a c -> fuse i s (B b (expr 4 a) (expr 4 c))
-            _ | generated, Just (_,d,r,p) <- reduction i -> Reduced i s r d p
-            _ -> Plain n
-        -- Reverse reachability removes inlined and dead nodes.
-        tasks = reachable tid deps (map nodeId out) (map task ns)
-        -- Resolve aliases before liveness: every reader extends the root lifetime.
-        layout t = case t of
-            Plain (Node _ s (Permute axes a)) -> let View r o _ st = at a logical in Just (View r o s (map (st !!) axes))
-            Plain (Node _ s (Expand a)) -> let View r o old st = at a logical in Just (View r o s (broadcastSteps s old st))
-            Plain (Node _ s (Reshape a)) -> let View r o old st = at a logical in if st == strides old then Just (View r o s (strides s)) else Nothing
-            Plain (Node _ s (Slice axis start a)) -> let View r o _ st = at a logical in Just (View r (o + start * (st !! axis)) s st)
-            _ -> Nothing
-        -- Tasks retain increasing IDs after pruning. Aliases refer only to earlier tasks.
-        logical = index [(tid t,maybe (View (tid t) 0 (tshape t) (strides (tshape t))) id (layout t))
-                        | t <- tasks]
-        root a = let View r _ _ _ = at a logical in r
-        lasts = index [(fst (head xs),maximum (map snd xs)) | xs <- groupByKey (sort ([(root (nodeId o),length tasks+1) | o <- out] ++ [(root a,j) | (j,t) <- zip [1..] tasks,a <- deps t]))]
-        lastUse a = case findIndex a lasts of Just j -> j; Nothing -> 0
-        alloc (total,slots,placed,env) (j,t) =
-            let View r delta s st = at (tid t) logical in
-            if r /= tid t then let View _ o _ _ = get r env in (total,slots,placed,(tid t,View r (o+delta) s st):env)
-            else case t of
-              Plain (Node _ _ (External _)) -> (total,slots,(t,0):placed,(r,View r 0 s st):env)
-              Plain (Node _ _ (Input _)) -> (total,slots,(t,0):placed,(r,View r 0 s st):env)
-              _ -> let (o,newTotal,slots') = allocateSlot total slots j (lastUse r) (numel s)
-                   in (newTotal,slots',(t,o):placed,(r,View r o s st):env)
-        bound=sum [toInteger (numel (tshape t)) | t <- tasks]
-    if bound > toInteger (maxBound :: Int) `div` 4 then Left "arena overflow" else
-        let (n,_,ts,env)=foldl' alloc (0,[],[],[]) (zip [1..] tasks)
-        in if all (`elem` [i | (Plain (Node i _ (Input _)),_) <- ts]) mutable
-           then Right (Plan n (reverse ts) env out mutable) else Left "invalid mutable slot"
-
--- Right-align source axes; missing and singleton axes broadcast with stride zero.
-broadcastSteps target source st = let pad=length target-length source in replicate pad 0 ++ zipWith (\d k -> if d==1 then 0 else k) source st
 withInts xs = withArray (map i64 xs)
 -- Postorder instruction stream consumed by the native fused interpreter.
 -- Keep opcode numbers and instruction widths synchronized with the native ABI.
@@ -358,9 +242,6 @@ memoryStats (Plan n ts _ out mutable) = MemoryStats (bytes False) (bytes True) (
     isInput (External _) = True
     isInput _ = False
 
-
-outputShapes :: Plan -> [Shape]
-outputShapes (Plan _ _ _ os _) = map shape os
 
 -- Output buffers must be private to the caller during execution.
 runManyInto :: Session -> [Buffer] -> IO ()

@@ -54,7 +54,7 @@ $(4): $(CP)/$(1).o $(5) $$(CPU_RTS) $(CP)/config
 	$$(CC) $$(MHS_CFLAGS) $$(CPPFLAGS) $$(RTS_FLAGS) $$(filter %.o,$$^) $$(LDFLAGS) $$(RTS_LIBS) $$(LDLIBS) $(6) -o $$@.tmp
 	mv $$@.tmp $$@
 endef
-$(eval $(call cpu_app,GenerateKernels,$(STORAGE_H),,$(CP)/GenerateKernels,$(STORAGE),))
+$(eval $(call cpu_app,GenerateKernels,,,$(CP)/GenerateKernels,,))
 $(eval $(call cpu_app,ValidateCPU,$(CPU_HEADERS),$(GEN)/kernel_table.h,build/validate-runtime,$(CPU_OBJS) $(CP)/generated.o,))
 $(eval $(call cpu_app,GenerateCPU,$(CPU_HEADERS) native/generation.h native/bpe.h,$(GEN)/kernel_table.h,build/generate-gguf,$(CPU_OBJS) $(CP)/generated.o $(CP)/generation.o $(CP)/bpe.o,$$(CPU_BPE_LIBS)))
 .PHONY: cpu
