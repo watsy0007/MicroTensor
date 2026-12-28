@@ -13,8 +13,9 @@ loss get =
     let r = linear (get "w") (get "x") + get "b" - get "y"
     in meanAll (r*r)
 
-program = compileSGD 0.25 [("w",[1,1]),("b",[1])]
-                          [("x",[2,1]),("y",[2,1])] loss
+weights = [("w",[1,1]),("b",[1])]
+inputs = [("x",[2,1]),("y",[2,1])]
+program = compileSGD 0.25 weights inputs loss
 ```
 
 - The two schemas declare parameters and batch inputs. Both use external
@@ -28,14 +29,14 @@ program = compileSGD 0.25 [("w",[1,1]),("b",[1])]
   inside the withSession callback. Check the outer Either for initialization
   errors and each step's Either for batch or numerical errors.
 - The diagnostic valueAndGrad compiles a fresh multi-output plan per call.
-  Use compileSGD once for training. It lowers the loss once, uses a single
+  Use compile or compileSGD once for training. It lowers the loss once, uses a single
   reverse traversal, and appends simultaneous updates to the same graph.
   The session prepares two fixed bindings of that plan. Each has its own
   workspace. A step returns the pre-update loss and commits by swapping banks
-  after checking the loss and all proposed parameters for finiteness.
+  after checking the loss, proposed parameters and optimizer state for finiteness.
   This costs an extra scan. Initial values are checked for size only.
   Use parameters for an explicit snapshot.
-- This first path has a constant learning rate and no optimizer slots.
+- The SGD path has a constant learning rate and no optimizer slots.
 
 ## M12.2 · Classification
 
@@ -62,3 +63,43 @@ broadcast targets, all 22 MLP derivatives against reference CPU central
 differences, and full-batch SGD on the four XOR inputs. The reported loss
 and class probabilities use the final parameter snapshot after 160 updates.
 This is a small overfit test with fixed initial weights.
+
+## M12.3 · Stateful optimizers
+
+Use the same loss and schemas as above. Choose a rule at compile time.
+
+```haskell
+adaptiveProgram = compile (AdamW 0.001 0.9 0.999 1e-8 0.01) weights inputs loss
+```
+
+| Rule and argument order | State per parameter |
+| --- | --- |
+| `SGD lr` | None |
+| `Momentum lr mu` | Velocity |
+| `Adam lr beta1 beta2 epsilon` | First and second moments |
+| `AdamW lr beta1 beta2 epsilon decay` | First and second moments |
+
+`compileSGD lr` is equivalent to `compile (SGD lr)`. Momentum uses
+`v' = mu*v + g`, then subtracts `lr*v'`. Adam uses bias-corrected moments
+with epsilon outside the square root. AdamW multiplies the old parameter
+by `1 - lr*decay` before subtracting the Adam update. Decay applies to all
+declared parameters, including biases and parameters with a zero gradient.
+To freeze a tensor, pass it as a batch input.
+
+For each beta, the graph updates a shared scalar
+`c' = beta*c + (1-beta)` from zero. In exact arithmetic this gives
+`1 - beta^t` after t committed steps. All storage and arithmetic in the
+training graph use FP32. Corrections, moments and parameters commit together.
+Rejected batches and non-finite losses or proposed states leave the current
+bank intact. Opening another session resets the optimizer.
+
+`parameters` returns only model values. `optimizerState` copies the current
+slots for diagnostics. Momentum uses `velocity/<name>`. Adam and AdamW
+return `correction1`, `correction2`, then `m/<name>` and `v/<name>` in
+declaration order. These names are separate from the user schema.
+Both banks store the complete state. With P parameter elements, the two
+Adam banks hold 6P + 4 floats, excluding workspaces, inputs and loss.
+
+Run `make test-training` for multi-step checks against a scalar Double
+reference, overflow rollback and recovery, fresh sessions and XOR training
+with SGD and AdamW.

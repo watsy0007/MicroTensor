@@ -79,7 +79,12 @@ run :: IO ()
 run = do
     stability
     finiteDifferences
-    result <- withSession (ok (compileSGD 1 ps inputs loss)) initial $ \s -> do
+    train (SGD 1)
+    train (AdamW 0.05 0.9 0.999 1e-8 0.01)
+
+train :: Optimizer -> IO ()
+train rule = do
+    result <- withSession (ok (compile rule ps inputs loss)) initial $ \s -> do
         losses <- replicateM 160 (step s batch)
         ws <- parameters s
         final <- reference ws loss
@@ -89,7 +94,7 @@ run = do
             probs = [ok scores !! i | i <- [1,3,5,7]]
             valid (Right _) = True
             valid _ = False
-        check "SGD convergence" (all valid losses && start > 0.6 && end < 0.01)
+        check (show rule ++ " convergence") (all valid losses && start > 0.6 && end < 0.01)
         check (show probs) (map (>0.5) probs == [False,True,True,False])
-        putStrLn ("XOR 4/4 PASS steps=160 loss=" ++ show (start,end) ++ " p1=" ++ show probs)
+        putStrLn (show rule ++ " XOR 4/4 PASS steps=160 loss=" ++ show (start,end) ++ " p1=" ++ show probs)
     ok result `seq` return ()
