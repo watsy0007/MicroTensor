@@ -65,7 +65,10 @@ require (Left e) = error e
 require (Right x) = x
 report msg = putStrLn msg >> hFlush stdout
 
-epoch d x y session i = do
+batches :: Int
+batches = 60000 `div` size
+
+epoch d x y session i first endBatch = do
     t <- now
     order d (fromIntegral (12345+i))
     let train acc offset = do
@@ -73,11 +76,13 @@ epoch d x y session i = do
             r <- stepBuffers session [("x",x),("y",y)]
             let total = acc + realToFrac (require r) :: Double
             total `seq` return total
-    total <- foldM train 0 [0,size..60000-size]
+    let count = endBatch-first
+    total <- foldM train 0 [first*size,(first+1)*size..(endBatch-1)*size]
     end <- now
     let seconds = fromIntegral (end-t)/1e9 :: Double
-    report ("epoch=" ++ show i ++ " loss=" ++ show (total/600) ++
-        " seconds=" ++ show seconds ++ " images_s=" ++ show (60000/seconds))
+    report ("epoch=" ++ show i ++ " loss=" ++ show (total/fromIntegral count) ++
+        " seconds=" ++ show seconds ++ " images_s=" ++ show (fromIntegral (size*count)/seconds) ++
+        " batches=" ++ show count)
 
 -- A separate forward-only plan uses the final snapshot. Test labels never
 -- enter the model and no optimizer state is retained during evaluation.
@@ -106,24 +111,70 @@ evaluate root name ps ws x y = withData root "t10k" (10000::Int) $ \d -> do
                 total `seq` return total
         foldM test 0 [0,size..10000-size]
 
-run root name epochs = S.withBuffer (size*784) $ \x -> S.withBuffer (size*10) $ \y -> do
+-- The seed schedule and batch size are part of the checkpoint contract.
+data Options = Options (Maybe FilePath) (Maybe FilePath) (Maybe Int)
+
+options opts [] = opts
+options (Options Nothing dst limit) ("--resume":path:xs) =
+    options (Options (Just path) dst limit) xs
+options (Options src Nothing limit) ("--save":path:xs) =
+    options (Options src (Just path) limit) xs
+options (Options src dst Nothing) ("--stop-step":n:xs) =
+    case reads n of
+        [(k,"")] | k > 0 -> options (Options src dst (Just k)) xs
+        _ -> error "expected positive stop step"
+options _ _ = error "unknown or repeated option"
+
+trainTo d x y session name epochs (Options src dst limit) = do
+    let tag = "mnist-v1/" ++ name ++ "/shuffle-v1/12345"
+        target = epochs*batches
+        stop = maybe target id limit
+        save n = case dst of
+            Nothing -> return ()
+            Just path -> do
+                result <- saveCheckpoint session path tag
+                unless (require result == fromIntegral n) (error "checkpoint step mismatch")
+                report ("saved_step=" ++ show n)
+        loop n | n == stop = return ()
+        loop n = do
+            let (done,offset) = n `divMod` batches
+                next = min stop ((done+1)*batches)
+            epoch d x y session (done+1) offset (next-done*batches)
+            save next
+            loop next
+    unless (stop <= target && (stop == target || dst /= Nothing))
+        (error "stop step must be within target and early stopping requires --save")
+    start <- case src of
+        Nothing -> return 0
+        Just path -> do
+            result <- restoreCheckpoint session path tag
+            let n = require result
+            unless (n <= fromIntegral stop) (error "checkpoint exceeds target step")
+            report ("restored_step=" ++ show n)
+            return (fromIntegral n)
+    loop start
+    if stop < target then return Nothing else fmap Just (parameters session)
+
+run root name epochs opts = S.withBuffer (size*784) $ \x -> S.withBuffer (size*10) $ \y -> do
     let (rule,ps,initial) = config name
         loss v = crossEntropy (model name v) (v "y")
         program = require (compile rule ps inputs loss)
     report ("model=" ++ name ++ " batch=" ++ show size ++ " optimizer=" ++ show rule)
     result <- withData root "train" (60000::Int) $ \d ->
-        withSession program initial $ \session -> do
-            mapM_ (epoch d x y session) [1..epochs]
-            parameters session
-    correct <- evaluate root name ps (require result) x y
-    rss <- peak
-    report ("correct=" ++ show correct ++ "/10000 accuracy_pct=" ++
-        show (fromIntegral correct/100 :: Double) ++ " peak_rss_bytes=" ++ show rss)
+        withSession program initial $ \session -> trainTo d x y session name epochs opts
+    case require result of
+        Nothing -> report "paused"
+        Just ws -> do
+            correct <- evaluate root name ps ws x y
+            rss <- peak
+            report ("correct=" ++ show correct ++ "/10000 accuracy_pct=" ++
+                show (fromIntegral correct/100 :: Double) ++ " peak_rss_bytes=" ++ show rss)
 
 main = do
     args <- getArgs
     case args of
-        [root,name,n] -> case reads n of
-            [(epochs,"")] | epochs > (0::Int) -> run root name epochs
-            _ -> error "expected positive epoch count"
-        _ -> error "usage: train-mnist DIR linear|mlp EPOCHS"
+        root:name:n:xs -> case reads n of
+            [(epochs,"")] | epochs > 0 && epochs <= maxBound `div` batches ->
+                run root name epochs (options (Options Nothing Nothing Nothing) xs)
+            _ -> error "invalid epoch count"
+        _ -> error "usage: train-mnist DIR linear|mlp EPOCHS [--resume FILE] [--save FILE] [--stop-step N]"

@@ -62,4 +62,4 @@ cpu: build/validate-runtime build/generate-gguf
 -include $(wildcard $(CP)/*.d)
 
 $(eval $(call hs_export,$(CP)/TrainMNIST.c,TrainMNIST))
-$(eval $(call cpu_app,TrainMNIST,$(STORAGE_H) native/mnist.h native/clock.h,,build/train-mnist,$(STORAGE) $(CP)/mnist.o $(CP)/clock.o,))
+$(eval $(call cpu_app,TrainMNIST,$(STORAGE_H) native/training_io.h native/mnist.h native/clock.h,,build/train-mnist,$(STORAGE) $(CP)/training_io.o $(CP)/mnist.o $(CP)/clock.o,))

@@ -1,6 +1,9 @@
 module TestOptimizer (run) where
 
 import Control.Monad (unless)
+import Control.Exception (bracket)
+import System.IO (openBinaryTempFile,hClose)
+import System.Directory (removeFile)
 import MicroTensor (sumAll)
 import MicroTensor.Training
 
@@ -90,8 +93,48 @@ verify rule = do
 
 run :: IO ()
 run = do
+    mapM_ checkpoint [SGD 0.1,Momentum 0.1 0.8,Adam 0.01 0.9 0.999 1e-8,AdamW 0.1 0.5 0.75 0.01 0.2]
     mapM_ (reject . program)
         [SGD (1/0),Momentum 1 1,Momentum 1 (-0.1),Adam 1 0 1 1,
          Adam 1 (0/0) 0 1,Adam 1 0 0 0,AdamW 1 0 0 1 (-1),AdamW 1 0 0 1 (1/0)]
     mapM_ verify [SGD 0.1,Momentum 0.1 0.8,Adam 0.01 0.9 0.999 1e-8,
                   AdamW 0.1 0.5 0.75 0.01 0.2,AdamW 0.01 0 0 1e-8 0]
+
+checkpoint :: Optimizer -> IO ()
+checkpoint rule = bracket create removeFile $ \path -> do
+    let p = ok (program rule)
+        save s n = do
+            r <- saveCheckpoint s path "test-v1"
+            unless (ok r == n) (error "checkpoint step")
+        readState s = do
+            w <- parameters s
+            aux <- optimizerState s
+            return (w,aux)
+        advance s = do
+            r <- step s (batch [1,2,-1])
+            ok r `seq` readState s
+    result <- withSession p initial $ \s -> do
+        _ <- advance s
+        step s (batch [0/0,0,0]) >>= reject
+        save s 1
+        advance s
+    resumed <- withSession p initial $ \s -> do
+        restoreCheckpoint s path "wrong" >>= reject
+        n <- restoreCheckpoint s path "test-v1"
+        unless (ok n == 1) (error "restore step")
+        actual <- advance s
+        unless (actual == ok result) (error "restore trajectory")
+        appendFile path "!"
+        restoreCheckpoint s path "test-v1" >>= reject
+        live <- readState s
+        unless (live == actual) (error "corrupt restore changed state")
+        save s 2
+    ok resumed `seq` return ()
+    mismatch <- withSession (ok (program (SGD 0.66))) initial $ \s ->
+        restoreCheckpoint s path "test-v1" >>= reject
+    ok mismatch `seq` putStrLn (show rule ++ " checkpoint PASS")
+  where
+    create = do
+        (path,h) <- openBinaryTempFile "build" "training.tmp"
+        hClose h
+        return path

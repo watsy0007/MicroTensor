@@ -3,10 +3,12 @@
 module MicroTensor.Training
     ( Schema, Values, Loss, Program, Session, Optimizer(..), compile, compileSGD, withSession
     , step, stepBuffers, parameters, optimizerState, valueAndGrad
+    , saveCheckpoint, restoreCheckpoint
     ) where
 
 import Data.Int (Int64)
-import Foreign.Marshal.Array (copyArray)
+import Foreign.Marshal.Array (copyArray, withArray)
+import Foreign.C.String (CString, withCString)
 import Foreign.Ptr (Ptr)
 import Control.Concurrent.MVar (MVar, newMVar, modifyMVar, withMVar)
 import Control.Monad (zipWithM, zipWithM_, unless)
@@ -28,7 +30,7 @@ type Loss = (String -> Expr) -> Expr
 
 -- IDs are assigned by declaration order, independent of binding order or value.
 -- The first schema holds trainable parameters, the second holds batch inputs.
-data Program = Program Schema Schema Schema S.Plan
+data Program = Program Schema Schema Schema String S.Plan
 
 build :: Maybe Optimizer -> Schema -> Schema -> Loss -> Either String Program
 build opt ps inputs loss = do
@@ -56,7 +58,7 @@ build opt ps inputs loss = do
             Just rule -> update rule weights ds state
         return (y:outputs)
     unless (S.outputShapes plan == ([]:map snd (ps ++ aux))) (Left "training: output shapes")
-    S.forcePlan plan `seq` return (Program ps inputs aux plan)
+    S.forcePlan plan `seq` return (Program ps inputs aux (show (ps,inputs,aux,opt)) plan)
 
 compile :: Optimizer -> Schema -> Schema -> Loss -> Either String Program
 compile rule = build (Just rule)
@@ -93,7 +95,7 @@ execute session out dst = do
 valueAndGrad :: Schema -> Schema -> Loss -> Values -> Values -> IO (Either String (Float,Values))
 valueAndGrad ps inputs loss initial batch = case prepare of
     Left e -> return (Left e)
-    Right (Program _ _ _ plan, xs) ->
+    Right (Program _ _ _ _ plan, xs) ->
         buffers (ps ++ inputs) $ \src -> buffers ps $ \dst -> S.withBuffer 1 $ \out -> do
             zipWithM_ S.writeBuffer src xs
             S.withPersistentBindings plan (zip [0..] src) $ \session -> do
@@ -110,10 +112,11 @@ valueAndGrad ps inputs loss initial batch = case prepare of
 -- Each prepared session pins a fixed source bank. Write the complete next
 -- state into the other bank before switching. No weight lists on the hot path.
 data Bank = Bank [S.Buffer] S.PersistentSession
-data Session = Session Schema Schema Schema [S.Buffer] S.Buffer (MVar (Bank,Bank))
+data State = State String Int64 Bank Bank
+data Session = Session Schema Schema Schema [S.Buffer] S.Buffer (MVar State)
 
 withSession :: Program -> Values -> (Session -> IO a) -> IO (Either String a)
-withSession (Program ps inputs aux plan) initial action = case bind ps initial of
+withSession (Program ps inputs aux spec plan) initial action = case bind ps initial of
     Left e -> return (Left e)
     Right ws -> buffers inputs $ \batch -> buffers layout $ \a -> buffers layout $ \b ->
         S.withBuffer 1 $ \out -> do
@@ -121,7 +124,7 @@ withSession (Program ps inputs aux plan) initial action = case bind ps initial o
             zipWithM_ S.writeBuffer (take (length ps) a) ws
             let prepare src = S.withPersistentBindings plan (zip [0..] (src ++ batch))
             prepare a $ \sa -> prepare b $ \sb -> do
-                state <- newMVar (Bank a sa,Bank b sb)
+                state <- newMVar (State spec 0 (Bank a sa) (Bank b sb))
                 fmap Right (action (Session ps inputs aux batch out state))
   where layout = ps ++ aux
 
@@ -146,19 +149,51 @@ stepBuffers s@(Session _ inputs _ batch _ _) values =
 
 advance :: Session -> IO () -> IO (Either String Float)
 advance (Session ps _ aux _ out state) fill =
-    modifyMVar state $ \(current@(Bank _ session),next@(Bank dst _)) -> do
+    modifyMVar state $ \old@(State spec n current@(Bank _ session) next@(Bank dst _)) -> do
         fill
         y <- execute session out dst
         valid <- zipWithM finite (ps ++ aux) dst
         if isNaN y || isInfinite y || not (and valid)
-            then return ((current,next),Left "training: non-finite loss or update")
-            else return ((next,current),Right y)
+            then return (old,Left "training: non-finite loss or update")
+            else if n == maxBound then return (old,Left "training: step overflow")
+            else let nextStep = n+1 in nextStep `seq` return (State spec nextStep next current,Right y)
 
 parameters :: Session -> IO Values
-parameters (Session ps _ _ _ _ state) = withMVar state $ \(Bank src _,_) ->
+parameters (Session ps _ _ _ _ state) = withMVar state $ \(State _ _ (Bank src _) _) ->
     readValues ps (take (length ps) src)
 
 -- | Explicit diagnostic snapshot. No state is copied out during training.
 optimizerState :: Session -> IO Values
-optimizerState (Session ps _ aux _ _ state) = withMVar state $ \(Bank src _,_) ->
+optimizerState (Session ps _ aux _ _ state) = withMVar state $ \(State _ _ (Bank src _) _) ->
     readValues aux (drop (length ps) src)
+
+foreign import ccall "mt_training_io" checkpointIO
+    :: CString -> CString -> Int64 -> Int64 -> Ptr (Ptr Float) -> Ptr Int64 -> IO Int64
+
+-- Pin all buffers for the duration of the native transfer. The application
+-- tag identifies model/loss semantics and the deterministic data schedule.
+transfer :: FilePath -> String -> String -> Int64 -> Bank -> IO (Either String Int64)
+transfer path tag spec n (Bank bs _)
+    | null tag || null path || '\0' `elem` path = return (Left "invalid checkpoint path or tag")
+    | otherwise = withCString path $ \file -> withCString (show tag ++ spec) $ \meta ->
+        pin bs [] $ \ptrs -> withArray ptrs $ \dataPtr ->
+            withArray (map (fromIntegral . S.capacity) bs) $ \sizes -> do
+                r <- checkpointIO file meta n (fromIntegral (length bs)) dataPtr sizes
+                return (if r < 0 then Left ("checkpoint I/O or validation failed: " ++ path) else Right r)
+  where
+    pin [] acc f = f (reverse acc)
+    pin (b:rest) acc f = S.withPtr b (S.capacity b) $ \p -> pin rest (p:acc) f
+
+-- | Return the number of successfully committed steps in the saved bank.
+saveCheckpoint :: Session -> FilePath -> String -> IO (Either String Int64)
+saveCheckpoint (Session _ _ _ _ _ state) file tag =
+    withMVar state $ \(State spec n current _) -> transfer file tag spec n current
+
+-- | Validate in the spare bank. A failed restore leaves the live bank intact.
+restoreCheckpoint :: Session -> FilePath -> String -> IO (Either String Int64)
+restoreCheckpoint (Session _ _ _ _ _ state) file tag =
+    modifyMVar state $ \old@(State spec _ current spare) -> do
+        result <- transfer file tag spec (-1) spare
+        case result of
+            Left _ -> return (old,result)
+            Right n -> return (State spec n spare current,result)

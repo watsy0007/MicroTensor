@@ -173,7 +173,7 @@ $(CP)/TestTraining.c: tests/TestTraining.hs $(HS_SRC) $(TEST_SRC) $(OBJ_ROOT)/mh
 	@mkdir -p $(@D)
 	$(MHS) -isrc -itests TestTraining -o$@.tmp.c
 	mv $@.tmp.c $@
-$(eval $(call cpu_app,TestTraining,$(STORAGE_H),,$(TEST_DIR)/training,$(STORAGE),))
+$(eval $(call cpu_app,TestTraining,$(STORAGE_H) native/training_io.h,,$(TEST_DIR)/training,$(STORAGE) $(CP)/training_io.o,))
 .PHONY: test-training
 test-training: $(TEST_DIR)/training
 	./$<

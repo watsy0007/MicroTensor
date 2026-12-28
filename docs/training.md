@@ -148,4 +148,44 @@ loss is the mean of the pre-update batch losses. Epoch wall time covers
 shuffling, gathering, the native input copy and optimizer steps. It excludes
 file loading, plan setup and testing. Peak RSS covers the whole process,
 including the MicroHs heap. Accuracy gates apply only to the fixed runs in
-`check-mnist`. The command does not save or resume weights.
+`check-mnist`. The default run does not write weights.
+
+## M12.4.5 · Training checkpoints
+
+Use the verified IDX files from the previous section. For a controlled
+interruption and restart, run these commands from the project root.
+
+```sh
+make build/train-mnist
+./build/train-mnist models/mnist mlp 5 --save build/mlp.ckpt --stop-step 137 +RTS -H8M -RTS
+./build/train-mnist models/mnist mlp 5 --resume build/mlp.ckpt --save build/mlp.ckpt +RTS -H8M -RTS
+```
+
+Epochs and stop steps are absolute targets. Each completed epoch and an
+explicit early stop replace the selected output checkpoint. A crash between
+saves loses the work since the last save. A partial run skips evaluation.
+The first epoch line after resume reports only the remaining batches.
+Each epoch has 600 batches. Given a committed step n, the next one-based
+epoch is 1 + n div 600 and the zero-based batch is n mod 600. Rebuilding
+the permutation from 12345 plus the epoch reproduces the next input.
+
+The Training API exposes `saveCheckpoint session path tag` and
+`restoreCheckpoint session path tag`. Each returns the committed step as
+`IO (Either String Int64)`. Use a nonempty, versioned tag that identifies
+the loss, preprocessing and data schedule. Update the tag if any change.
+The API checks ordered parameter/input/slot schemas and optimizer settings.
+Use the same executable, backend and dataset for reproducibility. The
+checkpoint does not contain the graph, data or arbitrary RNG state.
+
+The local MTTRN01 format stores a little-endian step, metadata length and
+metadata, then FP32 parameters and optimizer state in schema order, followed
+by a 64-bit checksum. The checksum detects accidental corruption. Use trusted
+files only. Saving writes a sibling temporary file, flushes it and renames
+it over the target. Restoration validates the inactive bank under the
+session lock. On failure the current parameters, optimizer state and step
+remain unchanged.
+
+`make check-resume` tests four optimizer families and compares complete
+checkpoint files from separate processes for both MNIST models. The split
+run pauses at step 137 and continues to step 613, crossing an epoch boundary.
+The test also rejects truncated, extended and modified files.
