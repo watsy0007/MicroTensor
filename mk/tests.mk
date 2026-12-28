@@ -125,5 +125,19 @@ $(CP)/TestAOT.c: tests/TestAOT.hs $(HS_SRC) $(TEST_SRC) $(OBJ_ROOT)/mhs.config $
 	mv $@.tmp.c $@
 $(eval $(call cpu_app,TestAOT,$(STORAGE_H) native/generated_elementwise.h,,$(TEST_DIR)/test-aot,$(STORAGE) $(TEST_DIR)/expr.o,))
 .PHONY: test-aot
-test-aot: $(TEST_DIR)/test-aot $(TEST_DIR)/expr.metal
+test-aot: $(TEST_DIR)/test-aot $(TEST_DIR)/expr.metal $(TEST_DIR)/expr-launches.h
 	./$<
+
+$(TEST_DIR)/expr-launches.h: $(TEST_DIR)/generate
+	$< expr-manifest > $@.tmp
+	mv $@.tmp $@
+
+# Consume the Docker artifacts without rebuilding MicroHs targets on the host.
+.PHONY: test-aot-metal
+test-aot-metal:
+	@for f in expr.c expr.metal expr-launches.h; do test -s "$(TEST_DIR)/$$f" || { echo 'Run make test-aot in Docker first'; exit 1; }; done
+	xcrun --sdk macosx metal -fno-fast-math -c $(TEST_DIR)/expr.metal -o $(TEST_DIR)/expr.air
+	xcrun --sdk macosx metallib $(TEST_DIR)/expr.air -o $(TEST_DIR)/expr.metallib
+	$(METAL_CC) -O2 -ffp-contract=off -c $(TEST_DIR)/expr.c -o $(TEST_DIR)/expr-host.o
+	$(METAL_CC) -O2 -fobjc-arc -I$(TEST_DIR) -Inative tools/test-aot-metal.m $(TEST_DIR)/expr-host.o -framework Foundation -framework Metal -o $(TEST_DIR)/test-aot-metal
+	./$(TEST_DIR)/test-aot-metal $(TEST_DIR)/expr.metallib

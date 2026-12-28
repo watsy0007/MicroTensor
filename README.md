@@ -539,3 +539,18 @@ API does not provide a Metal host runner, bindings or a complete GPU schedule.
 Row kernels require one SIMD group per row. Device buffer limits and 32-bit
 index bounds need checking before dispatch. This export is independent of
 the existing transformer Metal path.
+
+### C3.5.5 Run the generated Metal kernels on macOS
+
+Run `make test-aot` in Docker. It exports expr.c, expr.metal and
+expr-launches.h to build/obj/tests from the same plans. On the Mac, run
+`make test-aot-metal` in that checkout. The host needs Xcode's Metal tools.
+The target rebuilds AIR, links a metallib and loads that file on the GPU.
+Host objects use separate filenames so the Linux objects remain usable.
+
+The test compares every dispatch against the matching generated C function
+on two bounded positive input patterns. It checks GPU completion, finite
+outputs, an output guard and absolute error <= 2e-5 + 2e-5 * abs(reference).
+The current fixtures contain 23 distinct kernels and 57 calls, giving 114
+comparisons. This checks dispatch and arithmetic in isolation. It does not
+exercise a complete GPU graph, model weights, exceptional values or timing.
