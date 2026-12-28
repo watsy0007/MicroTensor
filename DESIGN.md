@@ -1,6 +1,10 @@
 # MicroTensor — 当前架构与路线图
 
-状态：M8.5 的 CPU Smol 和 Metal Smol/Qwen 正确性及 profiling 验收通过。M9.1 开始实现逻辑图反向自动微分。
+C3.6 进度
+
+M9 和 M10 已实现反向自动微分与函数式表达。C3 接入参考 CPU、Native CPU
+和提前编译的 C 内核。通用 Expr 的 Metal 路径目前可以导出源码，并提供
+独立内核对照测试。完整模型继续使用现有 Transformer 后端。
 
 ## 设计目标
 
@@ -21,9 +25,36 @@
 
 见 [数学与编译器说明](docs/compiler-and-math.md)。保持 FP32 运算顺序、归约顺序、NaN/Inf 与 signed zero 语义；不为简化公式而隐式改变数值行为。
 
+## 编译与执行边界
+
+用户代码从 MicroTensor、MicroTensor.NN 和 MicroTensor.Autodiff 构建表达式。
+先对逻辑图求导，再做物理布局与后端融合。相同数值的独立变量必须保留身份。
+固定形状的程序可直接查询 inputShape 和 outputShape。
+
+| 公共模块 | 资源生命周期与职责 |
+|---|---|
+| MicroTensor.Compile | 复用图。默认逐节点分配，compileArena 为每次执行分配独立工作区 |
+| MicroTensor.Compile.NativeCPU | 编译 StorageCPU 计划，在 withSession 范围内复用输入、命令和工作区 |
+| MicroTensor.Compile.AOT | 导出一组程序共享的 C 或 Metal 内核，普通任务保留在主机计划中 |
+| MicroTensor.Compile.GeneratedCPU | 按结构键查找已链接的 C 内核，沿用 Native CPU 的会话管理 |
+
+生成器覆盖逐元素融合、部分末轴归约和行融合。MatMul 由现有原生后端执行。
+并行归约的浮点顺序可能变化，跨后端比较应标明容差。对编译、会话初始化、
+首次运行和重复运行分别计时。
+
+## 源码维护
+
+当前源码以 src 和 native 为准。C3.6.1 移除了 resource-src 的 39 个历史副本和
+仅供该快照使用的 M4.5.4 资源计数器。FastCPU 和 SessionCPU 仍供历史构建
+test-m11 与 test-m12 使用。新增功能优先复用 StorageCPU。
+
 ## 后续路线
 
-M9：Reverse-mode AD；M10：Training/LoRA；M11：按真实需求扩展 dtype、量化、batched MatMul 和 scheduling；M12：WebGPU/WASM；M13：分布式执行。模型扩展可独立安排。
+- C3.6 核对历史构建入口、文档及内部依赖，保留可复现的回归测试。
+- C3.7 复测表达式、自动微分、生成内核、真实模型 CPU 和 Metal 推理，
+  记录工具链版本、数值误差与性能基准。
+- 后续按实际需求评估通用 Metal 调度、缓冲区绑定与设备限制。本轮不扩展
+  训练引擎、WebGPU 或量化格式。
 
 原始设计及阶段报告见 [历史档案](docs/history/README.md)。当前构建和验收入口见 README。
 
