@@ -246,3 +246,41 @@ legacy 和 split 仍是 validate-runtime.py 的独立对照。该脚本关闭
 和 validate-transformer.py 单独验证。完整验收应覆盖两端真实模型的
 计划对照、连续解码、重置、分块、批量 FFN 和性能基线。移除旧入口前
 先保留可独立复现的参考实现或固定版本的对照程序。
+
+## M11.9 最终验收
+
+从仓库根目录运行 tools/final-m11.py。每个阶段在 benches/validation/m11
+下新建目录，保存命令、日志及 summary.json。可用 --out 指定共享目录，
+用 --dry-run 查看命令。Docker 和 macOS 应使用同一份源码、构建产物及
+报告目录。两边分别设置 QWEN 和 SMOL，路径可以不同，GGUF 文件内容
+必须一致。测试子进程清除 MT_ 开头的环境变量，采用默认调度与精度。
+
+Docker 内运行
+
+    python3 tools/final-m11.py core
+    python3 tools/final-m11.py cpu
+    python3 tools/final-m11.py bench-cpu
+
+core 无需真实模型，包含合成 GGUF、AOT 和 Metal 导出。cpu 进行真实
+Attention、FFN 和完整四路径回归。CPU 日常 Qwen 测试用 Dual 激活，
+另保存 native 和 generated 两组 float 激活的 Qwen 结果供 Metal 比较。
+Smol 直接复用完整验收输出。保留原始文件供复查。
+
+macOS 主机运行
+
+    python3 tools/final-m11.py metal
+    python3 tools/final-m11.py compare
+    python3 tools/final-m11.py bench-metal
+
+metal 核对 core 导出文件，执行设备测试和模型验收。compare 使用每个
+正确性阶段最后更新的报告，不跳过失败记录。检查源码、导出物、模型
+是否一致，逐组验证重置前后字节相同，沿用 tools/logits.py 的 7 个位置、
+相对 L2 不超过 1e-4、最大绝对误差不超过 1e-3、Top 5 顺序一致。
+两个模型各两种内核，共 28 个检查点。compare 不判定吞吐是否达标。
+
+性能沿用 C3 的 last、上下文 1/32/128/512/1024、64 次解码、两轮各
+三次试验的中位数。每个后端 20 行。默认只在 benches/validation/c3 下
+存在唯一对应 bench-cpu-* 或 bench-metal-* 的 summary.json 时自动选择。
+也可在相应的 bench 命令加 --baseline 指向 C3 的 summary.json。
+需人工确认旧报告来自相同设备、模型与设置。正百分比表示吞吐提高。
+缺少唯一基线时 comparison 为 not_compared，阶段通过只表示测量成功。
