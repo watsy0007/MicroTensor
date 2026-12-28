@@ -3,10 +3,11 @@
 module Compiler.Weights
     ( Weight, weight, weightShape, weightLayout, weightResource
     , WeightedPlan, compileWeights, activeWeights, weightOutputs, workspaceElements
+    , LinearPlan, lowerLinear, compileLinear, linearDimensions, linearWeight
     ) where
 
 import qualified Compiler.Plan as P
-import Runtime.Plan (Plan(..), Task(..), forcePlan, outputShapes, arenaElements)
+import Runtime.Plan (Plan(..), Task(..), View(..), forcePlan, outputShapes, arenaElements)
 import Runtime.Storage
 import Tensor
 import Control.Monad (unless)
@@ -66,3 +67,38 @@ compileWeights inputs weights build = do
         (Left "weight: undeclared or inconsistent external")
     let used = [(k,w) | (k,w) <- resources, k `elem` map fst live]
     forcePlan plan `seq` return (WeightedPlan plan used)
+
+-- One dense activation and one unmodified [out,in] weight. View strides
+-- describe logical elements only. Packed addressing belongs to the backend.
+data LinearPlan t a = LinearPlan Int Int Int (Weight t a)
+
+linearDimensions :: LinearPlan t a -> (Int,Int,Int)
+linearDimensions (LinearPlan m k n _) = (m,k,n)
+linearWeight :: LinearPlan t a -> Weight t a
+linearWeight (LinearPlan _ _ _ w) = w
+
+compileLinear :: Int -> Weight t a -> Either String (LinearPlan t a)
+compileLinear m w = case weightShape w of
+    [_,k] -> compileWeights [[m,k]] [w] build >>= lowerLinear
+    _ -> Left "linear: expected matrix weight"
+  where
+    build [x] [a] = fmap (:[]) (linearProjection a x)
+    build _ _ = failGraph "linear: invalid bindings"
+
+-- Reject extra computation, sliced/offset operands and transposed outputs.
+-- The right operand must be the logical transpose of the mapped matrix.
+lowerLinear :: WeightedPlan t a -> Either String (LinearPlan t a)
+lowerLinear (WeightedPlan (Plan _ tasks env [out] _) [(slot,w)]) =
+    case map fst tasks of
+        [Plain (Node x [m,k] (External 0)), Plain (Node a [n,k'] (External key)),
+         Plain (Node y dims (MatMul lhs rhs))] ->
+            let matches i r s st = case lookup i env of
+                    Just (View root 0 sh steps) -> root == r && sh == s && steps == st
+                    _ -> False
+            in if key == slot && slot == 1 && k == k' && dims == [m,n]
+                  && matches lhs x [m,k] [k,1] && matches rhs a [k,n] [1,k]
+                  && matches (nodeId out) y [m,n] [n,1]
+               then Right (LinearPlan m k n w)
+               else Left "linear: unsupported layout or binding"
+        _ -> Left "linear: expected one dense projection"
+lowerLinear _ = Left "linear: expected one weight and one output"

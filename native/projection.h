@@ -14,4 +14,6 @@ static inline int mt_ffn_f32(int tiled, const float *x, const uint8_t *w,
     return mt_project_f32(tiled ? MT_PROJ_STORAGE : MT_PROJ_GEMV,
                           x, (const float *)w, y, m, k, n);
 }
+int mt_project_q8(const float *x, const uint8_t *w, float *y, int64_t bytes,
+                  int64_t m, int64_t k, int64_t n);
 #endif

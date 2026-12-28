@@ -70,7 +70,38 @@ static void run(int m,int k,int n,int bench) {
     for(int a=0;a<3;a++) free(out[a]);
     free(x); free(w); free(ref);
 }
+static void packed(void) {
+    enum { K=96, N=5, M=33, bytes=N*(K/32)*34 };
+    uint8_t raw[bytes+1], *w=raw+1;  /* unaligned GGUF source */
+    float x[M*K], y[M*N+1];
+    for(int i=0;i<M*K;i++) x[i]=(float)(i%29-14)/16;
+    for(int b=0;b<bytes/34;b++) {
+        w[34*b]=0;
+        w[34*b+1]=(uint8_t)(0x34+4*(b%3)); /* 0.25, 0.5, 1 */
+        for(int j=0;j<32;j++) w[34*b+2+j]=(uint8_t)(b*43+j*17);
+    }
+    CHECK(mt_project_q8(x,w,y,bytes-1,M,K,N));
+    CHECK(mt_project_q8(x,w,y,bytes,M,K-1,N));
+    CHECK(mt_project_q8(x,w,y,bytes,INT64_MAX,K,N));
+    CHECK(mt_project_q8(x,w,x+1,bytes,M,K,N));
+    for(int m=1;m<=M;m++) {
+        y[m*N]=12345;
+        CHECK(!mt_project_q8(x,w,y,bytes,m,K,N));
+        CHECK(y[m*N]==12345);
+        for(int i=0;i<m;i++) for(int j=0;j<N;j++) {
+            double ref=0;
+            for(int a=0;a<K;a++) {
+                int b=j*3+a/32;
+                int q=(b*43+(a%32)*17)%256;
+                ref+=(q<128?q:q-256)*(0.25*(1<<(b%3)))*x[i*K+a];
+            }
+            CHECK(y[i*N+j]==ref);
+        }
+    }
+    puts("Q8_0 projection 1..33 PASS");
+}
 int main(int argc,char **argv) {
+    packed();
     float x[8]={1,2,3,4,5,6},w[8]={1,0,2,0,1,-1},y[4];
     CHECK(!mt_project_f32(MT_PROJ_STORAGE,x,w,y,2,3,2));
     CHECK(y[0]==7 && y[1]==-1 && y[2]==16 && y[3]==-1);

@@ -147,3 +147,12 @@ $(eval $(call cpu_app,TestWeights,native/gguf_map.h native/gguf_scan.h,,$(TEST_D
 .PHONY: test-weights
 test-weights: $(TEST_DIR)/weights
 	$(PYTHON) tools/smoke-gguf-plan.py --weights-only
+
+$(CP)/TestLinear.c: tests/TestLinear.hs $(HS_SRC) $(OBJ_ROOT)/mhs.config $(TEST_DIR)/config
+	@mkdir -p $(@D)
+	$(MHS) -isrc -itests TestLinear -o$@.tmp.c
+	mv $@.tmp.c $@
+$(eval $(call cpu_app,TestLinear,$(CPU_HEADERS),$(GEN)/kernel_table.h,$(TEST_DIR)/linear,$(CPU_OBJS) $(CP)/generated.o,))
+.PHONY: test-linear
+test-linear: $(TEST_DIR)/linear build/validate-runtime
+	$(PYTHON) tools/smoke-gguf-plan.py --compiled

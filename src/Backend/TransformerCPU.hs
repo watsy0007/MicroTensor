@@ -5,7 +5,8 @@ import GGUF.Architecture
 import GGUF.Mapped (MappedModel, mappedDescriptor)
 import GGUF.Model (lookupTensor)
 import GGUF.Storage (StorageView, viewLayout, storageType, rowWidth, rowCount, withStorageBytes)
-import GGUF.Weight (openWeightView)
+import GGUF.Weight (openWeightView, planProjection)
+import qualified Backend.ProjectionCPU as Linear
 import GGUF.Tensor (GGMLType(Q8_0,F32))
 import GGUF.Operations
 import GGUF.Activation (floatMatVecInto, withActivationWorkspace, withActivationWorkspaceMode, quantizeInto, quantizedMatVecInto)
@@ -85,16 +86,18 @@ withSessionKernels select logger mode policy probe m count emit action = do
                             "layer" -> do
                                 phases <- prepareTransformerPhases s preparedLayers emb finalNorm out profiled buffers
                                 flag <- lookupEnv "MT_CPU_FFN_BATCH"
-                                unless (flag `elem` [Nothing,Just "off",Just "gemv",Just "gemm"])
+                                unless (flag `elem` [Nothing,Just "off",Just "gemv",Just "gemm",Just "compiled"])
                                     (ioError (userError "invalid MT_CPU_FFN_BATCH"))
+                                when (flag == Just "compiled" && (mode /= FloatActivation || probe))
+                                    (ioError (userError "compiled FFN requires float activations"))
                                 let width = min 32 count
                                     dense (_,l) = all (\a -> storageType (viewLayout a) == F32)
                                         [ffnGate l,ffnUp l,ffnDown l]
                                     enabled = mode == FloatActivation && not probe && width >= 4
-                                        && all dense preparedLayers && flag `elem` [Just "gemv",Just "gemm"]
+                                        && (flag == Just "compiled" || (all dense preparedLayers && flag `elem` [Just "gemv",Just "gemm"]))
                                     session batch = withBatchDecoderState count (vocabulary s) (step True) batch snapshot action
                                 if enabled then
-                                    withDenseFFN timeProjection s preparedLayers profiled buffers width (flag == Just "gemm") phases session
+                                    withDenseFFN timeProjection s preparedLayers profiled buffers width flag phases session
                                 else withHiddenBuffers d width $ \slots -> session (layerBatch d x slots phases)
                             _ -> ioError (userError "invalid MT_CPU_PREFILL")
         case mode of
@@ -151,7 +154,7 @@ foreign import ccall "mt_ffn_f32" projectF32 ::
 
 -- LastLogits only. The original layer schedule handles short tails and AllLogits.
 withDenseFFN timeProjection s layers ops buffers@(TransformerBuffers x _ w _ _ _ _ _ _ _ _)
-             width tiled phases@(embed,_,finish) session =
+             width flag phases@(embed,_,finish) session =
     withFloatRows width d $ \hidden slots ->
     withFloatBuffer (width*d) $ \normalized ->
     withFloatBuffer (width*f) $ \gates ->
@@ -177,14 +180,13 @@ withDenseFFN timeProjection s layers ops buffers@(TransformerBuffers x _ w _ _ _
                         activate a b = opGate ops (m*f) a b >> return a
                         residual a b = opAdd ops (m*d) b a >> return a
                         algebra = FFNOps norm (project m) activate residual
-                    forM_ plans $ \(l,plan) -> do
+                    forM_ plans $ \(normW,gateP,upP,downP,plan) -> do
                         forM_ rows $ \(p,_,h) -> copy d h x >> runAttentionPlan plan p >> copy d x h
-                        _ <- expressFFN algebra (ffnNorm l) ("ffn_gate",ffnGate l,gates)
-                            ("ffn_up",ffnUp l,ups) ("ffn_down",ffnDown l,down) hidden
+                        _ <- expressFFN algebra normW (gateP,gates) (upP,ups) (downP,down) hidden
                         return ()
                     seen <- readIORef reported
                     unless seen $ do
-                        hPutStrLn stderr (if tiled then "cpu_ffn_batch=gemm" else "cpu_ffn_batch=gemv")
+                        hPutStrLn stderr ("cpu_ffn_batch=" ++ maybe "off" id flag)
                         writeIORef reported True
                     if null rest then do
                         let (p,_,h) = last rows
@@ -197,16 +199,30 @@ withDenseFFN timeProjection s layers ops buffers@(TransformerBuffers x _ w _ _ _
     f = feedForwardDim s
     bind (i,l) = case prepareAttentionPlan s i l ops buffers of
         Left err -> ioError (userError err)
-        Right plan -> return (l,plan)
-    project m (name,weight,dst) input = do
+        Right plan -> do
+            -- Bind code and weight once, outside the per-chunk loop.
+            g <- prepare "ffn_gate" (ffnGate l)
+            u <- prepare "ffn_up" (ffnUp l)
+            o <- prepare "ffn_down" (ffnDown l)
+            return (ffnNorm l,g,u,o,plan)
+    prepare name weight = do
+        run <- if flag == Just "compiled" then
+            case planProjection width weight of
+                Left err -> ioError (userError err)
+                Right p -> return (Linear.runPrefix p)
+            else return (dense weight)
+        return (name,run)
+    project m ((name,run),dst) input = do
+        timeProjection name (run m input dst)
+        return dst
+    dense weight m input dst = do
         let layout = viewLayout weight
             k = rowWidth layout
             n = rowCount layout
-        timeProjection name $ withStorageBytes weight $ \bytes wp ->
+        withStorageBytes weight $ \bytes wp ->
             withBufferPtr input $ \xp -> withBufferPtr dst $ \yp -> do
                 unless (bytes == 4*n*k && m*k <= bufferCapacity input && m*n <= bufferCapacity dst)
                     (ioError (userError "invalid dense FFN projection"))
-                rc <- projectF32 (if tiled then 1 else 0) xp wp yp
+                rc <- projectF32 (if flag == Just "gemm" then 1 else 0) xp wp yp
                     (fromInteger m) (fromInteger k) (fromInteger n)
                 unless (rc == 0) (ioError (userError "dense FFN projection failed"))
-        return dst

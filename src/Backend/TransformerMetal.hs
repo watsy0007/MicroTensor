@@ -5,7 +5,8 @@ import GGUF.Architecture
 import GGUF.Mapped
 import GGUF.Model (lookupTensor)
 import GGUF.Storage
-import GGUF.Weight (openWeightView)
+import GGUF.Weight (openWeightView, planProjection)
+import Compiler.Weights (linearDimensions, linearWeight, weightLayout)
 import GGUF.Tensor (GGMLType(..))
 import Model.Transformer
 import Model.FFNExpression (FFNOps(..), expressFFN)
@@ -168,13 +169,19 @@ withMetalSessionKernels select m cap emit action = do
                   start pos token
                   forM_ steps ($ pos)
                   when want (finish pos)
-              multi (Weight view b off) src dst = do
-                  let l = viewLayout view
-                      variant = if storageType l == Q8_0 then 2 else 0
-                  ok "FFN project8" (project8 p b off src dst (fromInteger (rowCount l)) (fromInteger (rowWidth l)) variant)
+              prepare8 (Weight view b off) = do
+                  linear <- either bad return (planProjection 8 view)
+                  let (_,width,outputs) = linearDimensions linear
+                      variant = if storageType (weightLayout (linearWeight linear)) == Q8_0 then 2 else 0
+                  return (\src dst -> ok "FFN project8"
+                      (project8 p b off src dst (fromIntegral outputs) (fromIntegral width) variant))
               bindAttention (i,views) = case prepareAttentionPlan s i views ops buffers of
                   Left err -> bad err
-                  Right plan -> return (views,plan)
+                  Right plan -> do
+                      gateP <- prepare8 (ffnGate views)
+                      upP <- prepare8 (ffnUp views)
+                      downP <- prepare8 (ffnDown views)
+                      return (ffnNorm views,gateP,upP,downP,plan)
           full <- if not useBatch then return (\_ _ _ -> bad "FFN batch disabled") else do
               plans <- mapM bindAttention layers
               hidden <- buf (8*d); normalized <- buf (8*d)
@@ -185,7 +192,7 @@ withMetalSessionKernels select m cap emit action = do
                       cp (8*d) input normalized
                       headK d 8 (epsilon s) w normalized
                       return normalized
-                  projectBatch (weight,dst) input = multi weight input dst >> return dst
+                  projectBatch (run,dst) input = run input dst >> return dst
                   activate8 a b = gateK (8*f) a b >> return a
                   residual8 input output = addK (8*d) output input >> return input
                   algebra = FFNOps normalize8 projectBatch activate8 residual8
@@ -194,13 +201,13 @@ withMetalSessionKernels select m cap emit action = do
                   forM_ (zip3 [0..] ts staging) $ \(i,t,b) -> do
                       embed emb t b
                       row b 0 hidden i
-                  forM_ plans $ \(views,plan) -> do
+                  forM_ plans $ \(normW,gateP,upP,downP,plan) -> do
                       forM_ [0..7] $ \i -> do
                           row hidden i x 0
                           runAttentionPlan plan (pos+i)
                           row x 0 hidden i
-                      _ <- expressFFN algebra (ffnNorm views) (ffnGate views,gates)
-                          (ffnUp views,ups) (ffnDown views,down) hidden
+                      _ <- expressFFN algebra normW (gateP,gates)
+                          (upP,ups) (downP,down) hidden
                       return ()
                   when want $ do
                       row hidden 7 x 0

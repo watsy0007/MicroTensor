@@ -51,14 +51,24 @@ def fixture(path, arch):
     path.write_bytes(header + bytes(-len(header) % 32) + data)
 
 
-def run(root, binary, model, mode, precision):
+def run(root, binary, model, mode, precision, compiled=False):
     out = root / (model.stem + "-" + mode + ".bin")
     out.unlink(missing_ok=True)
     env = dict(os.environ, MT_VALIDATION_BIN=str(out), MT_VALIDATE_SELECTIVE="1",
                MT_VALIDATE_LAYER_BATCH="1", MT_LAYER_PLAN="unified",
                MT_GENERATED_OPS="all", MT_FFN_PLAN="planned", MT_ATTENTION_PLAN="planned")
-    subprocess.run([str(binary.resolve()), mode, *precision, str(model), "64"],
-                   check=True, env=env)
+    marker = None
+    if compiled:
+        if precision:
+            env.update(MT_CPU_PREFILL="layer", MT_CPU_FFN_BATCH="compiled")
+            marker = "cpu_ffn_batch=compiled"
+        else:
+            env.update(MT_METAL_PREFILL="chunk", MT_METAL_FFN_BATCH="1")
+            marker = "metal_ffn_batch=8"
+    proc = subprocess.run([str(binary.resolve()), mode, *precision, str(model), "64"],
+                          env=env, text=True, stderr=subprocess.PIPE)
+    if proc.returncode or (marker and marker not in proc.stderr.splitlines()):
+        raise RuntimeError(f"{mode} failed or missing {marker}\n{proc.stderr}")
     # AllLogits emits 35 + 8 + 1 rows. LastLogits emits the two tails and decode.
     rows = list(struct.iter_unpack("=64f", out.read_bytes()))
     if len(rows) != 47 or any(len(set(row)) < 2 for row in rows):
@@ -77,7 +87,9 @@ def compare(xs, ys, label):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--metal", action="store_true")
-    parser.add_argument("--weights-only", action="store_true", help="check mapped FFN planning only")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--compiled", action="store_true", help="exercise compiled FFN projections")
+    group.add_argument("--weights-only", action="store_true", help="check mapped FFN planning only")
     parser.add_argument("--baseline", type=Path, help="C3 validate-runtime on the same backend")
     args = parser.parse_args()
     binary = Path("build/macos/validate-runtime" if args.metal else "build/validate-runtime")
@@ -89,8 +101,11 @@ def main():
             if args.weights_only:
                 subprocess.run(["build/obj/tests/weights", str(model)], check=True)
                 continue
+            if args.compiled and not args.metal:
+                subprocess.run(["build/obj/tests/linear", str(model)], check=True)
+                mode = "float"  # Q8_0 storage, FP32 activations
             precision = [] if args.metal else [mode]
-            native, generated = [run(root, binary, model, k, precision) for k in ("native", "generated")]
+            native, generated = [run(root, binary, model, k, precision, args.compiled) for k in ("native", "generated")]
             compare(native, generated, arch)
             if args.baseline:
                 for k, rows in [("native", native), ("generated", generated)]:

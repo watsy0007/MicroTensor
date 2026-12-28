@@ -108,3 +108,40 @@ build/obj/tests/weights "$QWEN" "$SMOL"
 ```
 
 另按 M11.1 执行推理冒烟测试，覆盖现有解码器使用新的权重检查入口。
+
+## M11.3 编译并执行 Linear
+
+Compiler.Weights.compileLinear 用映射权重构造 linearProjection，再通过
+lowerLinear 校验裁剪后的任务与视图。当前只接收单个 [m,k] 输入、一个
+[n,k] 权重的逻辑转置和一个 [m,n] 输出。含额外操作的图不会被当成 Linear。
+Backend.ProjectionCPU.runLinear 使用调用者的 FloatBuffer，runPrefix 支持
+容量以内的连续前缀。F32 复用已有 GEMV 和 storage MatMul。Q8_0 单行复用
+mt_q8_matvec，多行在最多四行间共享块，保持 FP32 激活且不展开完整权重。
+
+在模型准备阶段为每层的 gate、up、down 各编译一次。CPU 通过
+MT_CPU_PREFILL=layer 和 MT_CPU_FFN_BATCH=compiled 显式启用，使用 float 模式。
+该路径用于 LastLogits 的 4 至 32 行分块。更短的尾块、AllLogits 和单步解码
+保持原路径。不要将 compiled 与 dual 激活模式组合。默认调度不变。
+Metal 的 MT_METAL_FFN_BATCH=1 使用同一编译入口及已有的 project8 内核，
+仅适用于完整 8 行分块。单行仍由原有 matvec 执行。
+
+Docker 验证（最后一条需要本地模型）：
+
+```sh
+make -f mk/projection.mk test
+make -j4 test-linear test-weights graph test-aot test-native-compile test-ad
+make metal-export
+build/obj/tests/linear "$QWEN" "$SMOL"
+```
+
+macOS 使用共享的导出目录：
+
+```sh
+make -j4 metal
+python3 tools/smoke-gguf-plan.py --metal --compiled
+```
+
+test-linear 对第一层 gate 和 down 的多组行数及重复输入执行逐行 GEMV 对照，
+并抽取末行做 Double 点积对照。合成 GGUF 还检查 LastLogits 和 AllLogits，
+并要求出现批处理日志。默认 smoke 仍使用 Qwen dual，--compiled 切到 float。
+速度和完整模型的精度需要在目标设备另行测量。
