@@ -284,3 +284,20 @@ metal 核对 core 导出文件，执行设备测试和模型验收。compare 使
 也可在相应的 bench 命令加 --baseline 指向 C3 的 summary.json。
 需人工确认旧报告来自相同设备、模型与设置。正百分比表示吞吐提高。
 缺少唯一基线时 comparison 为 not_compared，阶段通过只表示测量成功。
+
+### M11.9.1 批量 FFN 对照
+
+原版 M11.9 清除了所有 MT_ 开关，bench 默认关闭批量 FFN。C3 的脚本
+会继承这些开关。用 bench-cpu --c3-retest 或 bench-metal --c3-retest
+显式复现 C3 复测建议的配置。CPU Smol 使用 GEMM，Qwen Dual 继续逐
+token 执行 FFN。Metal 使用 8 行批量。原有默认配置保持不变。
+
+复测开启时，40 个进程中 CPU 应有 16 个、Metal 应有 32 个执行批量
+FFN。检查日志中的实际执行标记。CPU 每个进程只报告一次，Metal 每个
+trial 的第一个完整块报告一次。上下文 1 不应触发批量，默认模式也不应
+触发。compare 仍校验源码，因此先用原版脚本完成此前的正确性对照。
+
+--c3-retest 默认读取 benches/baseline/c3-transcript 中的历史对话表格，
+仅有 3 位小数，缺少当时的执行标记与硬件状态记录。可用 --baseline
+指定原始 C3 summary.json 覆盖。历史百分比用于定位问题，归因需要在
+同机、同配置下交替运行两版程序。

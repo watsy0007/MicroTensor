@@ -1,0 +1,147 @@
+{
+  "stage": "bench-metal",
+  "status": "transcribed",
+  "origin": "C3 conversation, rounded to 3 decimals. No original logs or verified batch flags.",
+  "rates": [
+    {
+      "model": "qwen",
+      "context": 1,
+      "mode": "native",
+      "prefill_tok_s": 76.828,
+      "decode_tok_s": 74.654
+    },
+    {
+      "model": "qwen",
+      "context": 1,
+      "mode": "generated",
+      "prefill_tok_s": 75.87,
+      "decode_tok_s": 74.434
+    },
+    {
+      "model": "qwen",
+      "context": 32,
+      "mode": "native",
+      "prefill_tok_s": 111.269,
+      "decode_tok_s": 74.181
+    },
+    {
+      "model": "qwen",
+      "context": 32,
+      "mode": "generated",
+      "prefill_tok_s": 111.006,
+      "decode_tok_s": 73.526
+    },
+    {
+      "model": "qwen",
+      "context": 128,
+      "mode": "native",
+      "prefill_tok_s": 108.518,
+      "decode_tok_s": 70.119
+    },
+    {
+      "model": "qwen",
+      "context": 128,
+      "mode": "generated",
+      "prefill_tok_s": 111.435,
+      "decode_tok_s": 70.078
+    },
+    {
+      "model": "qwen",
+      "context": 512,
+      "mode": "native",
+      "prefill_tok_s": 94.04,
+      "decode_tok_s": 57.337
+    },
+    {
+      "model": "qwen",
+      "context": 512,
+      "mode": "generated",
+      "prefill_tok_s": 92.175,
+      "decode_tok_s": 56.425
+    },
+    {
+      "model": "qwen",
+      "context": 1024,
+      "mode": "native",
+      "prefill_tok_s": 78.7,
+      "decode_tok_s": 45.367
+    },
+    {
+      "model": "qwen",
+      "context": 1024,
+      "mode": "generated",
+      "prefill_tok_s": 78.325,
+      "decode_tok_s": 46.733
+    },
+    {
+      "model": "smol",
+      "context": 1,
+      "mode": "native",
+      "prefill_tok_s": 96.928,
+      "decode_tok_s": 93.21
+    },
+    {
+      "model": "smol",
+      "context": 1,
+      "mode": "generated",
+      "prefill_tok_s": 96.792,
+      "decode_tok_s": 93.45
+    },
+    {
+      "model": "smol",
+      "context": 32,
+      "mode": "native",
+      "prefill_tok_s": 192.734,
+      "decode_tok_s": 91.012
+    },
+    {
+      "model": "smol",
+      "context": 32,
+      "mode": "generated",
+      "prefill_tok_s": 190.549,
+      "decode_tok_s": 93.907
+    },
+    {
+      "model": "smol",
+      "context": 128,
+      "mode": "native",
+      "prefill_tok_s": 203.319,
+      "decode_tok_s": 91.0
+    },
+    {
+      "model": "smol",
+      "context": 128,
+      "mode": "generated",
+      "prefill_tok_s": 203.449,
+      "decode_tok_s": 90.425
+    },
+    {
+      "model": "smol",
+      "context": 512,
+      "mode": "native",
+      "prefill_tok_s": 167.58,
+      "decode_tok_s": 73.466
+    },
+    {
+      "model": "smol",
+      "context": 512,
+      "mode": "generated",
+      "prefill_tok_s": 166.946,
+      "decode_tok_s": 73.506
+    },
+    {
+      "model": "smol",
+      "context": 1024,
+      "mode": "native",
+      "prefill_tok_s": 133.705,
+      "decode_tok_s": 58.136
+    },
+    {
+      "model": "smol",
+      "context": 1024,
+      "mode": "generated",
+      "prefill_tok_s": 133.392,
+      "decode_tok_s": 58.4
+    }
+  ]
+}

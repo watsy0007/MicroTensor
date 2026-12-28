@@ -86,20 +86,29 @@ def collect(root, stage, report):
             report["logits"][f"{name}-{mode}"] = str(path.relative_to(root))
 
 
-def latest(base, stage):
+def latest(base, stage, recorded=None):
     paths = sorted(base.glob(f"{stage}-*/summary.json"), key=lambda p: p.stat().st_mtime_ns)
+    if recorded:
+        paths = [p for p in paths if read(p).get("source") == recorded]
     if not paths:
-        raise ValueError(f"No {stage} report in {base}")
+        raise ValueError(f"No {stage} report in {base} for {recorded or 'current selection'}")
     return paths[-1]
 
 
-def compare(base, report):
-    inputs = [latest(base, stage) for stage in ("core", "cpu", "metal")]
+def compare(base, report, recorded=None):
+    stages = ("core", "cpu", "metal")
+    target = recorded or report["source"]
+    report["compared_source"] = target
+    print("Comparing reports for source", target, flush=True)
+    inputs = [latest(base, stage, recorded) for stage in stages]
     report["inputs"] = [str(p) for p in inputs]
     core, cpu, metal = map(read, inputs)
-    for stage, data in zip(("core", "cpu", "metal"), (core, cpu, metal)):
-        logits.require(data["stage"] == stage and data["status"] == "pass"
-                       and data["source"] == report["source"], f"stale or incomplete {stage}")
+    for stage, data, path in zip(stages, (core, cpu, metal), inputs):
+        logits.require(data["stage"] == stage and data["status"] == "pass",
+                       f"{path}: expected {stage} pass, got {data['stage']} {data['status']}")
+        logits.require(data["source"] == target,
+                       f"{path}: source {data['source']} differs from {target}. "
+                       "Use compare --recorded-source SHA256 to check one archived build.")
     logits.require(core["exports"] == metal["exports"], "Metal export mismatch")
     for name, key, vocab in logits.MODELS:
         logits.require(cpu["models"][key] == metal["models"][key], f"different {key} files")
@@ -111,7 +120,7 @@ def compare(base, report):
 
 
 def index_rates(data, stage):
-    logits.require(data["stage"] == stage and data["status"] == "pass", f"invalid {stage} baseline")
+    logits.require(data["stage"] == stage and data["status"] in ("pass", "transcribed"), f"invalid {stage} baseline")
     result = {}
     for row in data["rates"]:
         key = (row["model"], row["context"], row["mode"])
@@ -121,6 +130,28 @@ def index_rates(data, stage):
     expected = {(n, c, m) for n, _, _ in logits.MODELS for c in C3["CONTEXTS"] for m in MODES}
     logits.require(result.keys() == expected, "expected exactly 20 C3 benchmark rows")
     return result
+
+
+def verify_batch(root, stage, enabled):
+    """Verify dispatch, independently of the environment requested by the runner."""
+    backend = stage.split("-")[1]
+    executed = 0
+    for model, _, _ in logits.MODELS:
+        for ctx in C3["CONTEXTS"]:
+            expected = enabled and ctx >= 8 and (backend == "metal" or model == "smol")
+            for mode in MODES:
+                for repeat in range(2):
+                    path = root / "rates" / f"{model}-{backend}-{ctx}-{mode}-{repeat}.bench.log"
+                    lines = path.read_text().splitlines()
+                    if backend == "cpu":
+                        markers = [x for x in lines if x.startswith("cpu_ffn_batch=")]
+                        wanted = ["cpu_ffn_batch=gemm"] if expected else []
+                    else:
+                        markers = [x for x in lines if x.startswith("metal_ffn_executed=")]
+                        wanted = ["metal_ffn_executed=8"] * 3 if expected else []
+                    logits.require(markers == wanted, f"{path}: expected {wanted}, got {markers}")
+                    executed += int(expected)
+    return executed
 
 
 def benchmark(root, report, baseline):
@@ -149,9 +180,24 @@ def main():
     p.add_argument("stage", choices=STAGES)
     p.add_argument("--out", type=Path, default=ROOT)
     p.add_argument("--baseline", type=Path, help="C3 bench-<backend> summary.json")
+    p.add_argument("--c3-retest", action="store_true",
+                   help="CPU Smol GEMM or Metal batch 8, compare with the rounded C3 table")
+    p.add_argument("--recorded-source", metavar="SHA256",
+                   help="compare only archived reports for this exact source fingerprint")
     p.add_argument("--dry-run", action="store_true")
     a = p.parse_args()
     stage = a.stage
+    if a.recorded_source is not None:
+        if stage != "compare" or len(a.recorded_source) != 64 or any(
+                c not in "0123456789abcdef" for c in a.recorded_source):
+            p.error("--recorded-source requires compare and a full lowercase SHA256")
+    if a.c3_retest:
+        if not stage.startswith("bench-"):
+            p.error("--c3-retest only applies to benchmarks")
+        if not a.baseline:
+            a.baseline = Path("benches/baseline/c3-transcript") / stage / "summary.json"
+        print("FFN batch: CPU Smol GEMM, Qwen dual unbatched" if stage == "bench-cpu"
+              else "FFN batch: Metal 8", flush=True)
     if a.baseline and not stage.startswith("bench-"):
         p.error("--baseline only applies to benchmarks")
     if a.dry_run:
@@ -185,6 +231,10 @@ def main():
     save()
     try:
         if stage.startswith("bench-"):
+            env.update(MT_CPU_FFN_BATCH="gemm" if a.c3_retest and stage == "bench-cpu" else "off",
+                       MT_METAL_FFN_BATCH="1" if a.c3_retest and stage == "bench-metal" else "0",
+                       MT_VALIDATE_FFN="1")
+            report["batch"] = {k: env[k] for k in ("MT_CPU_FFN_BATCH", "MT_METAL_FFN_BATCH")}
             report["models"] = {}
             for _, key, _ in logits.MODELS:
                 path = Path(env[key])
@@ -221,8 +271,11 @@ def main():
         elif stage in ("cpu", "metal"):
             collect(root, stage, report)
         elif stage == "compare":
-            compare(a.out, report)
+            compare(a.out, report, a.recorded_source)
         elif stage.startswith("bench-"):
+            count = verify_batch(root, stage, a.c3_retest)
+            report["batched_processes"] = count
+            print(f"FFN dispatch verified: {count}/40 processes used batch")
             benchmark(root, report, a.baseline)
         logits.require(source_id() == report["source"], "sources changed during run")
         report["status"] = "pass"
@@ -231,7 +284,10 @@ def main():
         raise
     finally:
         save()
-    print("M11", stage, "PASS", root / "summary.json")
+    if a.recorded_source:
+        print("M11 archived compare PASS", a.recorded_source, root / "summary.json")
+    else:
+        print("M11", stage, "PASS", root / "summary.json")
 
 
 if __name__ == "__main__":
