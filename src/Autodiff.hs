@@ -80,6 +80,9 @@ pull get y op d = case op of
     Permute axes a ->
         let inverse = [j | i <- [0..length axes-1], (j,k) <- zip [0..] axes, k == i]
         in [(a,permute inverse d)]
+    -- A common offset cancels exactly in softmax and log-softmax,
+    -- including at ties. Ordinary maximum remains unsupported.
+    ShiftMaximum _ _ -> []
     Sum _ a -> [(a,expand (shape (get a)) d)]
     MatMul a b -> [(a,transpose (get b) >>= matmul d),
                    (b,transpose (get a) >>= (\t -> matmul t d))]

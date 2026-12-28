@@ -6,7 +6,7 @@ import qualified Autodiff as AD
 
 data Expr = Ref Tensor | Lit Float | U Unary Expr | B Binary Expr Expr
           | BothE Binary Expr
-          | SumE Int Expr | MaxE Int Expr | MeanE Int Expr
+          | SumE Int Expr | MaxE Int Expr | ShiftMaxE Int Expr | ExactMulE Expr Expr | MeanE Int Expr
           | MatMulE Expr Expr | LinearE Expr Expr
           | ReshapeE Shape Expr | PermuteE [Int] Expr | ExpandE Shape Expr
           | ArrayE Shape [Float] | InvalidE String | SumAllE Expr | MeanAllE Expr
@@ -101,6 +101,8 @@ sameWith level = same
     same (B u a b) (B v c d) = u == v && same a c && same b d
     same (SumE i a) (SumE j b) = i == j && same a b
     same (MaxE i a) (MaxE j b) = i == j && same a b
+    same (ShiftMaxE i a) (ShiftMaxE j b) = i == j && same a b
+    same (ExactMulE a b) (ExactMulE c d) = same a c && same b d
     same (MeanE i a) (MeanE j b) = i == j && same a b
     same (MatMulE a b) (MatMulE c d) = same a c && same b d
     same (LinearE a b) (LinearE c d) = same a c && same b d
@@ -171,6 +173,10 @@ lowerIn depth scope e = fmap fst (go [] e)
     build env (ExpandE s x) = one env x (expand s)
     build env (SumE axis x) = one env x (sumAlong axis)
     build env (MaxE axis x) = one env x (maxAlong axis)
+    build env (ShiftMaxE axis x) = one env x (shiftMaximum axis)
+    build env (ExactMulE x y) = two env x y $ \a b -> do
+        check (shape a == shape b) "expected equal shapes without broadcasting"
+        mul a b
     build env (MeanE axis x) = one env x (meanAlong axis)
     -- Flatten in logical row-major order, including non-contiguous views.
     total reduceAll t = case shape t of

@@ -2,7 +2,7 @@
 module Tensor (Shape, NodeId, StorageId, Unary(..), Binary(..), Op(..), Node(..), Tensor, graphTape, cseGraph, opRefs, Graph,
     prefixScores, prefixSoftmax, prefixValues, shape, nodeId, runGraph, runGraphMany, runStorageGraph, runStorageGraphMany, validateGraph, numel, validShape, input, external, slice,
     fill, scalar, broadcastShape, unary, binary, add, sub, mul, divide, expT, logT, sqrtT, neg,
-    reshape, permute, transpose, expand, sumAlong, maxAlong, meanAlong, matmul, linearProjection, failGraph, check) where
+    reshape, permute, transpose, expand, sumAlong, maxAlong, shiftMaximum, meanAlong, matmul, linearProjection, failGraph, check) where
 
 import qualified NodeIndex as I
 import Data.List (foldl')
@@ -17,7 +17,7 @@ data Op = External StorageId | Slice Int Int NodeId | Input [Float] | Fill Float
         | Binary Binary NodeId NodeId | Reshape NodeId
         | Permute [Int] NodeId | Expand NodeId
         | PrefixScores NodeId NodeId NodeId | PrefixSoftmax NodeId NodeId | PrefixValues NodeId NodeId NodeId
-        | Sum Int NodeId | Maximum Int NodeId | MatMul NodeId NodeId
+        | Sum Int NodeId | Maximum Int NodeId | ShiftMaximum Int NodeId | MatMul NodeId NodeId
         deriving (Eq, Show)
 data Node = Node NodeId Shape Op deriving (Show)
 -- Only Live handles are operands. Runners and CSE expose frozen descriptors.
@@ -73,7 +73,11 @@ runStorageGraphMany :: Graph [Tensor] -> Either String ([Tensor],[Node])
 runStorageGraphMany (Graph f) = case f 0 [] of
     Left e -> Left e
     Right (ts,_,ns) -> do
-        let nodes = reverse ns
+        -- A softmax shift is constant only for AD. Keep the original
+        -- forward graph and backend ABI after all reverse passes.
+        let freeze (Node j s (ShiftMaximum ax a)) = Node j s (Maximum ax a)
+            freeze n = n
+            nodes = map freeze (reverse ns)
         if null ts then Left "empty outputs" else mapM_ requireLive ts
         validateMany ts nodes
         Right (map (\t -> Tensor (nodeId t) (shape t)) ts,nodes)
@@ -156,9 +160,10 @@ reduce op axis x = do
     let s = shape x; r = length s; a = if axis < 0 then r+axis else axis
     check (a >= 0 && a < r) "invalid reduction axis"
     emitFrom [x] (take a s ++ [1] ++ drop (a+1) s) (op a (nodeId x))
-sumAlong, maxAlong :: Int -> Tensor -> Graph Tensor
+sumAlong, maxAlong, shiftMaximum :: Int -> Tensor -> Graph Tensor
 sumAlong = reduce Sum
 maxAlong = reduce Maximum
+shiftMaximum = reduce ShiftMaximum
 meanAlong :: Int -> Tensor -> Graph Tensor
 meanAlong axis x = do
     y <- sumAlong axis x
@@ -283,6 +288,7 @@ validateMany outs ns = go 0 (Nothing,Nothing) ns
                     _ -> Left "invalid prefix values"
             Sum axis a -> reduction env axis a
             Maximum axis a -> reduction env axis a
+            ShiftMaximum axis a -> reduction env axis a
             MatMul a b -> do
                 x <- get env a; y <- get env b
                 case (x,y) of
@@ -300,7 +306,7 @@ opRefs op = case op of
     External _ -> []; Slice _ _ a -> [a]; Input _ -> []; Fill _ -> []; Unary _ a -> [a]; Binary _ a b -> [a,b]
     Reshape a -> [a]; Permute _ a -> [a]; Expand a -> [a]
     PrefixScores a b n -> [a,b,n]; PrefixSoftmax a n -> [a,n]; PrefixValues a b n -> [a,b,n]
-    Sum _ a -> [a]; Maximum _ a -> [a]; MatMul a b -> [a,b]
+    Sum _ a -> [a]; Maximum _ a -> [a]; ShiftMaximum _ a -> [a]; MatMul a b -> [a,b]
 
 -- CSE only for immutable pure operations; Input and Fill retain identity.
 -- Canonical references are rewritten before comparing structural keys.
@@ -325,6 +331,7 @@ cseGraph os ns = (map (\t -> at (nodeId t) mapping) os, reverse nodes) where
                 Expand a -> Expand (r a)
                 Sum ax a -> Sum ax (r a)
                 Maximum ax a -> Maximum ax (r a)
+                ShiftMaximum ax a -> ShiftMaximum ax (r a)
                 MatMul a b -> MatMul (r a) (r b)
                 PrefixScores a b n -> PrefixScores (r a) (r b) (r n)
                 PrefixSoftmax a n -> PrefixSoftmax (r a) (r n)

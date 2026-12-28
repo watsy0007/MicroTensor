@@ -20,8 +20,9 @@
 
 求导发生在逻辑 Tensor DAG 上。每个求导参数都有独立目标，值相等的捕获常量
 不会获得该目标的梯度。共享节点只计算一次，反向传播仍为每条操作数边累积贡献。
-广播的伴随量沿扩展轴求和。经过活动 maximum 的路径仍不支持求导，包括使用
-稳定 softmax 的相应路径。底层多目标和自定义种子接口见 `Autodiff.gradients`
+广播的伴随量沿扩展轴求和。普通 maximum 仍不支持求导。内置 softmax 和 logSoftmax
+对整行平移不变，因此反向传播可以忽略用于数值稳定的最大值偏移。
+求导结束后，编译器将这个偏移还原为普通 Maximum。底层多目标和自定义种子接口见 `Autodiff.gradients`
 和 `Autodiff.vjp`。
 
 ## Compiler

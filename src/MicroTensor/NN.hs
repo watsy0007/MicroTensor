@@ -1,7 +1,8 @@
 -- | Pure neural network expressions. Keep the formulas shared with the Graph API.
-module MicroTensor.NN (linear, silu, swiglu, softmax, rmsnorm, sequential) where
+module MicroTensor.NN (linear, silu, swiglu, softmax, logSoftmax, crossEntropy, rmsnorm, sequential) where
 
-import MicroTensor (Expr, share)
+import MicroTensor (Expr, share, meanAll)
+import qualified Expr as E
 import qualified NN as N
 
 -- | Weights [out,in] followed by activations [...,in].
@@ -15,9 +16,21 @@ silu = N.siluE
 swiglu :: Expr -> Expr -> Expr
 swiglu = N.swigluE
 
--- | Stable softmax along an axis. Maximum currently has no reverse rule.
+-- | Stable softmax along an axis. The common shift has zero adjoint.
 softmax :: Int -> Expr -> Expr
 softmax = N.softmaxE
+
+-- | Compute in shifted coordinates to avoid log(0) and cancellation.
+logSoftmax :: Int -> Expr -> Expr
+logSoftmax axis x =
+    let z = x - E.ShiftMaxE axis x
+    in z - E.log (E.sum axis (E.exp z))
+
+-- | Mean over all examples. Last axis holds classes. Supply logits first
+-- and equally shaped dense targets (one-hot or probability distributions).
+crossEntropy :: Expr -> Expr -> Expr
+crossEntropy logits targets =
+    negate (meanAll (E.sum (-1) (E.ExactMulE targets (logSoftmax (-1) logits))))
 
 -- | Epsilon, scale and input. Normalize the last axis.
 rmsnorm :: Expr -> Expr -> Expr -> Expr

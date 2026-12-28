@@ -233,7 +233,8 @@ Axis reductions sum, mean and maximum keep the reduced dimension at size 1.
 Negative axes count from the right. sumAll and meanAll return shape [].
 Use reshape, expand and permute for views. transpose requires rank 2. See M10.4 for matmul. Unsupported abs and signum now fail during
 lowering through Left. Maximum supports forward evaluation only, so the
-softmax example cannot yet be differentiated through its maximum.
+handwritten softmax example cannot be differentiated through its maximum.
+Use MicroTensor.NN.softmax for a differentiable version.
 See tests/TestPublicMath.hs for formulas exercised by make test-ad.
 
 ## M10.4 Vector and shared matrix products
@@ -289,7 +290,7 @@ Model.FFN.ffn. The optimized model plan is unchanged.
 - swiglu takes projected activations and computes silu gate * up.
 - rmsnorm takes epsilon, scale and input. Use scalar eps for a Float variable.
 - softmax takes an axis and input. Use softmax (-1) for the final axis.
-  Differentiation through maximum remains unsupported.
+  Its common shift is detached during AD. Ordinary maximum is forward-only.
 
 Run make test-ad to compare this formula with the Graph reference and check
 the input and gate gradients using central differences.
@@ -325,8 +326,8 @@ literals captured by the function remain independent.
   arguments and bodies can reuse the same result.
 - valueAndGrad executes one reference CPU graph and returns
   IO (Either String (Float, [Float])). The gradient is flat and row-major.
-- Existing reverse rules apply. Active paths through maximum, including
-  stable softmax, still fail. For multiple targets or a custom seed use
+- Use MicroTensor.NN.softmax, logSoftmax and crossEntropy for differentiable
+  classification. For multiple targets or a custom seed use
   Autodiff.gradients or Autodiff.vjp in the lower-level Graph API.
 
 Run make test-ad for the functional examples and make test for graph contracts.

@@ -12,7 +12,7 @@ siluE x = x / (1 + exp (-x))
 -- Stable softmax: subtract the axis maximum before exponentiation.
 softmaxE :: Int -> Expr -> Expr
 softmaxE axis x =
-    let exponentials = exp (x - maximum axis x)
+    let exponentials = exp (x - ShiftMaxE axis x)
     in exponentials / sum axis exponentials
 
 -- RMSNorm(x) = weight * (x / sqrt(mean(x^2) + epsilon)).

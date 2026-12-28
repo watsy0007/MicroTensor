@@ -1,4 +1,5 @@
 module TestTraining where
+import qualified TestClassification
 
 import Control.Monad (unless, replicateM)
 import MicroTensor (meanAll, sqrt)
@@ -72,4 +73,5 @@ main = do
         step s [("x",[1,1]),("y",[2,2])]
         step s batch
     unless (ok (ok fresh) == 5) (error (show fresh))
+    TestClassification.run
     putStrLn "Training PASS"

@@ -36,7 +36,29 @@ program = compileSGD 0.25 [("w",[1,1]),("b",[1])]
   This costs an extra scan. Initial values are checked for size only.
   Use parameters for an explicit snapshot.
 - This first path has a constant learning rate and no optimizer slots.
-  Gradients through active maximum remain unsupported. Before classification,
-  add stable log-softmax / cross-entropy with a tested backward rule.
-  Check extreme logits, finite differences and a small overfit case before
-  measuring held-out MNIST accuracy.
+
+## M12.2 · Classification
+
+Use `MicroTensor.NN.crossEntropy logits targets` with raw logits of shape
+`[..., classes]`. Targets must match exactly. Each row should be a one-hot
+vector or a probability distribution. The caller is responsible for label
+values and normalization. The reduction averages over examples.
+
+```haskell
+model v =
+    let h = silu (linear (v "w1") (v "x") + v "b1")
+    in linear (v "w2") h + v "b2"
+
+loss v = crossEntropy (model v) (v "y")
+```
+
+For a row x, compute z = x - max(x), then log probabilities as
+z - log(sum(exp(z))). A row-wide translation leaves both probabilities and
+log probabilities unchanged, so the derivative of the stabilizing shift
+can be omitted even at ties. Direct differentiation of maximum still fails.
+
+Run `make test-training` to check extreme logits, tied maxima, rejected
+broadcast targets, all 22 MLP derivatives against reference CPU central
+differences, and full-batch SGD on the four XOR inputs. The reported loss
+and class probabilities use the final parameter snapshot after 160 updates.
+This is a small overfit test with fixed initial weights.
