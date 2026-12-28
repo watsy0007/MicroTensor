@@ -5,11 +5,11 @@ import GGUF.Architecture
 import GGUF.Mapped
 import GGUF.Model (lookupTensor)
 import GGUF.Storage
-import GGUF.Weight (openWeightView, planProjection)
+import GGUF.Weight (openWeightView, bindProjection)
 import Compiler.Weights (linearDimensions, linearWeight, weightLayout)
 import GGUF.Tensor (GGMLType(..))
 import Model.Transformer
-import Model.FFNExpression (FFNOps(..), expressFFN)
+import qualified Runtime.FFN as FFN
 import Model.AttentionPlan (prepareAttentionPlan, runAttentionPlan)
 import Runtime.Session
 import Runtime.Backend (withPrepared)
@@ -169,49 +169,37 @@ withMetalSessionKernels select m cap emit action = do
                   start pos token
                   forM_ steps ($ pos)
                   when want (finish pos)
-              prepare8 (Weight view b off) = do
-                  linear <- either bad return (planProjection 8 view)
+              prepare8 _ cols outputsExpected (Weight view b off) = do
+                  linear <- either bad return (bindProjection 8 cols outputsExpected view)
                   let (_,width,outputs) = linearDimensions linear
                       variant = if storageType (weightLayout (linearWeight linear)) == Q8_0 then 2 else 0
-                  return (\src dst -> ok "FFN project8"
+                  return (\rows src dst -> if rows /= 8 then bad "FFN requires eight rows" else ok "FFN project8"
                       (project8 p b off src dst (fromIntegral outputs) (fromIntegral width) variant))
-              bindAttention (i,views) = case prepareAttentionPlan s i views ops buffers of
+              bindAttention bindFFN (i,views) = case prepareAttentionPlan s i views ops buffers of
                   Left err -> bad err
                   Right plan -> do
-                      gateP <- prepare8 (ffnGate views)
-                      upP <- prepare8 (ffnUp views)
-                      downP <- prepare8 (ffnDown views)
-                      return (ffnNorm views,gateP,upP,downP,plan)
+                      runFFN <- bindFFN views
+                      return (runFFN,plan)
           full <- if not useBatch then return (\_ _ _ -> bad "FFN batch disabled") else do
-              plans <- mapM bindAttention layers
-              hidden <- buf (8*d); normalized <- buf (8*d)
-              gates <- buf (8*f); ups <- buf (8*f); down <- buf (8*d)
+              hidden <- buf (8*d)
+              plans <- FFN.withBatch s 8 ops hidden w (\size use -> buf size >>= use) prepare8
+                  (\bindFFN -> mapM (bindAttention bindFFN) layers)
               let row src i dst j = ok "FFN row" (copyAt p src (fromInteger (i*d*4)) dst (fromInteger (j*d*4)) (fromInteger (d*4)))
-                  normalize8 weight input = do
-                      readWeight weight w
-                      cp (8*d) input normalized
-                      headK d 8 (epsilon s) w normalized
-                      return normalized
-                  projectBatch (run,dst) input = run input dst >> return dst
-                  activate8 a b = gateK (8*f) a b >> return a
-                  residual8 input output = addK (8*d) output input >> return input
-                  algebra = FFNOps normalize8 projectBatch activate8 residual8
               return $ \pos ts want -> do
                   writeIORef slot Nothing
                   forM_ (zip3 [0..] ts staging) $ \(i,t,b) -> do
                       embed emb t b
                       row b 0 hidden i
-                  forM_ plans $ \(normW,gateP,upP,downP,plan) -> do
+                  forM_ plans $ \(runFFN,plan) -> do
                       forM_ [0..7] $ \i -> do
                           row hidden i x 0
                           runAttentionPlan plan (pos+i)
                           row x 0 hidden i
-                      _ <- expressFFN algebra normW (gateP,gates)
-                          (upP,ups) (downP,down) hidden
-                      return ()
+                      runFFN 8
                   when want $ do
                       row hidden 7 x 0
                       finish (pos+7)
+          reportBatch <- lookupEnv "MT_VALIDATE_FFN"
           let step wantLogits pos token = bracket (ok "begin" (begin p)) (\_ -> abort p) $ \_ -> do
                   forward wantLogits pos token
                   ok "end" (end p)
@@ -232,6 +220,8 @@ withMetalSessionKernels select m cap emit action = do
                               writeIORef slot (Just b)
                               forward (lastChunk && i == count-1) (pos + toInteger i) t
                       ok "end chunk" (end p)
+                      when (useBatch && count == 8 && pos == 0 && reportBatch == Just "1")
+                          (hPutStrLn stderr "metal_ffn_executed=8")
                       when lastChunk $ do
                           lp <- ptr logits
                           emit n (castPtr lp)

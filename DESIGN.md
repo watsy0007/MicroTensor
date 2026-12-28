@@ -145,3 +145,25 @@ test-linear 对第一层 gate 和 down 的多组行数及重复输入执行逐�
 并抽取末行做 Double 点积对照。合成 GGUF 还检查 LastLogits 和 AllLogits，
 并要求出现批处理日志。默认 smoke 仍使用 Qwen dual，--compiled 切到 float。
 速度和完整模型的精度需要在目标设备另行测量。
+
+## M11.4 共用 FFN 模板
+
+Compiler.FFN 从 Model.FFN 构建带外部槽的 Tensor 图，校验融合后任务、
+输入来源、归约轴、常量、转置和输出。只识别当前的 RMSNorm、三次投影、
+SwiGLU 和残差结构。若改变算子顺序或融合规则，应同步检查模板匹配测试。
+模板按形状和容量编译，每层绑定自己的权重。单 token 的 Model.FFNPlan
+把模板转换为已有的模型任务，保留投影分组、激活精度策略和追踪顺序。
+MT_FFN_PLAN=legacy 可作为单 token 对照。
+
+Runtime.FFN 负责 CPU 和 Metal 批量路径。临时槽经 Runtime.Memory 规划，
+SwiGLU 覆盖 gate，down 复用已经失效的槽。批量 FFN 临时空间从
+2*m*(d+f) 减少到 m*(d+2*f) 个 Float，不含外部 hidden、归一化权重、
+后端内核临时区和其他模型存储。单 token 的物理缓冲区保持原状。
+批量路径仍须按 M11.3 的开关启用，Q8_0 批量使用浮点激活。
+
+在 Docker 中运行 make test-ffn 和 make metal-export。主机执行 make metal
+后运行 python3 tools/validate-ffn.py --metal。两端均可加 --real 使用 QWEN
+和 SMOL 指向的模型及 tools/logits.py 约定的词表。默认合成模型有两层，
+用于检查跨层权重绑定和临时区复用。每组对照要求 legacy 和 planned 的
+47 行结果逐字节一致。批量对照检查实际执行标记、44 行 AllLogits 逐字节一致，
+另 3 行 LastLogits 的逐行相对 L2 不超过 2e-5。Dual 仅验证非批量路径。

@@ -5,6 +5,7 @@ import CompilerCases
 import CasesFFN (ffnCases,invalidFFN)
 import TestProjection (testProjection)
 import TestFFNPlan (testFFNPlan)
+import TestFFNTemplate (testFFNTemplate)
 import TestAttentionPlan (testAttentionPlan)
 import TestDependency (testDependency)
 import TestEffects (testEffects)
@@ -35,6 +36,7 @@ foreign import ccall "mt_m64_compare"
 withBuffers [] f = f []
 withBuffers (n:ns) f = S.withBuffer n $ \b -> withBuffers ns (\bs -> f (b:bs))
 main = do
+    testFFNTemplate
     testGraphBoundary
     testCost
     testPrefillContract

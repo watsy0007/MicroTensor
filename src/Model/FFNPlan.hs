@@ -1,6 +1,6 @@
 module Model.FFNPlan (FFNPlan, prepareFFN, runFFN, buildFFN) where
 
-import Model.FFNExpression
+import qualified Compiler.FFN as C
 import Model.Projection
 import Runtime.PlanBuilder
 import Model.LayerGraph
@@ -11,23 +11,47 @@ newtype FFNPlan b = FFNPlan (Step b)
 
 prepareFFN :: ModelSpec -> Integer -> LayerWeights w -> TransformerOps w b
     -> TransformerBuffers b -> Either String (FFNPlan b)
-prepareFFN s layer weights ops buffers = do
-    let Build build = buildFFN s weights ops buffers (Bound X 0)
+prepareFFN s = let make = buildFFN s in \layer weights ops buffers -> do
+    let Build build = make weights ops buffers (Bound X 0)
     (Bound _ output,_,tasks) <- build 1 []
     fmap FFNPlan (compileGraph ops buffers layer output (reverse tasks))
 
 buildFFN :: ModelSpec -> LayerWeights w -> TransformerOps w b -> TransformerBuffers b
     -> Bound -> Build (Payload w b) Bound
-buildFFN s weights ops buffers@(TransformerBuffers _ z w _ _ _ _ _ _ _ _) input = do
-    Build (\i ts -> if d <= 0 || f <= 0 || epsilon s <= 0 || isNaN (epsilon s) || isInfinite (epsilon s)
-        then Left "ffn: invalid configuration" else Right ((),i,ts))
-    expressFFN algebra (ffnNorm weights) (d, Projection "ffn_gate" f (ffnGate weights) G, "gate")
-        (d, Projection "ffn_up" f (ffnUp weights) U, "up")
-        (f, Projection "ffn_down" d (ffnDown weights) Y, "down") input
+buildFFN s = bind (C.compile 1 (embeddingDim s) (feedForwardDim s) (epsilon s))
+  where
+    bind (Left err) _ _ _ _ = Build (\_ _ -> Left err)
+    bind (Right template) weights ops buffers input =
+        lowerSteps s weights ops buffers input (C.steps template)
+
+-- Keep the decoder's physical roles, projection groups and trace hooks.
+-- Slots name the latest logical producer, including in-place updates.
+lowerSteps :: ModelSpec -> LayerWeights w -> TransformerOps w b -> TransformerBuffers b
+    -> Bound -> [C.Step] -> Build (Payload w b) Bound
+lowerSteps s weights ops buffers@(TransformerBuffers _ z w _ _ _ _ _ _ _ _) input = go []
   where
     d = embeddingDim s
     f = feedForwardDim s
-    algebra = FFNOps norm project activate residual
+    descriptor C.Gate = (d, Projection "ffn_gate" f (ffnGate weights) G, "gate")
+    descriptor C.Up = (d, Projection "ffn_up" f (ffnUp weights) U, "up")
+    descriptor C.Down = (f, Projection "ffn_down" d (ffnDown weights) Y, "down")
+    readSlot env i = case lookup i env of
+        Just v -> return v
+        Nothing -> Build (\_ _ -> Left "FFN: missing producer")
+    go env (C.Normalize dst:rest) = do
+        value <- norm (ffnNorm weights) input
+        go ((dst,value):env) rest
+    go env (C.Project role src dst:rest) = do
+        source <- readSlot env src
+        value <- project (descriptor role) source
+        go ((dst,value):env) rest
+    go env (C.Activate a b:rest) = do
+        g <- readSlot env a
+        u <- readSlot env b
+        value <- activate g u
+        go ((a,value):env) rest
+    go env [C.Residual src] = readSlot env src >>= residual input
+    go _ _ = Build (\_ _ -> Left "FFN: invalid step sequence")
     buf = physical buffers
     norm weight (Bound input prev) = do
         i <- emit [prev] (Z,Nothing,Compute (\_ trace -> do

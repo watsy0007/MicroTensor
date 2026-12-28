@@ -3,7 +3,7 @@
 module Compiler.Weights
     ( Weight, weight, weightShape, weightLayout, weightResource
     , WeightedPlan, compileWeights, activeWeights, weightOutputs, workspaceElements
-    , LinearPlan, lowerLinear, compileLinear, linearDimensions, linearWeight
+    , LinearPlan, lowerLinear, compileLinear, bindLinear, linearDimensions, linearWeight
     ) where
 
 import qualified Compiler.Plan as P
@@ -77,6 +77,14 @@ linearDimensions (LinearPlan m k n _) = (m,k,n)
 linearWeight :: LinearPlan t a -> Weight t a
 linearWeight (LinearPlan _ _ _ w) = w
 
+-- Bind a validated projection intrinsic without rebuilding its graph.
+bindLinear :: Integer -> Integer -> Integer -> Weight t a -> Either String (LinearPlan t a)
+bindLinear m k n w
+    | m > 0 && map toInteger (weightShape w) == [n,k]
+      && m * max k n <= toInteger (maxBound :: Int) `div` 4 =
+        Right (LinearPlan (fromInteger m) (fromInteger k) (fromInteger n) w)
+    | otherwise = Left "linear: incompatible intrinsic binding"
+
 compileLinear :: Int -> Weight t a -> Either String (LinearPlan t a)
 compileLinear m w = case weightShape w of
     [_,k] -> compileWeights [[m,k]] [w] build >>= lowerLinear
@@ -98,7 +106,7 @@ lowerLinear (WeightedPlan (Plan _ tasks env [out] _) [(slot,w)]) =
             in if key == slot && slot == 1 && k == k' && dims == [m,n]
                   && matches lhs x [m,k] [k,1] && matches rhs a [k,n] [1,k]
                   && matches (nodeId out) y [m,n] [n,1]
-               then Right (LinearPlan m k n w)
+               then bindLinear (toInteger m) (toInteger k) (toInteger n) w
                else Left "linear: unsupported layout or binding"
         _ -> Left "linear: expected one dense projection"
 lowerLinear _ = Left "linear: expected one weight and one output"

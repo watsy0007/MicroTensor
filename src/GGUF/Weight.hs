@@ -1,7 +1,7 @@
 -- | Bridge validated GGUF storage to compiler weights without a second lookup.
-module GGUF.Weight (MappedWeight, openWeight, openWeightView, planProjection) where
+module GGUF.Weight (MappedWeight, openWeight, openWeightView, planProjection, bindProjection) where
 
-import Compiler.Weights (Weight, weight, weightResource, LinearPlan, compileLinear)
+import Compiler.Weights (Weight, weight, weightResource, LinearPlan, compileLinear, bindLinear)
 import GGUF.Mapped (MappedModel)
 import GGUF.Storage
 import GGUF.Tensor (GGMLType(F32,Q8_0), tensorShape)
@@ -31,3 +31,6 @@ planProjection :: Integer -> StorageView -> Either String (LinearPlan GGMLType S
 planProjection rows view
     | rows <= 0 || rows > toInteger (maxBound :: Int) = Left "linear: invalid row count"
     | otherwise = fromView view >>= compileLinear (fromInteger rows)
+
+bindProjection :: Integer -> Integer -> Integer -> StorageView -> Either String (LinearPlan GGMLType StorageView)
+bindProjection m k n view = fromView view >>= bindLinear m k n

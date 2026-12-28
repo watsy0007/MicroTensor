@@ -156,3 +156,7 @@ $(eval $(call cpu_app,TestLinear,$(CPU_HEADERS),$(GEN)/kernel_table.h,$(TEST_DIR
 .PHONY: test-linear
 test-linear: $(TEST_DIR)/linear build/validate-runtime
 	$(PYTHON) tools/smoke-gguf-plan.py --compiled
+
+.PHONY: test-ffn
+test-ffn: graph build/validate-runtime
+	$(PYTHON) tools/validate-ffn.py

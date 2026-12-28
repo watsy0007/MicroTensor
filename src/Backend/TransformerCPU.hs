@@ -5,7 +5,7 @@ import GGUF.Architecture
 import GGUF.Mapped (MappedModel, mappedDescriptor)
 import GGUF.Model (lookupTensor)
 import GGUF.Storage (StorageView, viewLayout, storageType, rowWidth, rowCount, withStorageBytes)
-import GGUF.Weight (openWeightView, planProjection)
+import GGUF.Weight (openWeightView, bindProjection)
 import qualified Backend.ProjectionCPU as Linear
 import GGUF.Tensor (GGMLType(Q8_0,F32))
 import GGUF.Operations
@@ -15,7 +15,7 @@ import Control.Monad (forM_, unless, when)
 import System.Environment (lookupEnv)
 import Backend.CPU
 import Model.Transformer
-import Model.FFNExpression (FFNOps(..), expressFFN)
+import qualified Runtime.FFN as FFN
 import Model.AttentionPlan (prepareAttentionPlan, runAttentionPlan)
 import Data.Int (Int64)
 import Data.IORef
@@ -79,12 +79,12 @@ withSessionKernels select logger mode policy probe m count emit action = do
                                 gateK prepare project output emit
                             buffers = TransformerBuffers x z w vb ab qb kb y g u logits
                         (profiled, snapshot, timeProjection) <- profileOps ops
-                        step <- prepareTransformerStepSelective s preparedLayers emb finalNorm out profiled buffers
+                        phases <- prepareTransformerPhases s preparedLayers emb finalNorm out profiled buffers
+                        let step = runPhases phases
                         batchMode <- lookupEnv "MT_CPU_PREFILL"
                         case maybe "layer" id batchMode of
                             "token" -> withBatchDecoderState count (vocabulary s) (step True) (selectiveBatch step) snapshot action
                             "layer" -> do
-                                phases <- prepareTransformerPhases s preparedLayers emb finalNorm out profiled buffers
                                 flag <- lookupEnv "MT_CPU_FFN_BATCH"
                                 unless (flag `elem` [Nothing,Just "off",Just "gemv",Just "gemm",Just "compiled"])
                                     (ioError (userError "invalid MT_CPU_FFN_BATCH"))
@@ -156,11 +156,8 @@ foreign import ccall "mt_ffn_f32" projectF32 ::
 withDenseFFN timeProjection s layers ops buffers@(TransformerBuffers x _ w _ _ _ _ _ _ _ _)
              width flag phases@(embed,_,finish) session =
     withFloatRows width d $ \hidden slots ->
-    withFloatBuffer (width*d) $ \normalized ->
-    withFloatBuffer (width*f) $ \gates ->
-    withFloatBuffer (width*f) $ \ups ->
-    withFloatBuffer (width*d) $ \down -> do
-        plans <- mapM bind layers
+    FFN.withBatch s width ops hidden w withFloatBuffer prepare $ \bindFFN -> do
+        plans <- mapM (bind bindFFN) layers
         reported <- newIORef False
         let fallback = layerBatch d x slots phases
             batch AllLogits pos ts = fallback AllLogits pos ts
@@ -172,18 +169,9 @@ withDenseFFN timeProjection s layers ops buffers@(TransformerBuffers x _ w _ _ _
                     rows = zip3 [pos..] chunk slots
                 if m < 4 then fallback LastLogits pos ts else do
                     forM_ rows $ \(p,t,h) -> embed p t >> copy d x h
-                    let norm weight input = do
-                            opReadWeight ops weight w
-                            opCopy ops (m*d) input normalized
-                            opHeadNorm ops d m (epsilon s) w normalized
-                            return normalized
-                        activate a b = opGate ops (m*f) a b >> return a
-                        residual a b = opAdd ops (m*d) b a >> return a
-                        algebra = FFNOps norm (project m) activate residual
-                    forM_ plans $ \(normW,gateP,upP,downP,plan) -> do
+                    forM_ plans $ \(runFFN,plan) -> do
                         forM_ rows $ \(p,_,h) -> copy d h x >> runAttentionPlan plan p >> copy d x h
-                        _ <- expressFFN algebra normW (gateP,gates) (upP,ups) (downP,down) hidden
-                        return ()
+                        runFFN m
                     seen <- readIORef reported
                     unless seen $ do
                         hPutStrLn stderr ("cpu_ffn_batch=" ++ maybe "off" id flag)
@@ -196,25 +184,15 @@ withDenseFFN timeProjection s layers ops buffers@(TransformerBuffers x _ w _ _ _
         session batch
   where
     d = embeddingDim s
-    f = feedForwardDim s
-    bind (i,l) = case prepareAttentionPlan s i l ops buffers of
+    bind bindFFN (i,l) = case prepareAttentionPlan s i l ops buffers of
         Left err -> ioError (userError err)
         Right plan -> do
-            -- Bind code and weight once, outside the per-chunk loop.
-            g <- prepare "ffn_gate" (ffnGate l)
-            u <- prepare "ffn_up" (ffnUp l)
-            o <- prepare "ffn_down" (ffnDown l)
-            return (ffnNorm l,g,u,o,plan)
-    prepare name weight = do
-        run <- if flag == Just "compiled" then
-            case planProjection width weight of
-                Left err -> ioError (userError err)
-                Right p -> return (Linear.runPrefix p)
-            else return (dense weight)
-        return (name,run)
-    project m ((name,run),dst) input = do
-        timeProjection name (run m input dst)
-        return dst
+            runFFN <- bindFFN l
+            return (runFFN,plan)
+    prepare name k n weight = do
+        p <- either (ioError . userError) return (bindProjection width k n weight)
+        let run = if flag == Just "compiled" then Linear.runPrefix p else dense weight
+        return (\m src dst -> timeProjection name (run m src dst))
     dense weight m input dst = do
         let layout = viewLayout weight
             k = rowWidth layout

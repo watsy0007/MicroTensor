@@ -13,12 +13,12 @@ def string(s):
     return struct.pack("<Q", len(data)) + data
 
 
-def fixture(path, arch):
+def fixture(path, arch, layers=1):
     # Two query heads, one KV head, tied output and a non-square FFN.
     d, h, f = 128, 64, 192
     meta = [string("general.architecture") + struct.pack("<I", 8) + string(arch)]
     for key, value in [("embedding_length", d), ("feed_forward_length", f),
-                       ("block_count", 1), ("attention.head_count", 2),
+                       ("block_count", layers), ("attention.head_count", 2),
                        ("attention.head_count_kv", 1), ("context_length", 128)]:
         meta.append(string(arch + "." + key) + struct.pack("<II", 4, value))
     meta.append(string(arch + ".attention.layer_norm_rms_epsilon") + struct.pack("<If", 6, 1e-5))
@@ -32,6 +32,9 @@ def fixture(path, arch):
                ("blk.0.ffn_down", (f, d))]
     if arch == "qwen3":
         tensors.extend([("blk.0.attn_q_norm", (h,)), ("blk.0.attn_k_norm", (h,))])
+    block = [(name, dims) for name, dims in tensors if name.startswith("blk.0.")]
+    for i in range(1, layers):
+        tensors.extend((name.replace("blk.0.", f"blk.{i}."), dims) for name, dims in block)
     desc, data = bytearray(), bytearray()
     for seed, (name, dims) in enumerate(tensors):
         quant = arch == "qwen3" and len(dims) == 2

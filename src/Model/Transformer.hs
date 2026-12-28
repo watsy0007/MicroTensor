@@ -2,7 +2,7 @@ module Model.Transformer
     ( LayerWeights(..), TransformerOps(..), TransformerBuffers(..)
     , TransformerPlan(..), transformerPlan, prepareLayer
     , transformerStep, prepareTransformerStep, prepareTransformerStepSelective
-    , prepareTransformerPhases
+    , prepareTransformerPhases, runPhases
     ) where
 import Model.TransformerTypes
 import Model.FFNPlan
@@ -75,12 +75,14 @@ prepareTransformerPhases s layers emb finalNorm out ops buffers = do
         Left err -> ioError (userError err)
         Right bound -> return (transformerPhases s bound emb finalNorm out ops buffers)
   where
+    prepareUnified = prepareLayerPlan s
+    prepareSplit = prepareFFN s
     bind mode attentionMode layerMode (i, views)
       | mode /= Just "legacy" && attentionMode /= Just "legacy" && layerMode /= Just "split" = do
-        plan <- prepareLayerPlan s i views ops buffers
+        plan <- prepareUnified i views ops buffers
         return (i, views, Nothing, Nothing, Just plan)
       | otherwise = do
-        ffn <- if mode == Just "legacy" then return Nothing else fmap Just (prepareFFN s i views ops buffers)
+        ffn <- if mode == Just "legacy" then return Nothing else fmap Just (prepareSplit i views ops buffers)
         attn <- if attentionMode == Just "legacy" then return Nothing else fmap Just (prepareAttentionPlan s i views ops buffers)
         return (i, views, ffn, attn, Nothing)
 
