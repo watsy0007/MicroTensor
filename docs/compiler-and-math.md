@@ -10,7 +10,19 @@
 - RoPE: 相邻元素对 `(a,b)` 旋转为 `(a*cos-b*sin, a*sin+b*cos)`；参考实现通过旋转矩阵表达。
 - Attention: `softmax(Q K^T / sqrt(headDim) + mask) V`；参考路径用 grouped broadcast 表达 GQA，动态路径用有效 KV prefix，避免读取无效尾部。
 
-`Expr` 的 Num/Fractional 实例让公式接近数学，但 abs/signum 不支持。不要把表达式的结构共享当作代数等价。自动微分尚未实现。
+`Expr` 的 Num/Fractional 实例让公式接近数学，但 abs/signum 不支持。不要把表达式的结构共享当作代数等价。
+
+## 反向自动微分
+
+`MicroTensor.Autodiff.grad` 接受返回标量的函数，梯度形状与参数相同。
+标量的形状是 `[]`，长度为 1 的向量需要先归约。对同一个损失同时取值和梯度，
+可使用 `valueAndGrad` 一次执行参考 CPU 图。
+
+求导发生在逻辑 Tensor DAG 上。每个求导参数都有独立目标，值相等的捕获常量
+不会获得该目标的梯度。共享节点只计算一次，反向传播仍为每条操作数边累积贡献。
+广播的伴随量沿扩展轴求和。经过活动 maximum 的路径仍不支持求导，包括使用
+稳定 softmax 的相应路径。底层多目标和自定义种子接口见 `Autodiff.gradients`
+和 `Autodiff.vjp`。
 
 ## Compiler
 
@@ -20,12 +32,17 @@ Tensor DAG → Tensor task/view plan → scalar/index Kernel → C 或 Metal。�
 
 C/Metal emitter 共享 scalar/index 打印逻辑，但循环、SIMD 归约和 launch ABI 不同。当前 `kernelKey` 使用 `show Kernel`，因此不要随意重命名 IR constructor 或改变索引树形。保留 native ABI 和历史日志名称。
 
-## 待进一步评估（不在本次修改范围）
+## 模块边界
 
-- `Expr` 与 `Runtime.Plan.Expr` 名称相同但职责不同；可考虑在 AD 需求明确后改名。
-- `StorageCPU` 同时承担编译与资源执行，未来可按实际依赖拆分，而非机械拆文件。
-- C/Metal emitter 有重复的参数与 reduction 模板；只有在生成文本快照测试建立后才适合提取公共模板。
-- 避免将 RMSNorm 改成 `(weight*x)/denominator` 或将 attention scaling 随意移位；数学等价不保证 FP32 等价。
+- `MicroTensor` 暴露数学表达，`MicroTensor.NN` 提供组合层。内部 `Expr`
+  保存用户表达式，`Runtime.Plan.Expr` 描述融合任务内部的标量计算。
+- `MicroTensor.Compile` 使用参考 CPU。默认模式与可选 arena 共用接口。
+- `MicroTensor.Compile.NativeCPU` 和 `MicroTensor.Compile.GeneratedCPU`
+  共用 `Runtime.UnaryCPU` 管理输入与会话。只有后者要求链接生成的 C 表。
+- `MicroTensor.Compile.AOT` 导出的内核只覆盖可生成的任务。Metal 的逐元素
+  内核按元素调度，归约与行融合每行使用一个 SIMD group。内核对照通过后，
+  仍须独立验证模型级调度、存储绑定和 KV 状态。
+- 保持 RMSNorm 的乘除顺序和 attention 的缩放位置。代数等价不保证 FP32 等价。
 
 ## GQA reference shape trace (C2.2)
 

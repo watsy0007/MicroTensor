@@ -56,6 +56,10 @@ Benchmark scripts default to all logits for historical comparisons; pass
 
 | Command | Purpose |
 | --- | --- |
+| `make test-ad` | Public expressions, reference compilation and autodiff |
+| `make test-native-compile` | Persistent native CPU sessions and FFN parity |
+| `make test-aot` | Generated C parity and Metal test artifacts in Docker |
+| `make test-aot-metal` | Run exported kernels on macOS after test-aot |
 | `make test` | Compiler and plan contracts, no models |
 | `make smoke-cpu` / `make smoke-metal` | Short native/generated sequence parity |
 | `make check-cpu` / `make check-metal` | Full logits, reset, sequence and plan parity |
@@ -73,7 +77,7 @@ Use a separate checkout for historical builds to avoid shared build artifacts.
 See `DESIGN.md` and `docs/` for design history; retired experiments can be recovered
 from Git.
 
-## Code navigation (C2)
+## Code navigation
 
 See also the [native interfaces](native/README.md), [validation tools](tools/README.md)
 and [reference build rules](mk/reference/README.md).
@@ -554,3 +558,8 @@ outputs, an output guard and absolute error <= 2e-5 + 2e-5 * abs(reference).
 The current fixtures contain 23 distinct kernels and 57 calls, giving 114
 comparisons. This checks dispatch and arithmetic in isolation. It does not
 exercise a complete GPU graph, model weights, exceptional values or timing.
+
+The M5 host run for C3.5.5 passed all 114 checks across 57 launches and
+23 unique kernels. The maximum absolute difference from generated C was
+`1.1920929e-07`. This is an observed result for these fixtures, not a new
+acceptance threshold.

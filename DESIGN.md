@@ -46,7 +46,8 @@ M9 和 M10 已实现反向自动微分与函数式表达。C3 接入参考 CPU�
 
 当前源码以 src 和 native 为准。C3.6.1 移除了 resource-src 的 39 个历史副本和
 仅供该快照使用的 M4.5.4 资源计数器。FastCPU 和 SessionCPU 仍供历史构建
-test-m11 与 test-m12 使用。新增功能优先复用 StorageCPU。
+test-m11 与 test-m12 使用。C3.6.2 将这两个实现和对应测试移到 mk/reference，
+仅历史目标添加这些模块路径。新增功能优先复用 StorageCPU。
 
 ## 后续路线
 

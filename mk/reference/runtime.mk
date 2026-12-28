@@ -114,7 +114,7 @@ $(VALIDATION_OBJ): native/validation.c $(VALIDATION_HDR)
 # ============================================================
 
 test-m11: $(KERNEL_OBJS)
-	$(call mhs-build,TestFastCPU,build/test-m11,-itests,$(KERNEL_HEADERS),$(KERNEL_OBJS))
+	$(call mhs-build,TestFastCPU,build/test-m11,-imk/reference/tests -imk/reference/src,$(KERNEL_HEADERS),$(KERNEL_OBJS))
 	./build/test-m11
 
 # ============================================================
@@ -122,7 +122,7 @@ test-m11: $(KERNEL_OBJS)
 # ============================================================
 
 test-m12: $(SESSION_OBJS)
-	$(call mhs-build,TestCPUSession,build/test-m12,-itests,$(SESSION_HEADERS),$(SESSION_OBJS))
+	$(call mhs-build,TestCPUSession,build/test-m12,-imk/reference/tests -imk/reference/src,$(SESSION_HEADERS),$(SESSION_OBJS))
 	./build/test-m12
 
 # ============================================================
