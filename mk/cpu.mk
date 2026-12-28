@@ -60,3 +60,6 @@ $(eval $(call cpu_app,GenerateCPU,$(CPU_HEADERS) native/generation.h native/bpe.
 .PHONY: cpu
 cpu: build/validate-runtime build/generate-gguf
 -include $(wildcard $(CP)/*.d)
+
+$(eval $(call hs_export,$(CP)/TrainMNIST.c,TrainMNIST))
+$(eval $(call cpu_app,TrainMNIST,$(STORAGE_H) native/mnist.h native/clock.h,,build/train-mnist,$(STORAGE) $(CP)/mnist.o $(CP)/clock.o,))

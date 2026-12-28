@@ -103,3 +103,49 @@ Adam banks hold 6P + 4 floats, excluding workspaces, inputs and loss.
 Run `make test-training` for multi-step checks against a scalar Double
 reference, overflow rollback and recovery, fresh sessions and XOR training
 with SGD and AdamW.
+
+## M12.4 · MNIST on native CPU
+
+In the Docker/Nix shell, run `make check-mnist`. No GPU or GGUF files are
+required. The offline subset `make test-mnist` runs the training contracts
+and synthetic IDX checks without downloading any data.
+
+The default data directory is `models/mnist`, ignored by Git. To reuse
+another directory, run `make check-mnist MNIST_DIR=/path/to/mnist`.
+The preparation script accepts raw IDX or matching .gz files. For missing
+files it downloads the four MNIST archives from the Google-hosted CVDF
+mirror. SHA-256 checks cover the decompressed bytes. A mismatched raw file
+fails verification and is left in place. The native loader also checks
+big-endian headers, count, dimensions, exact lengths and class range.
+
+For individual experiments from the project root:
+
+```sh
+make build/train-mnist
+python3 tools/prepare-mnist.py
+./build/train-mnist models/mnist linear 3 +RTS -H8M -RTS
+./build/train-mnist models/mnist mlp 5 +RTS -H8M -RTS
+```
+
+| Model | Parameters | Optimizer | Epochs | Required correct |
+| --- | ---: | --- | ---: | ---: |
+| Linear 784 → 10 | 7,850 | SGD 0.25 | 3 | 9,000/10,000 |
+| Linear 784 → SiLU 128 → Linear 10 | 101,770 | Adam 0.002, 0.9, 0.999, 1e-8 | 5 | 9,700/10,000 |
+
+Each invocation starts a new training session. Linear weights and biases
+start at zero. The MLP uses deterministic Xavier uniform weights and zero
+biases. Each epoch visits all 60,000 training images in a deterministic
+permutation, in 600 batches of 100. The native reader keeps the split as
+bytes, normalizes pixels to [0,1] and produces dense one-hot targets.
+`stepBuffers` checks names and exact capacities and copies each input into
+the private session buffers once. Keep source buffers live and unchanged
+until the call returns. Training does not construct per-image Float lists.
+
+The test split is opened after training. A separate compiled forward plan
+uses a single final parameter snapshot. The model only sees images. The
+host compares logits with the labels for all 10,000 test examples. Epoch
+loss is the mean of the pre-update batch losses. Epoch wall time covers
+shuffling, gathering, the native input copy and optimizer steps. It excludes
+file loading, plan setup and testing. Peak RSS covers the whole process,
+including the MicroHs heap. Accuracy gates apply only to the fixed runs in
+`check-mnist`. The command does not save or resume weights.

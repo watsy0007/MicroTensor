@@ -61,6 +61,8 @@ Run `python3 tools/final-c3.py core` for the model-free suite.
 | --- | --- |
 | `make test-ad` | Public expressions, reference compilation and autodiff |
 | `make test-training` | [Native CPU training](docs/training.md), gradients, optimizer state and XOR convergence |
+| `make test-mnist` | Offline training and IDX contracts |
+| `make check-mnist` | Download or verify MNIST and train both CPU classifiers |
 | `make test-native-compile` | Persistent native CPU sessions and FFN parity |
 | `make test-aot` | Generated C parity and Metal test artifacts in Docker |
 | `make test-aot-metal` | Run exported kernels on macOS after test-aot |

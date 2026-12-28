@@ -1,6 +1,6 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
 -- | Manage CPU storage, bindings, persistent sessions and generated execution.
-module StorageCPU (withGeneratedBindings, compileGenerated, withGeneratedSession, Generated, runPersistentResult, nativeArgmax, nativeSample, compileMany, runPersistentManyInto, runManyInto, outputShapes, withPersistentBindings, PersistentSession, runPersistentInto, runPersistent, forcePlan, Plan, Session, Buffer, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
+module StorageCPU (withGeneratedBindings, compileGenerated, withGeneratedSession, Generated, runPersistentResult, nativeArgmax, nativeSample, compileMany, runPersistentManyInto, runManyInto, outputShapes, withPersistentBindings, PersistentSession, runPersistentInto, runPersistent, forcePlan, Plan, Session, Buffer, capacity, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
 import Tensor
 import NodeIndex (index, findIndex)
 import Runtime.Plan
@@ -35,6 +35,9 @@ checkedPrefix action = do
 -- A scoped allocation; Nothing marks a closed handle.
 data Buffer = Buffer Int (MVar (Maybe (Ptr Float)))
 data Session = Session Plan (MVar (Maybe ([(NodeId,Ptr Float)], [IO ()], Ptr Float, [Ptr Float -> IO ()])))
+capacity :: Buffer -> Int
+capacity (Buffer n _) = n
+
 withBuffer :: Int -> (Buffer -> IO a) -> IO a
 withBuffer n action
     | not (validFloatCapacity (toInteger n)) = error "invalid buffer capacity"

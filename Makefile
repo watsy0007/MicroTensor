@@ -31,3 +31,11 @@ bench-last-cpu: cpu
 bench-last-metal: metal
 bench-last-cpu bench-last-metal:
 	$(PYTHON) tools/benchmark-runtime.py --backend $(@:bench-last-%=%) --logits last --contexts 1 32 128 512 1024 --decode-count 64 --out benches/baseline/last/$(@:bench-last-%=%)
+
+MNIST_DIR ?= models/mnist
+.PHONY: test-mnist check-mnist
+test-mnist: test-training
+	$(PYTHON) tests/test-mnist.py
+
+check-mnist: test-mnist build/train-mnist
+	$(PYTHON) tools/validate-mnist.py "$(MNIST_DIR)"

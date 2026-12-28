@@ -2,10 +2,11 @@
 -- | Fixed-shape FP32 training on the native CPU backend.
 module MicroTensor.Training
     ( Schema, Values, Loss, Program, Session, Optimizer(..), compile, compileSGD, withSession
-    , step, parameters, optimizerState, valueAndGrad
+    , step, stepBuffers, parameters, optimizerState, valueAndGrad
     ) where
 
 import Data.Int (Int64)
+import Foreign.Marshal.Array (copyArray)
 import Foreign.Ptr (Ptr)
 import Control.Concurrent.MVar (MVar, newMVar, modifyMVar, withMVar)
 import Control.Monad (zipWithM, zipWithM_, unless)
@@ -126,10 +127,27 @@ withSession (Program ps inputs aux plan) initial action = case bind ps initial o
 
 -- | Return the loss before the update. A rejected batch leaves state unchanged.
 step :: Session -> Values -> IO (Either String Float)
-step (Session ps inputs aux batch out state) values = case bind inputs values of
+step s@(Session _ inputs _ batch _ _) values = case bind inputs values of
     Left e -> return (Left e)
-    Right xs -> modifyMVar state $ \(current@(Bank _ session),next@(Bank dst _)) -> do
-        zipWithM_ S.writeBuffer batch xs
+    Right xs -> advance s (zipWithM_ S.writeBuffer batch xs)
+
+-- | Copy a complete native batch into private session buffers. The caller
+-- owns the source buffers and must keep them stable for this call.
+stepBuffers :: Session -> [(String,S.Buffer)] -> IO (Either String Float)
+stepBuffers s@(Session _ inputs _ batch _ _) values =
+    case mapM (\(k,_) -> lookup k values) inputs of
+        Just src | length values == length inputs -> do
+            let fields = zip3 (map (T.numel . snd) inputs) src batch
+                copy (n,a,b) = S.withPtr a n $ \p -> S.withPtr b n $ \q -> copyArray q p n
+            if all (\(n,a,_) -> S.capacity a == n) fields
+                then advance s (mapM_ copy fields)
+                else return (Left "training: wrong buffer size")
+        _ -> return (Left "training: invalid buffer bindings")
+
+advance :: Session -> IO () -> IO (Either String Float)
+advance (Session ps _ aux _ out state) fill =
+    modifyMVar state $ \(current@(Bank _ session),next@(Bank dst _)) -> do
+        fill
         y <- execute session out dst
         valid <- zipWithM finite (ps ++ aux) dst
         if isNaN y || isInfinite y || not (and valid)

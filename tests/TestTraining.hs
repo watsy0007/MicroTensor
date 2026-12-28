@@ -1,6 +1,7 @@
 module TestTraining where
 import qualified TestClassification
 import qualified TestOptimizer
+import qualified StorageCPU as S
 
 import Control.Monad (unless, replicateM)
 import MicroTensor (meanAll, sqrt)
@@ -74,6 +75,16 @@ main = do
         step s [("x",[1,1]),("y",[2,2])]
         step s batch
     unless (ok (ok fresh) == 5) (error (show fresh))
+    native <- withSession program initial $ \s ->
+        S.withBuffer 2 $ \x -> S.withBuffer 2 $ \y -> S.withBuffer 1 $ \small -> do
+            S.writeBuffer x [-1,1]
+            S.writeBuffer y [-1,5]
+            stepBuffers s [("x",small),("y",y)] >>= reject
+            stepBuffers s [("x",x),("x",x)] >>= reject
+            r <- stepBuffers s [("y",y),("x",x)]
+            ws <- parameters s
+            unless (r == Right 13 && ws == [("w",[1.5]),("b",[1])]) (error "native batch")
+    ok native `seq` putStrLn "Buffer batch PASS"
     TestClassification.run
     TestOptimizer.run
     putStrLn "Training PASS"
