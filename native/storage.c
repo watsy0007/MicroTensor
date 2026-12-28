@@ -161,3 +161,9 @@ void mt_matmul13(float *out,const float *a,const float *b,int64_t m,int64_t k,in
         }
     } else mt_matmul_strided(out,a,b,m,k,n,ar,ac,br,bc);
 }
+
+int64_t mt_all_finite(const float *xs, int64_t n) {
+    for (int64_t i = 0; i < n; ++i)
+        if (!isfinite(xs[i])) return 0;
+    return 1;
+}

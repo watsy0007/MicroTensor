@@ -1,0 +1,75 @@
+module TestTraining where
+
+import Control.Monad (unless, replicateM)
+import MicroTensor (meanAll, sqrt)
+import Prelude hiding (sqrt)
+import MicroTensor.NN (linear)
+import MicroTensor.Training
+
+ok (Right x) = x
+ok (Left e) = error e
+reject (Left _) = return ()
+reject _ = error "expected rejection"
+
+weights = [("w",[1,1]), ("b",[1])]
+inputs = [("x",[2,1]), ("y",[2,1])]
+initial = [("w",[0]), ("b",[0])]
+batch = [("y",[-1,5]), ("x",[-1,1])]
+
+loss :: Loss
+loss get =
+    let r = linear (get "w") (get "x") + get "b" - get "y"
+    in meanAll (r*r)
+
+main = do
+    let compile = compileSGD 0.25 weights inputs
+        program = ok (compile loss)
+    reject (compile (\v -> v "x"))
+    reject (compile (\v -> v "missing"))
+    reject (compileSGD 0 weights inputs loss)
+    reject (compileSGD 1 weights weights loss)
+    reject (compileSGD 1 [("bad",[0])] [] (\_ -> 0))
+    withSession program [("w",[0]),("w",[0])] parameters >>= reject
+    g <- valueAndGrad weights inputs loss (reverse initial) batch
+    unless (ok g == (13,[("w",[-6]),("b",[-4])])) (error (show g))
+    let tied v = v "a" * v "a" + v "a" * v "b"
+    shared <- valueAndGrad [("a",[]),("b",[]),("c",[])] [] tied
+        [("a",[2]),("b",[2]),("c",[2])] []
+    unless (ok shared == (8,[("a",[6]),("b",[2]),("c",[0])])) (error (show shared))
+    -- Finite loss at zero, infinite derivative. Do not commit either weight.
+    let singular v = meanAll (sqrt (v "w") + v "b")
+    guarded <- withSession (ok (compileSGD 1 weights [] singular)) initial $ \s -> do
+        step s [] >>= reject
+        parameters s
+    unless (ok guarded == initial) (error "partial update")
+    -- Rectangular weight matrix, two output channels and broadcast bias.
+    let dims = [("w",[2,3]),("b",[2])]
+        dataDims = [("x",[2,3]),("y",[2,2])]
+        dataRows = [("x",[1,2,3,4,5,6]),("y",[2,4,6,8])]
+        zeros = [("w",replicate 6 0),("b",[0,0])]
+    matrixGrad <- valueAndGrad dims dataDims loss zeros dataRows
+    unless (ok matrixGrad == (30,[("w",[-13,-17,-21,-18,-24,-30]),("b",[-4,-6])]))
+        (error (show matrixGrad))
+    result <- withSession program initial $ \s -> do
+        first <- step s batch
+        p <- parameters s
+        unless (ok first == 13 && p == [("w",[1.5]),("b",[1])]) (error (show p))
+        step s [("x",[0]),("y",[1,2])] >>= reject
+        step s [("x",[0,0]),("y",[0,0/0])] >>= reject
+        p' <- parameters s
+        unless (p == p') (error "rejected step changed parameters")
+        ys <- replicateM 19 (step s batch)
+        let losses = map ok (first:ys)
+        final <- parameters s
+        unless (and (zipWith (>) losses (tail losses)) && last losses < 1e-9)
+            (error (show losses))
+        case final of
+            [("w",[w]),("b",[b])] | abs (w-3) < 1e-5 && abs (b-2) < 1e-5 ->
+                putStrLn ("SGD 20 steps: " ++ show (head losses,last losses,final))
+            _ -> error (show final)
+    ok result `seq` return ()
+    fresh <- withSession program initial $ \s -> do
+        step s [("x",[1,1]),("y",[2,2])]
+        step s batch
+    unless (ok (ok fresh) == 5) (error (show fresh))
+    putStrLn "Training PASS"

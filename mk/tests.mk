@@ -168,3 +168,12 @@ test-attention-kv: graph build/validate-runtime
 .PHONY: test-transformer
 test-transformer: graph build/validate-runtime
 	$(PYTHON) tools/validate-transformer.py
+
+$(CP)/TestTraining.c: tests/TestTraining.hs $(HS_SRC) $(TEST_SRC) $(OBJ_ROOT)/mhs.config $(TEST_DIR)/config
+	@mkdir -p $(@D)
+	$(MHS) -isrc -itests TestTraining -o$@.tmp.c
+	mv $@.tmp.c $@
+$(eval $(call cpu_app,TestTraining,$(STORAGE_H),,$(TEST_DIR)/training,$(STORAGE),))
+.PHONY: test-training
+test-training: $(TEST_DIR)/training
+	./$<
