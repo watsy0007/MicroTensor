@@ -225,3 +225,24 @@ Metal 的 AllLogits 继续逐 token 提交，确保回调读取的是对应行�
 
 make test-transformer test-ffn test-attention-kv 覆盖调度、投影和 KV
 回归。graph 包含 1、8、32 个槽位的边界检查和块内失败测试。
+
+## M11.8 架构审查与会话初始化
+
+保留三种职责。Model.Transformer.TransformerPlan 描述模型规格与 GGUF
+权重名称。Runtime.ModelPlan 描述依赖与有副作用的任务，裁剪输出时
+保留 KV 更新。Runtime.Plan 描述底层张量任务、视图、步长及存储偏移。
+三者的生命周期与验证规则不同。共享 Runtime.Dependency 的可达性分析
+和 Runtime.Memory 的槽位分配即可，无需把三者合并为同一种任务。
+
+CPU 和 Metal 先通过 sessionPlan 检查模型与容量，再共用逐层权重绑定
+和 withTransformerBuffers。后者定义单 token 的临时缓冲区尺寸，由
+后端提供分配函数。归一化权重槽需容纳 embeddingDim 和 headDim 中的
+较大者。合成 Qwen3 用 64 维 embedding、128 维单头覆盖该边界。
+CPU 严格量化策略在首次绑定时检查每个矩阵，避免再打开全部矩阵。
+KV、分块暂存区、Attention 分数与命令缓冲区仍由后端管理。
+
+legacy 和 split 仍是 validate-runtime.py 的独立对照。该脚本关闭
+批量 FFN，避免继承环境变量后绕过被测路径。批量路径由 validate-ffn.py
+和 validate-transformer.py 单独验证。完整验收应覆盖两端真实模型的
+计划对照、连续解码、重置、分块、批量 FFN 和性能基线。移除旧入口前
+先保留可独立复现的参考实现或固定版本的对照程序。

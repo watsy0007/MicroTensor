@@ -96,6 +96,9 @@ def main():
         base = os.environ.copy()
         for key in ('MT_VALIDATE_SELECTIVE','MT_VALIDATE_LAYER_BATCH','MT_CPU_PREFILL','MT_METAL_PREFILL'):
             base.pop(key, None)
+        # Compare the requested plans. Batched FFN has its own attention path
+        # and its own dedicated validation, independent of these four modes.
+        base.update(MT_CPU_FFN_BATCH='off', MT_METAL_FFN_BATCH='0')
         for mode in modes:
             ffn, attn, layer = PLANS[mode]
             env = dict(base, MT_FFN_PLAN=ffn, MT_ATTENTION_PLAN=attn,

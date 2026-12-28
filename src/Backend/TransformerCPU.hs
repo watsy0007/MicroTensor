@@ -3,11 +3,10 @@
 module Backend.TransformerCPU (withSession, withSessionKernels, PrecisionPolicy(..)) where
 import GGUF.Architecture
 import GGUF.Mapped (MappedModel, mappedDescriptor)
-import GGUF.Model (lookupTensor)
-import GGUF.Storage (StorageView, viewLayout, storageType, rowWidth, rowCount, withStorageBytes)
+import GGUF.Storage (StorageView, viewInfo, viewLayout, storageType, rowWidth, rowCount, withStorageBytes)
 import GGUF.Weight (openWeightView, bindProjection)
 import qualified Backend.ProjectionCPU as Linear
-import GGUF.Tensor (GGMLType(Q8_0,F32))
+import GGUF.Tensor (GGMLType(Q8_0,F32), tensorShape)
 import GGUF.Operations
 import GGUF.Activation (floatMatVecInto, withActivationWorkspace, withActivationWorkspaceMode, quantizeInto, quantizedMatVecInto)
 import GGUF.Backend
@@ -33,16 +32,16 @@ withSession :: (String -> IO ()) -> ComputeMode -> PrecisionPolicy -> Bool -> Ma
 withSession = withSessionKernels (\_ -> return (add,rms,headNorm,gate))
 
 withSessionKernels select logger mode policy probe m count emit action = do
-    let desc = mappedDescriptor m
-        tied = case lookupTensor "output.weight" desc of Nothing -> True; Just _ -> False
-    spec <- readSpec desc
-    let s = spec { context = count }
-    unless (null (validateWeights desc (expectedWeights s tied))) (ioError (userError "invalid model schema"))
-    unless (count > 0 && count <= context spec) (ioError (userError "invalid decoder capacity"))
-    let d = embeddingDim s; f = feedForwardDim s; k = headDim s
+    plan <- sessionPlan (mappedDescriptor m) count
+    let s = planSpec plan
+        d = embeddingDim s; f = feedForwardDim s; k = headDim s
         q = heads s*k; v = kvHeads s*k
-        open = openWeightView m
-        plan = transformerPlan s tied
+        open name = do
+            weight <- openWeightView m name
+            when (mode /= FloatActivation && length (tensorShape (viewInfo weight)) == 2
+                  && storageType (viewLayout weight) /= Q8_0)
+                (ioError (userError "INT8 requires Q8_0 matrices"))
+            return weight
     (emb,finalNorm,out) <- prepareEndpoints plan open
     backend <- selectBackend mode
     logger ("backend=" ++ backendName backend)
@@ -52,13 +51,9 @@ withSessionKernels select logger mode policy probe m count emit action = do
     (addK,rmsK,headK,gateK) <- select s
     withPrepared prepareLayers plan open $ \preparedLayers -> do
         let run prepare multiply check =
-                withFloatBuffer d $ \x -> withFloatBuffer d $ \z -> withFloatBuffer d $ \w ->
-                    withFloatBuffer v $ \vb -> withFloatBuffer q $ \ab ->
-                    withFloatBuffer q $ \qb -> withFloatBuffer v $ \kb ->
+                withTransformerBuffers s withFloatBuffer $ \buffers@(TransformerBuffers x _ _ _ _ _ _ _ _ _ _) ->
                     withFloatBuffer (blocks s*count*v) $ \kc -> withFloatBuffer (blocks s*count*v) $ \vc ->
-                    withFloatBuffer count $ \scores ->
-                    withFloatBuffer d $ \y -> withFloatBuffer f $ \g -> withFloatBuffer f $ \u ->
-                    withFloatBuffer (vocabulary s) $ \logits -> do
+                    withFloatBuffer count $ \scores -> do
                         let project i pos name weight inp dst = do
                                 let lastLayer = i == blocks s-1
                                     gateFloat = policy == LastGateUpFloat || policy == LastFFNFloat || policy == LastFFNOutputFloat
@@ -75,7 +70,6 @@ withSessionKernels select logger mode policy probe m count emit action = do
                                 copy addK rmsK headK rotate
                                 (\i pos qbuf kbuf vbuf dst -> attend s count i pos qbuf kbuf vbuf kc vc scores dst)
                                 gateK prepare project output emit
-                            buffers = TransformerBuffers x z w vb ab qb kb y g u logits
                         (profiled, snapshot, timeProjection) <- profileOps ops
                         schedule@(_,phases) <- prepareTransformerSchedule s preparedLayers emb finalNorm out profiled buffers
                         let step = runPhases phases
@@ -115,18 +109,9 @@ withSessionKernels select logger mode policy probe m count emit action = do
                             quantizedMatVecInto ib weight ws tmp
                             emit (name ++ "_sdot") rows tmp)
                 else run (\_ _ -> return ()) (floatMatVecInto backend) (\_ _ _ _ -> return ())
-            _ -> do
-                -- Strict mode: reject mixed/F32 matrix storage, never silently fallback.
-                let matrices = [name | WeightSpec name dims _ <- expectedWeights s tied, length dims == 2]
-                forM_ matrices $ \name -> do
-                    weight <- open name
-                    unless (storageType (viewLayout weight) == Q8_0) (ioError (userError "INT8 requires Q8_0 matrices"))
+            _ ->
                 withActivationWorkspaceMode mode (maximum [d,f,q]) $ \ws ->
                     run (\n x -> quantizeInto n x ws) (\weight _ dst -> quantizedMatVecInto backend weight ws dst) (\_ _ _ _ -> return ())
-
-
-prepareLayers :: TransformerPlan -> (String -> IO w) -> ([(Integer, LayerWeights w)] -> IO a) -> IO a
-prepareLayers plan resolve action = mapM (prepareLayer resolve) (planLayers plan) >>= action
 
 -- Embed directly into the borrowed matrix rows, including short tails.
 layerBatch d x slots (embedAt,(_,layers,finish)) dense mode =

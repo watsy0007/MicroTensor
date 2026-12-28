@@ -3,7 +3,6 @@
 module Backend.TransformerMetal (withMetalSession, withMetalSessionKernels, P, B) where
 import GGUF.Architecture
 import GGUF.Mapped
-import GGUF.Model (lookupTensor)
 import GGUF.Storage
 import GGUF.Weight (openWeightView, bindProjection)
 import Compiler.Weights (linearDimensions, linearWeight, weightLayout)
@@ -65,13 +64,9 @@ withMetalSession :: MappedModel -> Integer -> (Integer -> Ptr Float -> IO ()) ->
 withMetalSession = withMetalSessionKernels (\_ _ _ _ _ native -> return native)
 
 withMetalSessionKernels select m cap emit action = do
-    let desc = mappedDescriptor m
-        tied = case lookupTensor "output.weight" desc of Nothing -> True; Just _ -> False
-    spec <- readSpec desc
-    let s = spec { context = cap }
-    unless (null (validateWeights desc (expectedWeights s tied))) (bad "invalid model schema")
-    unless (cap > 0 && cap <= context spec) (bad "invalid capacity")
-    let d = embeddingDim s; f = feedForwardDim s; k = headDim s
+    modelPlan <- sessionPlan (mappedDescriptor m) cap
+    let s = planSpec modelPlan
+        d = embeddingDim s; f = feedForwardDim s; k = headDim s
         h = heads s; kh = kvHeads s; q = h*k; v = kh*k; n = vocabulary s
     unless (all (\z -> z > 0 && z <= 4294967295) [d,f,k,h,kh,q,v,n,cap]) (bad "Metal dimension overflow")
     bracket (checked "Metal context" create) destroy $ \ctx ->
@@ -100,13 +95,10 @@ withMetalSessionKernels select m cap emit action = do
                         dp <- ptr dst
                         copyBytes dp src (fromInteger size)
                         return (Weight view dst 0)
-            prepare plan bind use = mapM (prepareLayer bind) (planLayers plan) >>= use
-            modelPlan = transformerPlan s tied
+            allocate size use = buf size >>= use
         (emb,norm,out) <- prepareEndpoints modelPlan resolve
-        withPrepared prepare modelPlan resolve $ \layers -> do
-          x <- buf d; z <- buf d; w <- buf (max d k)
-          vb <- buf v; ab <- buf q; qb <- buf q; kb <- buf v
-          y <- buf d; g <- buf f; u <- buf f; logits <- buf n
+        withPrepared prepareLayers modelPlan resolve $ \layers ->
+         withTransformerBuffers s allocate $ \buffers@(TransformerBuffers x _ w _ _ _ _ _ _ _ logits) -> do
           flag <- lookupEnv "MT_METAL_FFN_BATCH"
           unless (flag `elem` [Nothing,Just "0",Just "1"]) (bad "invalid MT_METAL_FFN_BATCH")
           let useBatch = flag == Just "1"
@@ -156,7 +148,6 @@ withMetalSessionKernels select m cap emit action = do
                   attend gateK
                   (\_ _ -> return ()) (\_ _ _ -> project) (\_ -> project)
                   (\_ _ _ -> return ())
-              buffers = TransformerBuffers x z w vb ab qb kb y g u logits
           (embedAt,phases@(_,steps,finish)) <- prepareTransformerSchedule s layers emb norm out ops buffers
           let forward = runPhases phases
               prepare8 _ cols outputsExpected (Weight view b off) = do
@@ -173,7 +164,7 @@ withMetalSessionKernels select m cap emit action = do
               let row src i dst j = ok "FFN row" (copyAt p src (fromInteger (i*d*4)) dst (fromInteger (j*d*4)) (fromInteger (d*4)))
                   load (i,_) = row hidden i x 0
                   store (i,_) = row x 0 hidden i
-              run <- FFN.withBatch s 8 ops hidden w (\size use -> buf size >>= use) prepare8
+              run <- FFN.withBatch s 8 ops hidden w allocate prepare8
                   (FFN.prepareLayers s ops buffers layers load store)
               return $ \rows -> do
                   forM_ rows $ \(PrefillRow pos token (i,b) _) -> do

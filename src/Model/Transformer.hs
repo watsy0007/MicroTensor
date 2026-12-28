@@ -1,6 +1,6 @@
 module Model.Transformer
     ( LayerWeights(..), TransformerOps(..), TransformerBuffers(..)
-    , TransformerPlan(..), transformerPlan, prepareLayer
+    , TransformerPlan(..), transformerPlan, sessionPlan, prepareLayer, prepareLayers, withTransformerBuffers
     , transformerStep, prepareTransformerStep, prepareTransformerStepSelective
     , prepareTransformerPhases, prepareTransformerSchedule, prepareEndpoints, runPhases
     ) where
@@ -11,8 +11,9 @@ import Model.AttentionExpression
 import Model.AttentionPlan
 import Model.LayerPlan
 import System.Environment (lookupEnv)
-import GGUF.Architecture (ModelSpec(..), Architecture(..))
-import Control.Monad (forM_, when)
+import GGUF.Architecture (ModelSpec(..), Architecture(..), readSpec, expectedWeights, validateWeights)
+import GGUF.Model (ModelDescriptor, lookupTensor)
+import Control.Monad (forM_, when, unless)
 
 type Phases = (Integer -> Integer -> IO (), [Integer -> IO ()], Integer -> IO ())
 type Schedule b = (Integer -> Integer -> b -> IO (), Phases)
@@ -29,6 +30,35 @@ transformerPlan s tied = TransformerPlan s tied [(i, layer i) | i <- [0..blocks 
         LayerWeights (w "attn_norm") (w "attn_q") (w "attn_k") (w "attn_v")
             (w "attn_output") (w "ffn_norm") (w "ffn_gate") (w "ffn_up") (w "ffn_down")
             (if architecture s == Qwen3 then Just (w "attn_q_norm", w "attn_k_norm") else Nothing)
+
+-- Validate the file geometry before specializing the plan to a session.
+sessionPlan :: ModelDescriptor -> Integer -> IO TransformerPlan
+sessionPlan desc cap = do
+    spec <- readSpec desc
+    let tied = case lookupTensor "output.weight" desc of Nothing -> True; Just _ -> False
+    unless (cap > 0 && cap <= context spec) (ioError (userError "invalid decoder capacity"))
+    case validateWeights desc (expectedWeights spec tied) of
+        err:_ -> ioError (userError ("invalid model schema: " ++ err))
+        [] -> return (transformerPlan (spec {context = cap}) tied)
+
+prepareLayers :: TransformerPlan -> (String -> IO w) -> ([(Integer, LayerWeights w)] -> IO a) -> IO a
+prepareLayers plan resolve use = mapM (prepareLayer resolve) (planLayers plan) >>= use
+
+-- Only transient single-token roles are shared. KV, scores and staging are
+-- backend-owned. W holds both embedding-wide and per-head norm weights.
+withTransformerBuffers :: ModelSpec -> (Integer -> (b -> IO a) -> IO a)
+    -> (TransformerBuffers b -> IO a) -> IO a
+withTransformerBuffers s alloc use =
+    alloc d $ \x -> alloc d $ \z -> alloc (max d k) $ \w ->
+    alloc v $ \vb -> alloc q $ \ab -> alloc q $ \qb -> alloc v $ \kb ->
+    alloc d $ \y -> alloc f $ \g -> alloc f $ \u -> alloc (vocabulary s) $ \logits ->
+    use (TransformerBuffers x z w vb ab qb kb y g u logits)
+  where
+    d = embeddingDim s
+    f = feedForwardDim s
+    k = headDim s
+    q = heads s*k
+    v = kvHeads s*k
 
 -- Resolve tied weights exactly once, including for copied Metal resources.
 prepareEndpoints :: TransformerPlan -> (String -> IO w) -> IO (w,w,w)

@@ -32,6 +32,10 @@ testTransformerPlan = do
                 seen == (if tied then [emb,norm] else [emb,out,norm]))
                 (error "output weight resolution")
     mapM_ check [True,False]
+    let shape = s {architecture=Qwen3, embeddingDim=64, headDim=128}
+    withTransformerBuffers shape (\size use -> use size) $ \(TransformerBuffers x z w v a q k y g u logits) ->
+        unless ([x,z,w,v,a,q,k,y,g,u,logits] == [64,64,128,256,512,512,256,64,64,64,100])
+            (error "transformer workspace geometry")
     logRef <- newIORef []
     let mark op p = modifyIORef logRef (++ [(op,p)])
         phases = (\p _ -> mark "embed" p,[mark "a",mark "b"],mark "head")
