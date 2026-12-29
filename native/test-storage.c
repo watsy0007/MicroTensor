@@ -1,6 +1,7 @@
 #include "storage.h"
 #include "training_silu_index.h"
 #include <assert.h>
+#include <math.h>
 #include <string.h>
 
 // Compare every output bit across vector boundaries and gradient layouts.
@@ -64,8 +65,26 @@ static void check_silu_index(void) {
     assert(!mt_silu_index_valid(table, MT_SILU_HEADER + 3));
 }
 
+// Tied logits, one-hot class 0, a single active input feature. The hidden
+// preactivation is zero, so SiLU has value 0 and derivative 1/2.
+static void check_training_backward(void) {
+    static float x[100*784], w[10*128], target[1000], e[12800], den[12800];
+    static float h[12800], y[1000], rows[100], dw1[784*128], db1[128], dw2[1280], db2[10];
+    float loss;
+    for (int i = 0; i < 12800; ++i) { e[i] = 1; den[i] = 2; }
+    for (int r = 0; r < 100; ++r) { x[r*784+3] = 2; target[r*10] = 1; }
+    w[7] = 1;
+    mt_training_backward(x,w,target,e,den,h,y,rows,&loss,dw1,db1,dw2,db2);
+    assert(fabsf(loss-logf(10)) < 5e-6f);
+    assert(fabsf(db2[0]+0.9f) < 2e-6f && fabsf(db2[1]-0.1f) < 2e-6f);
+    assert(fabsf(db1[7]+0.45f) < 1e-6f);
+    assert(fabsf(dw1[3*128+7]+0.9f) < 2e-6f && dw1[3*128+8] == 0);
+    for (int i = 0; i < 1280; ++i) assert(dw2[i] == 0);
+}
+
 int main(void) {
  check_finite();
+ check_training_backward();
  check_silu_index();
  for (int cols = 1; cols <= 9; ++cols) {
      check_adam(3,cols,cols,1,0);

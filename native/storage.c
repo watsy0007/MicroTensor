@@ -366,3 +366,60 @@ void mt_training_mlp(const float *x, const float *w1, const float *b1,
     for (int i = 0; i < 100*10; ++i) y[i] = m[i] + b2[i%10];
 }
 #endif
+
+int64_t mt_training_backward_enabled(void) {
+#ifdef MT_TRAIN_METAL
+    const char *mlp = getenv("MT_TRAIN_FULL_FORWARD");
+    const char *table = getenv("MT_TRAIN_SILU_TABLE"), *logs = getenv("MT_TRAIN_LOG_TABLE");
+    if (!mlp || strcmp(mlp,"1") || !table || !*table || !logs || !*logs) return 0;
+#endif
+    const char *mode = getenv("MT_TRAIN_BACKWARD");
+    return mode && !strcmp(mode, "1");
+}
+
+#ifndef MT_TRAIN_METAL
+// CPU oracle for the same destructive schedule as the Metal encoders.
+// Keep the two divisions in the SiLU adjoint and the dense-label CE gradient.
+void mt_training_backward(const float *x, const float *w2, const float *target,
+                          const float *e, const float *den, float *h, float *y,
+                          float *rows, float *loss, float *dw1, float *db1, float *dw2, float *db2) {
+    float total = 0;
+    for (int r = 0; r < 100; ++r) {
+        float *z = y + r*10;
+        const float *t = target + r*10;
+        float mx = -INFINITY, sum = 0, ex[10], scale = 0, value = 0;
+        for (int j = 0; j < 10; ++j) if (mx <= z[j]) mx = z[j];
+        for (int j = 0; j < 10; ++j) {
+            z[j] -= mx;
+            ex[j] = expf(z[j]);
+            sum += ex[j];
+        }
+        for (int j = 0; j < 10; ++j) {
+            value += t[j] * (z[j] - logf(sum));
+            z[j] = (-1.0f/100.0f)*t[j];
+            scale += -z[j];
+        }
+        for (int j = 0; j < 10; ++j) z[j] += (scale/sum)*ex[j];
+        rows[r] = value;
+        total += value;
+    }
+    *loss = -(total/100.0f);
+    mt_matmul_strided(dw2,h,y,128,100,10,1,128,10,1);
+    for (int j = 0; j < 10; ++j) {
+        float sum = 0;
+        for (int r = 0; r < 100; ++r) sum += y[r*10+j];
+        db2[j] = sum;
+    }
+    for (int i = 0; i < 12800; ++i) {
+        float u = 0;
+        for (int j = 0; j < 10; ++j) u += y[i/128*10+j]*w2[j*128+i%128];
+        h[i] = u/den[i] + (-((-(u*h[i]/den[i])) * e[i]));
+    }
+    for (int j = 0; j < 128; ++j) {
+        float sum = 0;
+        for (int r = 0; r < 100; ++r) sum += h[r*128+j];
+        db1[j] = sum;
+    }
+    mt_matmul_strided(dw1,x,h,784,100,128,1,784,128,1);
+}
+#endif

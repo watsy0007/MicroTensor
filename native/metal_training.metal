@@ -109,13 +109,7 @@ inline float silu_exp(float x) {
 
 // The optional table is sorted by the unsigned representation of z. Each
 // exception records the host expf and quotient for that FP32 argument.
-kernel void mnist_silu_calibrated(device float *h [[buffer(0)]],
-                                  device const float *bias [[buffer(1)]],
-                                  device float *e [[buffer(2)]],
-                                  device float *d [[buffer(3)]],
-                                  device const uint *table [[buffer(4)]],
-                                  uint i [[thread_position_in_grid]]) {
-    float z = h[i] + bias[i%128];
+inline float2 calibrated_silu(float z, device const uint *table) {
     uint key = as_type<uint>(z);
     uint mag = key & 0x7fffffffu;
     float ex = mag < 0x32800000u ? 1.0f :
@@ -158,6 +152,18 @@ kernel void mnist_silu_calibrated(device float *h [[buffer(0)]],
             }
         }
     }
+    return float2(ex, q);
+}
+
+kernel void mnist_silu_calibrated(device float *h [[buffer(0)]],
+                                  device const float *bias [[buffer(1)]],
+                                  device float *e [[buffer(2)]],
+                                  device float *d [[buffer(3)]],
+                                  device const uint *table [[buffer(4)]],
+                                  uint i [[thread_position_in_grid]]) {
+    float z = h[i] + bias[i%128];
+    float2 pair = calibrated_silu(z, table);
+    float ex = pair.x, q = pair.y;
     e[i] = ex;
     d[i] = 1.0f + ex;
     h[i] = q;
@@ -176,4 +182,105 @@ kernel void mnist_logits(device const float4 *h [[buffer(0)]],
     float value = reduce4(sum);
     projection[i] = value;
     logits[i] = value + bias[col];
+}
+
+// A max-shifted ten-way softmax has a normalizer in [1,10]. The packed
+// table contains a four-bit correction for each FP32 input in that interval.
+inline float loss_log(float x, device const uchar *table) {
+    if (!(x >= 1.0f && x <= 10.0f)) return log(x);
+    uint index = as_type<uint>(x) - 0x3f800000u;
+    uint delta = (uint(table[index/2]) >> (4*(index%2))) & 15u;
+    return as_type<float>(as_type<uint>(log(x)) + delta - 8u);
+}
+
+kernel void mnist_log_scan(device float *out [[buffer(0)]],
+                           device const uchar *table [[buffer(1)]],
+                           constant uint &base [[buffer(2)]],
+                           uint i [[thread_position_in_grid]]) {
+    out[i] = loss_log(as_type<float>(base+i), table);
+}
+
+// Refine the quotient and check rounding against the adjacent FP32 value.
+// All denominators in this schedule are positive and at least one.
+inline float training_div(float a, float b) {
+    float q = a / b;
+    if (q == 0.0f || !isfinite(q)) return q;
+    q += fma(-q, b, a) / b;
+    float rem = fma(-q, b, a);
+    if (rem == 0.0f) return q;
+    uint bits = as_type<uint>(q);
+    float other = as_type<float>((rem > 0.0f) == (q > 0.0f) ? bits+1u : bits-1u);
+    float halfStep = (0.5f * fabs(other-q)) * b;
+    return fabs(rem) > halfStep || (fabs(rem) == halfStep && (bits & 1u)) ? other : q;
+}
+
+// One thread owns a whole row. Preserve the forward and adjoint reduction
+// orders, including the individual target multiplications for dense labels.
+kernel void mnist_cross_entropy(device float *y [[buffer(0)]],
+                                device const float *target [[buffer(1)]],
+                                device float *rows [[buffer(2)]],
+                                device const uint *expTable [[buffer(3)]],
+                                device const uchar *logTable [[buffer(4)]],
+                                uint r [[thread_position_in_grid]]) {
+    uint base = 10*r;
+    float mx = -INFINITY, sum = 0.0f, mass = 0.0f, value = 0.0f;
+    float ex[10], direct[10];
+    for (uint j = 0; j < 10; ++j)
+        if (mx <= y[base+j]) mx = y[base+j];
+    for (uint j = 0; j < 10; ++j) {
+        ex[j] = calibrated_silu(mx-y[base+j], expTable).x;
+        sum += ex[j];
+    }
+    float logSum = loss_log(sum, logTable);
+    for (uint j = 0; j < 10; ++j) {
+        float t = target[base+j];
+        value += t * ((y[base+j]-mx) - logSum);
+        direct[j] = -0.01f * t;
+        mass += -direct[j];
+    }
+    rows[r] = value;
+    float scale = training_div(mass, sum);
+    for (uint j = 0; j < 10; ++j) y[base+j] = direct[j] + scale * ex[j];
+}
+
+kernel void mnist_output_grad(device const float *h [[buffer(0)]],
+                              device const float *dy [[buffer(1)]],
+                              device const float *rows [[buffer(2)]],
+                              device float *dw [[buffer(3)]],
+                              device float *db [[buffer(4)]],
+                              device float *loss [[buffer(5)]],
+                              uint i [[thread_position_in_grid]]) {
+    float sum = 0.0f;
+    for (uint r = 0; r < 100; ++r) sum += h[r*128+i/10] * dy[r*10+i%10];
+    dw[i] = sum;
+    if (i < 10) {
+        float bias = 0.0f;
+        for (uint r = 0; r < 100; ++r) bias += dy[r*10+i];
+        db[i] = bias;
+    }
+    if (i == 0) {
+        float total = 0.0f;
+        for (uint r = 0; r < 100; ++r) total += rows[r];
+        loss[0] = -training_div(total, 100.0f);
+    }
+}
+
+kernel void mnist_hidden_grad(device float *h [[buffer(0)]],
+                              device const float *dy [[buffer(1)]],
+                              device const float *w [[buffer(2)]],
+                              device const float *e [[buffer(3)]],
+                              device const float *den [[buffer(4)]],
+                              uint i [[thread_position_in_grid]]) {
+    float u = 0.0f;
+    for (uint j = 0; j < 10; ++j) u += dy[i/128*10+j] * w[j*128+i%128];
+    float prod = u*h[i];
+    h[i] = training_div(u,den[i]) + (-((-training_div(prod,den[i])) * e[i]));
+}
+
+kernel void mnist_hidden_bias(device const float *dh [[buffer(0)]],
+                              device float *db [[buffer(1)]],
+                              uint i [[thread_position_in_grid]]) {
+    float sum = 0.0f;
+    for (uint r = 0; r < 100; ++r) sum += dh[r*128+i];
+    db[i] = sum;
 }

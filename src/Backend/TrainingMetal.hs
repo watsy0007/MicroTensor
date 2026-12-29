@@ -4,6 +4,7 @@ module Backend.TrainingMetal (prepare) where
 
 import qualified StorageCPU as S
 import Runtime.Plan
+import Compiler.Plan (deps)
 import Tensor
 import Data.Int (Int64)
 import Foreign.Ptr (Ptr)
@@ -50,14 +51,85 @@ match (Plan _ tasks env _ _) = case span external (map fst tasks) of
     distinct [] = True
     distinct (i:is) = i `notElem` is && distinct is
 
+foreign import ccall "mt_training_backward_enabled" wantBackward :: IO Int64
+foreign import ccall "mt_training_backward" backward ::
+    P -> P -> P -> P -> P -> P -> P -> P -> P -> P -> P -> P -> P -> IO ()
+
+-- Match the dense cross-entropy and its AD tape. The output projections
+-- become dLogits and dHidden only after their last forward consumers.
+-- The scalar one starts the backward phase. Dispatch there so the combined
+-- loss and gradient time is charged to backward and indices remain stable.
+gradient (Plan _ tasks env outputs _) [x,_,_,v,_,h,m,e,d,y] =
+    case splitAt 26 (drop 8 (dropWhile isInput (map fst tasks))) of
+      (ts@[Plain (Node mx [100,1] (Maximum 1 y0)),
+           Fused z [100,10] (B Sub (Load y1) (Load mx1)),
+           Fused ex [100,10] (U Exp (Load z1)),
+           Plain (Node sm [100,1] (Sum 1 ex1)),
+           Fused ce [100,10] (B Mul (Load t) (B Sub (Load z2) (U Log (Load sm1)))),
+           Plain (Node row [100,1] (Sum 1 ce1)),
+           Plain (Node total [1] (Sum 0 flat)),
+           Plain (Node n [] (Fill 100)),
+           Fused avg [1] (B Div (Load total1) (Load n1)),
+           Fused loss [] (U Neg (Load avg1)),
+           Plain (Node one [] (Fill 1)),
+           Fused neg [] (U Neg (Load one1)),
+           Fused rate [1] (B Div (Load neg1) (Load n2)),
+           Plain (Node broad [100,1] (Reshape rate1)),
+           Fused direct [100,10] (B Mul (Load broad1) (Load t1)),
+           Fused pos [100,10] (U Neg (Load direct1)),
+           Plain (Node mass [100,1] (Sum 1 pos1)),
+           Fused scale [100,1] (B Div (Load mass1) (Load sm2)),
+           Fused dy [100,10] (B Add (Load direct2) (B Mul (Load scale1) (Load ex2))),
+           Plain (Node db2 [1,10] (Sum 0 dy1)),
+           Plain (Node up [100,128] (MatMul dy2 w2)),
+           Plain (Node dw2 [128,10] (MatMul ht dy3)),
+           Fused prod [100,128] (B Mul (Load up1) (Load h1)),
+           Fused dh [100,128] (B Add (B Div (Load up2) (Load d1))
+             (U Neg (B Mul (U Neg (B Div (Load prod1) (Load d2))) (Load e1)))),
+           Plain (Node db1 [1,128] (Sum 0 dh1)),
+           Plain (Node dw1 [784,128] (MatMul xt dh2))],rest)
+        | [y0,y1,mx1,z1,ex1,z2,sm1,ce1,total1,n1,one1,n2] == [y,y,mx,z,ex,z,sm,ce,total,n,one,n]
+        , [t1,direct1,pos1,sm2,direct2,ex2,dy1,dy3,h1,up2,d1,prod1,d2,e1,dh1]
+          == [t,direct,pos,sm,direct,ex,dy,dy2,h,up1,d,prod,d,e,dh]
+        , view t t [100,10] [10,1], t `elem` map tid (takeWhile isInput (map fst tasks))
+        , view flat row [100] [1], view avg1 avg [] [], view neg1 neg [1] [1]
+        , view rate1 rate [100] [0], view broad1 broad [100,10] [1,0]
+        , view mass1 mass [100,1] [1,1], view scale1 scale [100,10] [1,0]
+        , view dy2 dy [100,10] [10,1], view w2 (root v) [10,128] [128,1]
+        , view ht h [128,100] [1,128], view up1 up [100,128] [128,1]
+        , view xt (root x) [784,100] [1,784], view dh2 dh [100,128] [128,1]
+        , offset y == offset dy, offset h == offset dh
+        , let internal = filter (`notElem` [loss,dw1,db1,dw2,db2]) (map tid ts ++ [y,h,m,d,e])
+        , all (\i -> root i `notElem` internal) (concatMap deps rest ++ map nodeId outputs)
+        -> Just (one,map tid ts,[x,v,t,e,d,h,y,m,loss,dw1,db1,dw2,db2])
+      _ -> Nothing
+  where
+    isInput (Plain (Node _ _ (External _))) = True
+    isInput _ = False
+    root i = case lookup i env of Just (View r _ _ _) -> r; _ -> error "missing root"
+    offset i = case lookup i env of Just (View _ o _ _) -> o; _ -> error "missing offset"
+    view i r dims steps = case lookup i env of
+        Just (View a o s st) -> a == r && o == offset r && s == dims && st == steps
+        _ -> False
+gradient _ _ = Nothing
+
 prepare :: Plan -> S.Generated -> IO S.Generated
 prepare plan fallback = do
     use <- enabled
+    grad <- wantBackward
     if use == 0 then return fallback else case match plan of
-        Just (first:rest,ids) -> return (\env t out table ->
-            if tid t == first then do
-                [x,w,b,v,bias,h,m,e,d,y] <- mapM (peekElemOff table) ids
-                return (Just (forward x w b v bias h m e d y))
-            else if tid t `elem` rest then return (Just (return ()))
-            else fallback env t out table)
+        Just (first:rest,ids) -> do
+            let block = if grad == 0 then Nothing else gradient plan ids
+                select env t out table
+                    | tid t == first = do
+                        [x,w,b,v,bias,h,m,e,d,y] <- mapM (peekElemOff table) ids
+                        return (Just (forward x w b v bias h m e d y))
+                    | tid t `elem` rest = return (Just (return ()))
+                    | otherwise = case block of
+                        Just (start,_,ptrs) | tid t == start -> do
+                            [x,v,tgt,e,d,h,y,m,l,w1,b1,w2,b2] <- mapM (peekElemOff table) ptrs
+                            return (Just (backward x v tgt e d h y m l w1 b1 w2 b2))
+                        Just (_,skip,_) | tid t `elem` skip -> return (Just (return ()))
+                        _ -> fallback env t out table
+            return select
         _ -> return fallback

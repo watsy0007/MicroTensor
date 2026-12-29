@@ -15,6 +15,7 @@ typedef struct {
 } DispatchTimes;
 
 static DispatchTimes timesByPass[2];
+static const char *gradientPass = "dw1";
 
 static void reportTimes(void) {
     for (int i = 0; i < 2; ++i) {
@@ -24,7 +25,7 @@ static void reportTimes(void) {
         double scale = 1.0 / (1000.0 * n);
         fprintf(stderr, "dispatch.%s samples=%d input_us=%.3f encode_us=%.3f "
                 "commit_wait_us=%.3f output_us=%.3f gpu_us=%.3f host_silu_us=%.3f\n",
-                i ? "forward" : "dw1", n, t.input*scale, t.encode*scale,
+                i ? "forward" : gradientPass, n, t.input*scale, t.encode*scale,
                 t.wait*scale, t.output*scale, t.gpu*1e6/n, t.hostSiLU*scale);
     }
 }
@@ -33,7 +34,7 @@ static void reportTimes(void) {
 // A session owns its buffer until MicroHs closes all borrowed handles.
 @interface MTSessionArena : NSObject
 @property(nonatomic, strong) id<MTLBuffer> buffer;
-@property(nonatomic) uint64_t forwards, gradients, fullForwards;
+@property(nonatomic) uint64_t forwards, gradients, fullForwards, backwards;
 @end
 @implementation MTSessionArena
 @end
@@ -59,6 +60,9 @@ static void prepareRuntime(void) {
     if (table && *table && mlp && !strcmp(mlp, "1")) {
         NSData *data = [NSData dataWithContentsOfFile:[NSString stringWithUTF8String:table]];
         activation = [runtime loadSiLUTable:data] ? "indexed" : "calibrated";
+        const char *logPath = getenv("MT_TRAIN_LOG_TABLE");
+        if (mt_training_backward_enabled() && logPath)
+            [runtime loadLogTable:[NSData dataWithContentsOfFile:[NSString stringWithUTF8String:logPath]]];
     }
 }
 
@@ -89,6 +93,8 @@ void mt_training_arena_free(float *p) {
                 if (session.fullForwards)
                     fprintf(stderr, "metal.mlp steps=%llu silu=%s\n",
                             (unsigned long long)session.fullForwards, hostSiLU ? "cpu" : activation);
+                if (session.backwards)
+                    fprintf(stderr, "metal.backward steps=%llu\n", (unsigned long long)session.backwards);
                 [sessions removeObjectAtIndex:i];
                 return;
             }
@@ -106,12 +112,12 @@ static MTSessionArena *owner(const float *x) {
 }
 
 static void dispatch(float *out, const float *x, const float *rhs, int forward,
-                     const MTTrainingMLP *mlp) {
+                     const MTTrainingMLP *mlp, const MTTrainingBackward *backward) {
     @autoreleasepool {
         @synchronized ([MTTrainingRuntime class]) {
             prepareRuntime();
             MTSessionArena *session = owner(x);
-            if (mlp && !session) {
+            if ((mlp || backward) && !session) {
                 fprintf(stderr, "Metal MLP requires a live shared arena\n");
                 abort();
             }
@@ -126,7 +132,11 @@ static void dispatch(float *out, const float *x, const float *rhs, int forward,
             }
             int64_t copied = measure ? mt455_now_ns() : 0;
             id<MTLCommandBuffer> command = [runtime commandBuffer];
-            if (mlp && !hostSiLU) {
+            if (backward) {
+                [runtime encodeBackward:command arena:session.buffer tensors:backward];
+                gradientPass = "backward";
+                session.backwards++;
+            } else if (mlp && !hostSiLU) {
                 [runtime encodeMLP:command arena:session.buffer tensors:mlp];
             } else if (session) {
                 [runtime encodePass:command forward:forward arena:session.buffer input:x right:rhs result:out];
@@ -167,7 +177,7 @@ static void dispatch(float *out, const float *x, const float *rhs, int forward,
             static int reported[2];
             if (!reported[forward]) {
                 fprintf(stderr, "metal.%s=completed tile=%d device=%s\n",
-                        forward ? "forward" : "dw1", forward ? runtime.forwardTile : runtime.backwardTile,
+                        forward ? "forward" : gradientPass, forward ? runtime.forwardTile : runtime.backwardTile,
                         command.device.name.UTF8String);
                 reported[forward] = 1;
             }
@@ -176,16 +186,23 @@ static void dispatch(float *out, const float *x, const float *rhs, int forward,
 }
 
 void mt_metal_mnist_dw(float *out, const float *x, const float *dy) {
-    dispatch(out, x, dy, 0, NULL);
+    dispatch(out, x, dy, 0, NULL, NULL);
 }
 
 void mt_metal_mnist_forward(float *out, const float *x, const float *weights) {
-    dispatch(out, x, weights, 1, NULL);
+    dispatch(out, x, weights, 1, NULL, NULL);
 }
 
 void mt_training_mlp(const float *x, const float *w1, const float *b1,
                      const float *w2, const float *b2, float *h, float *m,
                      float *e, float *d, float *y) {
     MTTrainingMLP mlp = {x,w1,b1,w2,b2,h,m,e,d,y};
-    dispatch(h, x, w1, 1, &mlp);
+    dispatch(h, x, w1, 1, &mlp, NULL);
+}
+
+void mt_training_backward(const float *x, const float *w2, const float *target,
+                          const float *e, const float *den, float *h, float *y,
+                          float *rows, float *loss, float *dw1, float *db1, float *dw2, float *db2) {
+    MTTrainingBackward t = {x,w2,target,e,den,h,y,rows,loss,dw1,db1,dw2,db2};
+    dispatch(dw1, x, h, 0, NULL, &t);
 }

@@ -16,6 +16,14 @@ typedef struct {
     float *hidden, *projection, *exponential, *denominator, *logits;
 } MTTrainingMLP;
 
+// FP32 bit patterns for [1,10], inclusive. Two log corrections per byte.
+enum { MTLogFirst = 0x3f800000, MTLogCount = 0x41200000 - MTLogFirst + 1,
+       MTLogTableBytes = (MTLogCount + 1) / 2 };
+typedef struct {
+    const float *x, *w2, *target, *e, *den;
+    float *hidden, *logits, *rows, *loss, *dw1, *db1, *dw2, *db2;
+} MTTrainingBackward;
+
 // One owner per runtime. CPU views remain valid until the runtime is released.
 // Finish outstanding GPU work before accessing them from the CPU.
 @interface MTTrainingRuntime : NSObject
@@ -39,6 +47,10 @@ typedef struct {
 - (void)applyHostSiLU:(id<MTLBuffer>)arena tensors:(const MTTrainingMLP *)tensors;
 - (void)encodeLogits:(id<MTLCommandBuffer>)command arena:(id<MTLBuffer>)arena
              tensors:(const MTTrainingMLP *)tensors;
+- (void)loadLogTable:(NSData *)data;
+- (void)scanLog:(id<MTLBuffer>)out base:(uint32_t)base count:(NSUInteger)n;
+- (void)encodeBackward:(id<MTLCommandBuffer>)command arena:(id<MTLBuffer>)arena
+               tensors:(const MTTrainingBackward *)t;
 - (void)finish:(id<MTLCommandBuffer>)command;
 @end
 #endif

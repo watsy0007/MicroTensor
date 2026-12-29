@@ -28,7 +28,8 @@ static id<MTLComputePipelineState> pipeline(id<MTLLibrary> library, NSString *na
 @implementation MTTrainingRuntime {
     id<MTLCommandQueue> _queue;
     id<MTLComputePipelineState> _forward, _dw, _silu, _logits, _calibrated;
-    id<MTLBuffer> _arena, _table;
+    id<MTLComputePipelineState> _ce, _outputGrad, _hiddenGrad, _hiddenBias, _logScan;
+    id<MTLBuffer> _arena, _table, _logTable;
     NSUInteger _offset[MTTrainCount];
 }
 
@@ -55,6 +56,11 @@ static id<MTLComputePipelineState> pipeline(id<MTLLibrary> library, NSString *na
     _silu = pipeline(library, @"mnist_silu");
     _calibrated = pipeline(library, @"mnist_silu_calibrated");
     _logits = pipeline(library, @"mnist_logits");
+    _ce = pipeline(library, @"mnist_cross_entropy");
+    _outputGrad = pipeline(library, @"mnist_output_grad");
+    _hiddenGrad = pipeline(library, @"mnist_hidden_grad");
+    _hiddenBias = pipeline(library, @"mnist_hidden_bias");
+    _logScan = pipeline(library, @"mnist_log_scan");
     return self;
 }
 
@@ -186,6 +192,66 @@ static NSUInteger checkedOffset(id<MTLBuffer> buffer, const float *p, NSUInteger
     [output setBuffer:arena offset:checkedOffset(arena,t->logits,100*10) atIndex:4];
     [output dispatchThreads:MTLSizeMake(100*10,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
     [output endEncoding];
+}
+
+- (void)loadLogTable:(NSData *)data {
+    if (data.length != MTLogTableBytes) fail(@"invalid loss log table", nil);
+    _logTable = [_queue.device newBufferWithBytes:data.bytes length:data.length
+                                         options:MTLResourceStorageModeShared];
+    if (!_logTable) fail(@"loss log table allocation", nil);
+}
+
+- (void)scanLog:(id<MTLBuffer>)out base:(uint32_t)base count:(NSUInteger)n {
+    if (!_logTable || n > out.length/sizeof(float)) fail(@"log scan buffers", nil);
+    id<MTLCommandBuffer> command = [self commandBuffer];
+    id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
+    if (!encoder) fail(@"log scan encoder", nil);
+    [encoder setComputePipelineState:_logScan];
+    [encoder setBuffer:out offset:0 atIndex:0];
+    [encoder setBuffer:_logTable offset:0 atIndex:1];
+    [encoder setBytes:&base length:sizeof(base) atIndex:2];
+    [encoder dispatchThreads:MTLSizeMake(n,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
+    [encoder endEncoding];
+    [self finish:command];
+}
+
+- (void)encodeBackward:(id<MTLCommandBuffer>)command arena:(id<MTLBuffer>)arena
+               tensors:(const MTTrainingBackward *)t {
+    if (!_table || !_logTable) fail(@"missing backward calibration", nil);
+    id<MTLComputeCommandEncoder> enc = [command computeCommandEncoder];
+    if (!enc) fail(@"backward encoder", nil);
+    // Serial dispatches share one tracked arena. Each barrier publishes the
+    // in-place result before its next reader or writer.
+    [enc setComputePipelineState:_ce];
+    [enc setBuffer:arena offset:checkedOffset(arena,t->logits,1000) atIndex:0];
+    [enc setBuffer:arena offset:checkedOffset(arena,t->target,1000) atIndex:1];
+    [enc setBuffer:arena offset:checkedOffset(arena,t->rows,100) atIndex:2];
+    [enc setBuffer:_table offset:0 atIndex:3];
+    [enc setBuffer:_logTable offset:0 atIndex:4];
+    [enc dispatchThreads:MTLSizeMake(100,1,1) threadsPerThreadgroup:MTLSizeMake(32,1,1)];
+    [enc memoryBarrierWithScope:MTLBarrierScopeBuffers];
+
+    [enc setComputePipelineState:_outputGrad];
+    [enc setBuffer:arena offset:checkedOffset(arena,t->hidden,12800) atIndex:0];
+    [enc setBuffer:arena offset:checkedOffset(arena,t->logits,1000) atIndex:1];
+    [enc setBuffer:arena offset:checkedOffset(arena,t->dw2,1280) atIndex:3];
+    [enc setBuffer:arena offset:checkedOffset(arena,t->db2,10) atIndex:4];
+    [enc setBuffer:arena offset:checkedOffset(arena,t->loss,1) atIndex:5];
+    [enc dispatchThreads:MTLSizeMake(1280,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
+    [enc memoryBarrierWithScope:MTLBarrierScopeBuffers];
+
+    [enc setComputePipelineState:_hiddenGrad];
+    [enc setBuffer:arena offset:checkedOffset(arena,t->w2,1280) atIndex:2];
+    [enc setBuffer:arena offset:checkedOffset(arena,t->e,12800) atIndex:3];
+    [enc setBuffer:arena offset:checkedOffset(arena,t->den,12800) atIndex:4];
+    [enc dispatchThreads:MTLSizeMake(12800,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
+    [enc memoryBarrierWithScope:MTLBarrierScopeBuffers];
+
+    [enc setComputePipelineState:_hiddenBias];
+    [enc setBuffer:arena offset:checkedOffset(arena,t->db1,128) atIndex:1];
+    [enc dispatchThreads:MTLSizeMake(128,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
+    [enc endEncoding];
+    [self encodePass:command forward:NO arena:arena input:t->x right:t->hidden result:t->dw1];
 }
 
 - (void)finish:(id<MTLCommandBuffer>)command {

@@ -11,7 +11,7 @@ import tempfile
 from time import perf_counter
 
 
-def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resume_step=137):
+def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resume_step=137, losses=None):
     tile, forward_tile, suffix = {
         "cpu": (0, 0, ""),
         "scalar": (1, 0, ""),
@@ -21,13 +21,16 @@ def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resum
         "full": (4, 1, ""),
         "calibrated": (4, 1, ""),
         "indexed": (4, 1, ""),
+        "backward": (4, 1, ""),
         "strict": (4, 1, ""),
         "both2": (4, 2, ""),
         "scalar_check": (4, 1, "-scalar-check"),
         "gather": (4, 1, "-gather"),
         "postfix": (4, 1, "-postfix"),
     }[mode]
-    table = {"calibrated": "silu.bin", "indexed": "silu-index.bin"}.get(mode)
+    backward = mode == "backward"
+    lookup = "indexed" if backward else mode
+    table = {"calibrated": "silu.bin", "indexed": "silu-index.bin"}.get(lookup)
     mlp = "1" if table or mode == "full" else "strict" if mode == "strict" else "0"
     arena = mode == "arena" or mlp != "0"
     exe = "build/macos/train-mnist" + suffix
@@ -46,6 +49,8 @@ def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resum
                                    MT_TRAIN_ARENA="1" if arena else "0",
                                    MT_TRAIN_FULL_FORWARD=mlp,
                                    MT_TRAIN_SILU_TABLE=str(dest.parent / table) if table else "",
+                                   MT_TRAIN_BACKWARD="1" if backward else "0",
+                                   MT_TRAIN_LOG_TABLE=str(dest.parent / "log.bin") if backward else "",
                                    MT_TRAIN_TILE=str(tile),
                                    MT_TRAIN_PROFILE="1" if profile else "0",
                                    MT_TRAIN_FORWARD="1" if forward_tile else "0",
@@ -57,8 +62,9 @@ def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resum
     out = proc.stdout
     print(out, end="", flush=True)
     proc.check_returncode()
-    dispatch = re.findall(r"metal.dw1=completed tile=(\d+)", out)
-    if dispatch != ([str(tile)] if tile else []) or (not tile and "metal.dw1=" in out):
+    gradient = "backward" if backward else "dw1"
+    dispatch = re.findall(r"metal\.(dw1|backward)=completed tile=(\d+)", out)
+    if dispatch != ([(gradient, str(tile))] if tile else []):
         raise RuntimeError("unexpected GPU dispatch status")
     forward = re.findall(r"metal.forward=completed tile=(\d+)", out)
     if forward != ([str(forward_tile)] if forward_tile else []):
@@ -66,7 +72,10 @@ def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resum
     direct = re.findall(r"^metal\.arena bytes=([1-9]\d*) direct_forward=(\d+) direct_dw1=(\d+)$", out, re.M)
     steps = str(target - (resume_step if resume else 0))
     full = re.findall(r"^metal\.mlp steps=(\d+) silu=(cpu|metal|calibrated|indexed)$", out, re.M)
-    activation = mode if table else {"full": "metal", "strict": "cpu"}.get(mode)
+    gradients = re.findall(r"^metal\.backward steps=(\d+)$", out, re.M)
+    if gradients != ([steps] if backward else []):
+        raise RuntimeError("unexpected Metal loss/backward count")
+    activation = lookup if table else {"full": "metal", "strict": "cpu"}.get(mode)
     if full != ([(steps, activation)] if activation else []):
         raise RuntimeError("unexpected MLP forward count or SiLU backend")
     if arena:
@@ -78,7 +87,7 @@ def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resum
         if "profile.steps=580\n" not in out:
             raise RuntimeError("unexpected profile sample count")
         passes = sorted(re.findall(r"^dispatch\.(\w+) samples=580 ", out, re.M))
-        if passes != (["dw1", "forward"] if tile else []):
+        if passes != ([gradient, "forward"] if tile else []):
             raise RuntimeError("missing dispatch samples")
         return {k: int(v) / 580000 for k, v in re.findall(r"^profile\.(\w+)_ns=(\d+)$", out, re.M)}
     if not re.search(rf"^saved_step={target}$", out, re.M):
@@ -86,6 +95,10 @@ def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resum
     restored = re.search(r"^restored_step=(\d+)$", out, re.M)
     if resume and (not restored or int(restored[1]) != resume_step):
         raise RuntimeError("restore failed")
+    if losses is not None:
+        losses.extend(re.findall(r"^epoch=(\d+) loss=(\S+)", out, re.M))
+        if len(losses) != (target+599)//600:
+            raise RuntimeError("missing epoch losses")
     if not stop:
         durations = [float(t) for t in re.findall(r" seconds=(\S+)", out)]
         expected = epochs - (resume_step // 600 if resume else 0)
@@ -141,6 +154,10 @@ def profile_training(root, tmp, modes=("cpu", "both", "both2")):
             compare(ref, timed, f"profile trial={trial+1} mode={mode}")
             timed.unlink()
             samples[mode].append(row)
+    if "backward" in modes:
+        print("The backward mode accounts for loss in backward. Compare combined times.")
+        print("forward+backward us/step", *(round(median(row["forward"] + row["backward"]
+              for row in samples[m]), 2) for m in modes))
     print("median us/step", *modes)
     for phase in ("gather", "bind", "forward", "backward", "optimizer", "output", "check", "other"):
         print(phase, *(round(median(row[phase] for row in samples[m]), 2) for m in modes))
@@ -150,8 +167,11 @@ def main(root, tmp, modes):
     cpu, gpu, split = (tmp / name for name in ("cpu", "gpu", "split"))
     candidate = modes[-1]
     for step in (1, 613):
-        run(root, cpu, "cpu", step)
-        run(root, gpu, candidate, step)
+        reference, actual = [], []
+        run(root, cpu, "cpu", step, losses=reference)
+        run(root, gpu, candidate, step, losses=actual)
+        if actual != reference:
+            raise RuntimeError(f"step {step} reported losses differ: {reference} vs {actual}")
         try:
             compare(cpu, gpu, f"step {step}")
         except RuntimeError as error:
@@ -168,7 +188,12 @@ def main(root, tmp, modes):
     for trial in range(3):
         for mode in modes[trial:] + modes[:trial]:
             path = cpu if trial == 0 and mode == "cpu" else gpu
-            times[mode].append(run(root, path, mode))
+            actual = []
+            times[mode].append(run(root, path, mode, losses=actual))
+            if path == cpu:
+                reference = actual
+            elif actual != reference:
+                raise RuntimeError(f"{mode} reported losses differ: {reference} vs {actual}")
             if path != cpu:
                 compare(cpu, path, f"step 3000 trial={trial+1} mode={mode}")
     results = {mode: median(t for t, _ in times[mode]) for mode in modes}
@@ -182,6 +207,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("root", nargs="?", type=Path, default=Path("models/mnist"))
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--backward", dest="modes", action="store_const", const=("cpu", "indexed", "backward"),
+                       help="compare CPU, indexed Metal forward and Metal loss plus full backward")
     group.add_argument("--indexed-forward", dest="modes", action="store_const", const=("cpu", "calibrated", "indexed"),
                        help="verify and compare flat and indexed Metal SiLU correction tables against CPU")
     group.add_argument("--calibrated-forward", dest="modes", action="store_const", const=("cpu", "arena", "calibrated"),
@@ -208,11 +235,13 @@ if __name__ == "__main__":
     parser.set_defaults(modes=("cpu", "scalar", "tiled"))
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
-        if "calibrated" in args.modes:
+        if "calibrated" in args.modes or "indexed" in args.modes:
             start = perf_counter()
             paths = [Path(directory) / "silu.bin"]
             if "indexed" in args.modes:
                 paths.append(Path(directory) / "silu-index.bin")
+            if "backward" in args.modes:
+                paths.append(Path(directory) / "log.bin")
             subprocess.run(["build/obj/metal/metal-training-test", "--calibrate", *paths], check=True)
             print(f"calibration_and_verification_seconds={perf_counter()-start:.3f}", flush=True)
         if args.keep_checkpoints:
@@ -221,5 +250,5 @@ if __name__ == "__main__":
             profile_training(args.root, Path(directory))
         else:
             main(args.root, Path(directory), args.modes)
-            if args.modes[1] in ("scalar_check", "gather", "postfix") or args.modes[-1] in ("arena", "full", "strict", "calibrated", "indexed"):
+            if args.modes[1] in ("scalar_check", "gather", "postfix") or args.modes[-1] in ("arena", "full", "strict", "calibrated", "indexed", "backward"):
                 profile_training(args.root, Path(directory), args.modes)

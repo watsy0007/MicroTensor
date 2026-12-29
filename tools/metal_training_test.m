@@ -124,10 +124,84 @@ static uint32_t bits(float f) {
     return u;
 }
 
+// With ten classes, max shifting bounds the log argument to [1,10].
+// Replay through the same Metal helper used by the training kernel.
+static void calibrateLog(MTTrainingRuntime *rt, NSString *path) {
+    enum { N = 1 << 20 };
+    NSMutableData *table = [NSMutableData dataWithLength:MTLogTableBytes];
+    uint8_t *bytes = table.mutableBytes;
+    memset(bytes, 0x88, table.length);
+    id<MTLBuffer> out = [rt newArenaWithLength:N*sizeof(float)];
+    unsigned changed = 0;
+    for (int pass = 0; pass < 2; ++pass) {
+        [rt loadLogTable:table];
+        for (uint32_t start = 0; start < MTLogCount; start += N) {
+            uint32_t n = MIN(N, MTLogCount-start);
+            [rt scanLog:out base:MTLogFirst+start count:n];
+            const float *gpu = out.contents;
+            for (uint32_t i = 0; i < n; ++i) {
+                uint32_t index = start+i, key = MTLogFirst+index;
+                float x;
+                memcpy(&x, &key, sizeof(x));
+                int64_t delta = (int64_t)bits(logf(x)) - bits(gpu[i]);
+                if (!delta) continue;
+                if (pass || delta < -8 || delta > 7) {
+                    fprintf(stderr, "loss log pass=%d input=%a delta=%lld\n", pass, x, (long long)delta);
+                    exit(EXIT_FAILURE);
+                }
+                unsigned shift = 4*(index%2);
+                bytes[index/2] = (bytes[index/2] & ~(15u << shift)) | ((unsigned)(delta+8) << shift);
+                ++changed;
+            }
+        }
+    }
+    printf("loss.log verified=%u corrections=%u bytes=%zu\n", (unsigned)MTLogCount, changed, (size_t)table.length);
+    if (![table writeToFile:path atomically:YES]) exit(EXIT_FAILURE);
+}
+
+static void checkBackward(MTTrainingRuntime *rt) {
+    enum { X = 0, V = X+78400, T = V+1280, E = T+1024, D = E+12800,
+           H = D+12800, Y = H+12800, R = Y+1024, L = R+128,
+           W1 = L+64, B1 = W1+784*128, W2 = B1+128, B2 = W2+1280 };
+    __attribute__((objc_precise_lifetime)) id<MTLBuffer> arena =
+        [rt newArenaWithLength:(B2+10)*sizeof(float)];
+    float *p = arena.contents;
+    MTTrainingBackward t = {p+X,p+V,p+T,p+E,p+D,p+H,p+Y,p+R,p+L,p+W1,p+B1,p+W2,p+B2};
+    static float h[12800], y[1000], rows[100], loss, w1[784*128], b1[128], w2[1280], b2[10];
+    fill(p, T, 37);
+    fill(h, 12800, 41);
+    fill(y, 1000, 43);
+    for (int i = 0; i < 12800; ++i) {
+        p[E+i] = expf(-h[i]);
+        p[D+i] = 1.0f + p[E+i];
+        h[i] /= p[D+i];
+    }
+    for (int i = 0; i < 1000; ++i) {
+        int r = i/10, j = i%10;
+        p[T+i] = r%2 ? 0.1f : (j == r%10);
+        y[i] = r == 0 ? 0 : r == 1 ? (j == 0 ? 40 : -30) : y[i]*16;
+    }
+    memcpy(t.hidden, h, sizeof(h));
+    memcpy(t.logits, y, sizeof(y));
+    mt_training_backward(t.x,t.w2,t.target,t.e,t.den,h,y,rows,&loss,w1,b1,w2,b2);
+    id<MTLCommandBuffer> command = [rt commandBuffer];
+    [rt encodeBackward:command arena:arena tensors:&t];
+    [rt finish:command];
+    check("loss rows",t.rows,rows,100);
+    check("loss",t.loss,&loss,1);
+    check("dLogits",t.logits,y,1000);
+    check("dW2",t.dw2,w2,1280);
+    check("db2",t.db2,b2,10);
+    check("dHidden",t.hidden,h,12800);
+    check("dW1",t.dw1,w1,784*128);
+    check("db1",t.db1,b1,128);
+    printf("Metal loss and backward bitwise PASS\n");
+}
+
 // Exercise the actual Metal pipeline and the host math library on every
 // FP32 argument with 2^-26 <= |z| < 80, independently of model data.
 // The second pass checks the uploaded table, including the lookup itself.
-static void calibrate(NSString *path, NSString *indexedPath) {
+static void calibrate(NSString *path, NSString *indexedPath, NSString *logPath) {
     enum { N = 1 << 20, First = MT_SILU_FIRST, End = MT_SILU_END };
     _Static_assert((End - First) % N == 0, "calibration requires whole batches");
     MTTrainingRuntime *rt = [[MTTrainingRuntime alloc] initWithForwardTile:1 backwardTile:4];
@@ -194,15 +268,20 @@ static void calibrate(NSString *path, NSString *indexedPath) {
                2u*(End-First), count, (size_t)current.length);
         fflush(stdout);
     }
+    if (logPath) {
+        calibrateLog(rt, logPath);
+        checkBackward(rt);
+    }
     if (![data writeToFile:path atomically:YES]) exit(EXIT_FAILURE);
     if (packed && ![packed writeToFile:indexedPath atomically:YES]) exit(EXIT_FAILURE);
 }
 
 int main(int argc, const char **argv) {
     @autoreleasepool {
-        if ((argc == 3 || argc == 4) && !strcmp(argv[1], "--calibrate")) {
+        if ((argc >= 3 && argc <= 5) && !strcmp(argv[1], "--calibrate")) {
             calibrate([NSString stringWithUTF8String:argv[2]],
-                      argc == 4 ? [NSString stringWithUTF8String:argv[3]] : nil);
+                      argc >= 4 ? [NSString stringWithUTF8String:argv[3]] : nil,
+                      argc == 5 ? [NSString stringWithUTF8String:argv[4]] : nil);
             return 0;
         }
         if (argc != 1) return EXIT_FAILURE;

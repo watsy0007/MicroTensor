@@ -713,3 +713,44 @@ requires byte-identical checkpoints.
 ```sh
 (set -o pipefail; (make metal-training-check && make metal-training && python3 -u tools/compare-metal-training.py --indexed-forward) 2>&1 | tee build/metal-training-m133-indexed.log)
 ```
+
+The Apple M5 indexed run verified both tables, all 541,065,216 scanned
+inputs and the full training checkpoints, including the 137 to 613
+resume. Indexing reduced storage from 24,337,924 to 10,226,184 bytes.
+Preparation and verification took 4.347 s. Median epoch times were
+519.724 ms for CPU, 399.989 ms for the flat table and 392.578 ms for
+the index. The indexed run is the M13.4 forward baseline.
+
+### M13.4 GPU cross-entropy and backward
+
+Run `make metal-export` in Docker, then run on the Mac from the same checkout.
+
+```sh
+(set -o pipefail; (make metal-training-check && make metal-training && python3 -u tools/compare-metal-training.py --backward) 2>&1 | tee build/metal-training-m134.log)
+```
+
+The comparison runs CPU, indexed forward and indexed forward with GPU
+loss and backward serially. It checks the selected dispatches, reported
+losses, complete checkpoints and resume. Each M13.4 step submits two
+command buffers. The first computes logits. The second computes dense
+cross-entropy, the output gradients, SiLU backward and the first layer
+gradients. Adam and finite checks still run on CPU. The profiler counts
+loss in the backward phase for M13.4, so use the combined forward and
+backward interval to compare modes.
+
+The scheduled block is specific to the existing 100 × 784 × 128 × 10
+MLP. The matcher checks tensor views, operation order and later consumers
+before reusing logits for dLogits and hidden activations for dHidden.
+The original commands remain available when the schedule does not match.
+The comparison rejects missing GPU dispatches.
+
+The softmax reuses the indexed exponential corrections. Subtracting the
+row maximum bounds the ten-class normalizer to [1,10]. Before timing,
+the test scans all 27,262,977 FP32 values in that interval against host
+logf and replays the packed four-bit corrections on Metal. Preparation
+fails if a correction cannot be represented. A standalone test compares
+per-row values, scalar loss, both activation gradients and all four
+parameter gradients bitwise, including ties and dense targets.
+
+On Linux, setting `MT_TRAIN_ARENA=1 MT_TRAIN_FULL_FORWARD=1 MT_TRAIN_BACKWARD=1`
+exercises the same prepared schedule with native CPU arithmetic.

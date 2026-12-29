@@ -15,3 +15,7 @@ void mt_training_silu(float *, const float *, float *, float *);
 void mt_training_mlp(const float *x, const float *w1, const float *b1,
                      const float *w2, const float *b2, float *hidden,
                      float *projection, float *exponential, float *denominator, float *logits);
+int64_t mt_training_backward_enabled(void);
+void mt_training_backward(const float *x, const float *w2, const float *target,
+                          const float *e, const float *den, float *hidden, float *logits,
+                          float *rows, float *loss, float *dw1, float *db1, float *dw2, float *db2);

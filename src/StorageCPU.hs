@@ -251,8 +251,8 @@ prepareStorage workspace bound gen mode plan@(Plan n ts env out _) bindings acti
               case cmd of
                   Just c -> next c
                   Nothing -> error "generated reduction requires AOT kernel"
-          copy a=withInts (sh a) $ \ds -> withInts (steps a) $ \ss -> next (cCopy p (ptr a) count (i64 (length (sh a))) ds ss)
-          reduce a axis mx=withInts s $ \ds -> withInts (steps a) $ \ss -> next (cReduce p (ptr a) count rank ds ss (i64 axis) (i64 (sh a !! axis)) mx)
+          copy a=withInts (sh a) $ \ds -> withInts (steps a) $ \ss -> optional (cCopy p (ptr a) count (i64 (length (sh a))) ds ss)
+          reduce a axis mx=withInts s $ \ds -> withInts (steps a) $ \ss -> optional (cReduce p (ptr a) count rank ds ss (i64 axis) (i64 (sh a !! axis)) mx)
       in case t of
         Fused _ _ e -> do
             generated <- gen env t p table
