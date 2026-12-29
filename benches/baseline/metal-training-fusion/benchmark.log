@@ -1,0 +1,365 @@
+xcrun --sdk macosx clang -arch arm64 -O3 -D__MHS__ -pthread -Ibuild/macos/runtime -Ibuild/macos/runtime/unix -include native/storage.h -include native/session.h -include native/kernels.h -include native/training_io.h -include native/mnist.h -include native/clock.h -c build/macos/train-mnist.c -o build/obj/metal/train-mnist.o
+xcrun --sdk macosx clang -arch arm64 -O3 -D__MHS__ -pthread -Ibuild/macos/runtime -Ibuild/macos/runtime/unix -ffp-contract=off -DMT_TRAIN_METAL -MMD -MP -c native/storage.c -o build/obj/metal/storage.o
+xcrun --sdk macosx clang -arch arm64 -O3 -D__MHS__ -pthread -Ibuild/macos/runtime -Ibuild/macos/runtime/unix -ffp-contract=off -DMT_TRAIN_METAL -MMD -MP -c native/session.c -o build/obj/metal/session.o
+xcrun --sdk macosx clang -arch arm64 -O3 -D__MHS__ -pthread -Ibuild/macos/runtime -Ibuild/macos/runtime/unix -ffp-contract=off -DMT_TRAIN_METAL -MMD -MP -c native/kernels.c -o build/obj/metal/kernels.o
+xcrun --sdk macosx clang -arch arm64 -O3 -D__MHS__ -pthread -Ibuild/macos/runtime -Ibuild/macos/runtime/unix -ffp-contract=off -DMT_TRAIN_METAL -MMD -MP -c native/training_io.c -o build/obj/metal/training_io.o
+xcrun --sdk macosx clang -arch arm64 -O3 -D__MHS__ -pthread -Ibuild/macos/runtime -Ibuild/macos/runtime/unix -ffp-contract=off -DMT_TRAIN_METAL -MMD -MP -c native/mnist.c -o build/obj/metal/mnist.o
+xcrun --sdk macosx clang -arch arm64 -O3 -D__MHS__ -pthread -Ibuild/macos/runtime -Ibuild/macos/runtime/unix -MMD -MP -c native/clock.c -o build/obj/metal/clock.o
+xcrun --sdk macosx clang -arch arm64 -O3 -Wall -Wextra -fobjc-arc -c native/metal_training.m -o build/obj/metal/metal-training.o
+xcrun --sdk macosx clang -arch arm64 -O3 -D__MHS__ -pthread -Ibuild/macos/runtime -Ibuild/macos/runtime/unix -MMD -MP -c build/macos/runtime/main.c -o build/obj/metal/rts-main.o
+xcrun --sdk macosx clang -arch arm64 -O3 -D__MHS__ -pthread -Ibuild/macos/runtime -Ibuild/macos/runtime/unix -MMD -MP -c build/macos/runtime/eval.c -o build/obj/metal/rts-eval.o
+xcrun --sdk macosx clang -arch arm64 -O3 -D__MHS__ -pthread -Ibuild/macos/runtime -Ibuild/macos/runtime/unix -c build/macos/runtime/eval_asm.S -o build/obj/metal/rts-asm.o
+xcrun --sdk macosx clang -arch arm64 -O3 -D__MHS__ -pthread -Ibuild/macos/runtime -Ibuild/macos/runtime/unix build/obj/metal/train-mnist.o build/obj/metal/storage.o build/obj/metal/session.o build/obj/metal/kernels.o build/obj/metal/training_io.o build/obj/metal/mnist.o build/obj/metal/clock.o build/obj/metal/metal-training.o build/obj/metal/rts-main.o build/obj/metal/rts-eval.o build/obj/metal/rts-asm.o -framework Foundation -framework Metal -lm -o build/macos/train-mnist
+xcrun --sdk macosx clang -arch arm64 -O3 -D__MHS__ -pthread -Ibuild/macos/runtime -Ibuild/macos/runtime/unix -ffp-contract=off -DMT_TRAIN_METAL -DMT_DISABLE_TRAIN_FUSION -MMD -MP -c native/storage.c -o build/obj/metal/storage-postfix.o
+xcrun --sdk macosx clang -arch arm64 -O3 -D__MHS__ -pthread -Ibuild/macos/runtime -Ibuild/macos/runtime/unix build/obj/metal/train-mnist.o build/obj/metal/storage-postfix.o build/obj/metal/session.o build/obj/metal/kernels.o build/obj/metal/training_io.o build/obj/metal/mnist.o build/obj/metal/clock.o build/obj/metal/metal-training.o build/obj/metal/rts-main.o build/obj/metal/rts-eval.o build/obj/metal/rts-asm.o -framework Foundation -framework Metal -lm -o build/macos/train-mnist-postfix
+mode=cpu step=1
+process_cpu_seconds=0.125355
+model=mlp batch=100 optimizer=Adam 2.0e-3 0.9 0.999 1.0e-8
+epoch=1 loss=2.322417974472046 seconds=1.62e-3 images_s=61728.3950617284 batches=1
+saved_step=1
+paused
+mode=both step=1
+process_cpu_seconds=0.094089
+model=mlp batch=100 optimizer=Adam 2.0e-3 0.9 0.999 1.0e-8
+metal.forward=completed tile=1 device=Apple M5
+metal.dw1=completed tile=4 device=Apple M5
+epoch=1 loss=2.322417974472046 seconds=3.0544e-2 images_s=3273.9654269250914 batches=1
+saved_step=1
+paused
+step 1 BITWISE PASS (1221613 bytes)
+mode=cpu step=613
+process_cpu_seconds=0.608813
+model=mlp batch=100 optimizer=Adam 2.0e-3 0.9 0.999 1.0e-8
+epoch=1 loss=0.28083854959656795 seconds=0.524247 images_s=114449.86809652702 batches=600
+saved_step=600
+epoch=2 loss=0.14528978444062746 seconds=1.0949e-2 images_s=118732.30432002922 batches=13
+saved_step=613
+paused
+mode=both step=613
+process_cpu_seconds=0.311951
+model=mlp batch=100 optimizer=Adam 2.0e-3 0.9 0.999 1.0e-8
+metal.forward=completed tile=1 device=Apple M5
+metal.dw1=completed tile=4 device=Apple M5
+epoch=1 loss=0.28083854959656795 seconds=0.452677 images_s=132544.8388144306 batches=600
+saved_step=600
+epoch=2 loss=0.14528978444062746 seconds=8.353e-3 images_s=155632.70681192388 batches=13
+saved_step=613
+paused
+step 613 BITWISE PASS (1221613 bytes)
+mode=both step=137
+process_cpu_seconds=0.135615
+model=mlp batch=100 optimizer=Adam 2.0e-3 0.9 0.999 1.0e-8
+metal.forward=completed tile=1 device=Apple M5
+metal.dw1=completed tile=4 device=Apple M5
+epoch=1 loss=0.5158841408734774 seconds=0.128184 images_s=106877.61343069338 batches=137
+saved_step=137
+paused
+mode=both step=613
+process_cpu_seconds=0.263899
+model=mlp batch=100 optimizer=Adam 2.0e-3 0.9 0.999 1.0e-8
+restored_step=137
+metal.forward=completed tile=1 device=Apple M5
+metal.dw1=completed tile=4 device=Apple M5
+epoch=1 loss=0.21128942215610014 seconds=0.348558 images_s=132832.9861888122 batches=463
+saved_step=600
+epoch=2 loss=0.14528978444062746 seconds=8.704e-3 images_s=149356.61764705883 batches=13
+saved_step=613
+paused
+Metal resume 137 -> 613 BITWISE PASS (1221613 bytes)
+mode=cpu step=3000
+process_cpu_seconds=2.876636
+model=mlp batch=100 optimizer=Adam 2.0e-3 0.9 0.999 1.0e-8
+epoch=1 loss=0.28083854959656795 seconds=0.521697 images_s=115009.28699992526 batches=600
+saved_step=600
+epoch=2 loss=0.11472308528299133 seconds=0.518886 images_s=115632.33542627862 batches=600
+saved_step=1200
+epoch=3 loss=7.568475761916488e-2 seconds=0.520261 images_s=115326.7302373232 batches=600
+saved_step=1800
+epoch=4 loss=5.578283503341178e-2 seconds=0.519582 images_s=115477.44148180653 batches=600
+saved_step=2400
+epoch=5 loss=4.228954445105046e-2 seconds=0.519326 images_s=115534.3656970766 batches=600
+saved_step=3000
+correct=9775/10000 accuracy_pct=97.75 peak_rss_bytes=200425472
+mode=postfix step=3000
+process_cpu_seconds=1.971058
+model=mlp batch=100 optimizer=Adam 2.0e-3 0.9 0.999 1.0e-8
+metal.forward=completed tile=1 device=Apple M5
+metal.dw1=completed tile=4 device=Apple M5
+epoch=1 loss=0.28083854959656795 seconds=0.597998 images_s=100334.78372837367 batches=600
+saved_step=600
+epoch=2 loss=0.11472308528299133 seconds=0.509094 images_s=117856.4273002628 batches=600
+saved_step=1200
+epoch=3 loss=7.568475761916488e-2 seconds=0.508999 images_s=117878.42412264072 batches=600
+saved_step=1800
+epoch=4 loss=5.578283503341178e-2 seconds=0.510459 images_s=117541.27167901829 batches=600
+saved_step=2400
+epoch=5 loss=4.228954445105046e-2 seconds=0.51117 images_s=117377.78038617289 batches=600
+saved_step=3000
+correct=9775/10000 accuracy_pct=97.75 peak_rss_bytes=208535552
+step 3000 trial=1 mode=postfix BITWISE PASS (1221613 bytes)
+mode=both step=3000
+process_cpu_seconds=1.390713
+model=mlp batch=100 optimizer=Adam 2.0e-3 0.9 0.999 1.0e-8
+metal.forward=completed tile=1 device=Apple M5
+metal.dw1=completed tile=4 device=Apple M5
+epoch=1 loss=0.28083854959656795 seconds=0.433523 images_s=138400.96142534536 batches=600
+saved_step=600
+epoch=2 loss=0.11472308528299133 seconds=0.398844 images_s=150434.75644612932 batches=600
+saved_step=1200
+epoch=3 loss=7.568475761916488e-2 seconds=0.400418 images_s=149843.41363275377 batches=600
+saved_step=1800
+epoch=4 loss=5.578283503341178e-2 seconds=0.401619 images_s=149395.32243245465 batches=600
+saved_step=2400
+epoch=5 loss=4.228954445105046e-2 seconds=0.398774 images_s=150461.16346602337 batches=600
+saved_step=3000
+correct=9775/10000 accuracy_pct=97.75 peak_rss_bytes=209076224
+step 3000 trial=1 mode=both BITWISE PASS (1221613 bytes)
+mode=postfix step=3000
+process_cpu_seconds=1.920875
+model=mlp batch=100 optimizer=Adam 2.0e-3 0.9 0.999 1.0e-8
+metal.forward=completed tile=1 device=Apple M5
+metal.dw1=completed tile=4 device=Apple M5
+epoch=1 loss=0.28083854959656795 seconds=0.549469 images_s=109196.33318713157 batches=600
+saved_step=600
+epoch=2 loss=0.11472308528299133 seconds=0.513994 images_s=116732.88015035196 batches=600
+saved_step=1200
+epoch=3 loss=7.568475761916488e-2 seconds=0.512796 images_s=117005.59286733906 batches=600
+saved_step=1800
+epoch=4 loss=5.578283503341178e-2 seconds=0.511453 images_s=117312.8322641572 batches=600
+saved_step=2400
+epoch=5 loss=4.228954445105046e-2 seconds=0.513032 images_s=116951.7690904271 batches=600
+saved_step=3000
+correct=9775/10000 accuracy_pct=97.75 peak_rss_bytes=209076224
+step 3000 trial=2 mode=postfix BITWISE PASS (1221613 bytes)
+mode=both step=3000
+process_cpu_seconds=1.414356
+model=mlp batch=100 optimizer=Adam 2.0e-3 0.9 0.999 1.0e-8
+metal.forward=completed tile=1 device=Apple M5
+metal.dw1=completed tile=4 device=Apple M5
+epoch=1 loss=0.28083854959656795 seconds=0.435678 images_s=137716.386872874 batches=600
+saved_step=600
+epoch=2 loss=0.11472308528299133 seconds=0.402337 images_s=149128.7154798092 batches=600
+saved_step=1200
+epoch=3 loss=7.568475761916488e-2 seconds=0.404001 images_s=148514.4838750399 batches=600
+saved_step=1800
+epoch=4 loss=5.578283503341178e-2 seconds=0.404159 images_s=148456.42432804912 batches=600
+saved_step=2400
+epoch=5 loss=4.228954445105046e-2 seconds=0.403805 images_s=148586.5702504922 batches=600
+saved_step=3000
+correct=9775/10000 accuracy_pct=97.75 peak_rss_bytes=209092608
+step 3000 trial=2 mode=both BITWISE PASS (1221613 bytes)
+mode=cpu step=3000
+process_cpu_seconds=2.889127
+model=mlp batch=100 optimizer=Adam 2.0e-3 0.9 0.999 1.0e-8
+epoch=1 loss=0.28083854959656795 seconds=0.520797 images_s=115208.03691265504 batches=600
+saved_step=600
+epoch=2 loss=0.11472308528299133 seconds=0.528971 images_s=113427.76825194576 batches=600
+saved_step=1200
+epoch=3 loss=7.568475761916488e-2 seconds=0.519391 images_s=115519.90696796824 batches=600
+saved_step=1800
+epoch=4 loss=5.578283503341178e-2 seconds=0.51914 images_s=115575.7599106214 batches=600
+saved_step=2400
+epoch=5 loss=4.228954445105046e-2 seconds=0.519673 images_s=115457.2202134804 batches=600
+saved_step=3000
+correct=9775/10000 accuracy_pct=97.75 peak_rss_bytes=200441856
+step 3000 trial=2 mode=cpu BITWISE PASS (1221613 bytes)
+mode=both step=3000
+process_cpu_seconds=1.425791
+model=mlp batch=100 optimizer=Adam 2.0e-3 0.9 0.999 1.0e-8
+metal.forward=completed tile=1 device=Apple M5
+metal.dw1=completed tile=4 device=Apple M5
+epoch=1 loss=0.28083854959656795 seconds=0.450812 images_s=133093.1740947446 batches=600
+saved_step=600
+epoch=2 loss=0.11472308528299133 seconds=0.405215 images_s=148069.54332885012 batches=600
+saved_step=1200
+epoch=3 loss=7.568475761916488e-2 seconds=0.403706 images_s=148623.00783243251 batches=600
+saved_step=1800
+epoch=4 loss=5.578283503341178e-2 seconds=0.404858 images_s=148200.10966808116 batches=600
+saved_step=2400
+epoch=5 loss=4.228954445105046e-2 seconds=0.40636 images_s=147652.3279850379 batches=600
+saved_step=3000
+correct=9775/10000 accuracy_pct=97.75 peak_rss_bytes=209076224
+step 3000 trial=3 mode=both BITWISE PASS (1221613 bytes)
+mode=cpu step=3000
+process_cpu_seconds=2.887407
+model=mlp batch=100 optimizer=Adam 2.0e-3 0.9 0.999 1.0e-8
+epoch=1 loss=0.28083854959656795 seconds=0.522848 images_s=114756.10502478732 batches=600
+saved_step=600
+epoch=2 loss=0.11472308528299133 seconds=0.521405 images_s=115073.6951122448 batches=600
+saved_step=1200
+epoch=3 loss=7.568475761916488e-2 seconds=0.521068 images_s=115148.11886356484 batches=600
+saved_step=1800
+epoch=4 loss=5.578283503341178e-2 seconds=0.52079 images_s=115209.5854375084 batches=600
+saved_step=2400
+epoch=5 loss=4.228954445105046e-2 seconds=0.522536 images_s=114824.6245234778 batches=600
+saved_step=3000
+correct=9775/10000 accuracy_pct=97.75 peak_rss_bytes=200392704
+step 3000 trial=3 mode=cpu BITWISE PASS (1221613 bytes)
+mode=postfix step=3000
+process_cpu_seconds=1.924171
+model=mlp batch=100 optimizer=Adam 2.0e-3 0.9 0.999 1.0e-8
+metal.forward=completed tile=1 device=Apple M5
+metal.dw1=completed tile=4 device=Apple M5
+epoch=1 loss=0.28083854959656795 seconds=0.553101 images_s=108479.28316889683 batches=600
+saved_step=600
+epoch=2 loss=0.11472308528299133 seconds=0.513413 images_s=116864.98004530465 batches=600
+saved_step=1200
+epoch=3 loss=7.568475761916488e-2 seconds=0.514217 images_s=116682.25671263298 batches=600
+saved_step=1800
+epoch=4 loss=5.578283503341178e-2 seconds=0.514153 images_s=116696.78091929834 batches=600
+saved_step=2400
+epoch=5 loss=4.228954445105046e-2 seconds=0.514811 images_s=116547.62621622304 batches=600
+saved_step=3000
+correct=9775/10000 accuracy_pct=97.75 peak_rss_bytes=209027072
+step 3000 trial=3 mode=postfix BITWISE PASS (1221613 bytes)
+median process CPU seconds cpu=2.887407 postfix=1.924171 both=1.414356
+epochs 2-5 median seconds cpu=0.519532 postfix=0.512914 both=0.403903
+cpu/both=1.286x
+postfix/both=1.270x
+mode=cpu step=600
+process_cpu_seconds=0.591010
+model=mlp batch=100 optimizer=Adam 2.0e-3 0.9 0.999 1.0e-8
+epoch=1 loss=0.28083854959656795 seconds=0.520823 images_s=115202.28561334655 batches=600
+saved_step=600
+paused
+mode=cpu step=600
+process_cpu_seconds=0.553921
+profile.steps=580
+profile.gather_ns=10669000
+profile.bind_ns=4483000
+profile.forward_ns=190377000
+profile.backward_ns=193771000
+profile.optimizer_ns=30283000
+profile.output_ns=130000
+profile.check_ns=15014000
+profile.other_ns=21341000
+profile trial=1 mode=cpu BITWISE PASS (1221613 bytes)
+mode=postfix step=600
+process_cpu_seconds=0.371251
+metal.forward=completed tile=1 device=Apple M5
+metal.dw1=completed tile=4 device=Apple M5
+profile.steps=580
+profile.gather_ns=10520000
+profile.bind_ns=4433000
+profile.forward_ns=190909000
+profile.backward_ns=187502000
+profile.optimizer_ns=30727000
+profile.output_ns=99000
+profile.check_ns=14749000
+profile.other_ns=21175000
+dispatch.dw1 samples=580 input_us=5.909 encode_us=1.997 commit_wait_us=182.702 output_us=7.031 gpu_us=17.707
+dispatch.forward samples=580 input_us=9.652 encode_us=2.060 commit_wait_us=203.293 output_us=1.016 gpu_us=39.497
+profile trial=1 mode=postfix BITWISE PASS (1221613 bytes)
+mode=both step=600
+process_cpu_seconds=0.273617
+metal.forward=completed tile=1 device=Apple M5
+metal.dw1=completed tile=4 device=Apple M5
+profile.steps=580
+profile.gather_ns=10533000
+profile.bind_ns=4418000
+profile.forward_ns=143654000
+profile.backward_ns=126980000
+profile.optimizer_ns=30682000
+profile.output_ns=96000
+profile.check_ns=14793000
+profile.other_ns=21409000
+dispatch.dw1 samples=580 input_us=6.038 encode_us=1.984 commit_wait_us=163.947 output_us=6.916 gpu_us=18.262
+dispatch.forward samples=580 input_us=9.621 encode_us=2.076 commit_wait_us=197.559 output_us=1.022 gpu_us=38.057
+profile trial=1 mode=both BITWISE PASS (1221613 bytes)
+mode=postfix step=600
+process_cpu_seconds=0.370547
+metal.forward=completed tile=1 device=Apple M5
+metal.dw1=completed tile=4 device=Apple M5
+profile.steps=580
+profile.gather_ns=10355000
+profile.bind_ns=4431000
+profile.forward_ns=188077000
+profile.backward_ns=185265000
+profile.optimizer_ns=30751000
+profile.output_ns=80000
+profile.check_ns=14913000
+profile.other_ns=21494000
+dispatch.dw1 samples=580 input_us=6.034 encode_us=2.005 commit_wait_us=180.198 output_us=7.038 gpu_us=17.306
+dispatch.forward samples=580 input_us=9.486 encode_us=2.083 commit_wait_us=197.895 output_us=1.002 gpu_us=39.191
+profile trial=2 mode=postfix BITWISE PASS (1221613 bytes)
+mode=both step=600
+process_cpu_seconds=0.276843
+metal.forward=completed tile=1 device=Apple M5
+metal.dw1=completed tile=4 device=Apple M5
+profile.steps=580
+profile.gather_ns=10910000
+profile.bind_ns=4608000
+profile.forward_ns=141942000
+profile.backward_ns=125632000
+profile.optimizer_ns=31209000
+profile.output_ns=125000
+profile.check_ns=14821000
+profile.other_ns=21494000
+dispatch.dw1 samples=580 input_us=5.960 encode_us=2.069 commit_wait_us=161.143 output_us=7.036 gpu_us=17.997
+dispatch.forward samples=580 input_us=9.800 encode_us=2.147 commit_wait_us=193.962 output_us=1.010 gpu_us=38.822
+profile trial=2 mode=both BITWISE PASS (1221613 bytes)
+mode=cpu step=600
+process_cpu_seconds=0.551238
+profile.steps=580
+profile.gather_ns=10548000
+profile.bind_ns=4443000
+profile.forward_ns=189374000
+profile.backward_ns=191702000
+profile.optimizer_ns=29221000
+profile.output_ns=89000
+profile.check_ns=14658000
+profile.other_ns=21023000
+profile trial=2 mode=cpu BITWISE PASS (1221613 bytes)
+mode=both step=600
+process_cpu_seconds=0.269625
+metal.forward=completed tile=1 device=Apple M5
+metal.dw1=completed tile=4 device=Apple M5
+profile.steps=580
+profile.gather_ns=10690000
+profile.bind_ns=4440000
+profile.forward_ns=148565000
+profile.backward_ns=131258000
+profile.optimizer_ns=30744000
+profile.output_ns=90000
+profile.check_ns=14732000
+profile.other_ns=21151000
+dispatch.dw1 samples=580 input_us=5.824 encode_us=1.998 commit_wait_us=171.397 output_us=7.145 gpu_us=17.215
+dispatch.forward samples=580 input_us=9.660 encode_us=2.081 commit_wait_us=205.857 output_us=1.014 gpu_us=38.770
+profile trial=3 mode=both BITWISE PASS (1221613 bytes)
+mode=cpu step=600
+process_cpu_seconds=0.551403
+profile.steps=580
+profile.gather_ns=10557000
+profile.bind_ns=4441000
+profile.forward_ns=189668000
+profile.backward_ns=191760000
+profile.optimizer_ns=29619000
+profile.output_ns=96000
+profile.check_ns=14706000
+profile.other_ns=21093000
+profile trial=3 mode=cpu BITWISE PASS (1221613 bytes)
+mode=postfix step=600
+process_cpu_seconds=0.366042
+metal.forward=completed tile=1 device=Apple M5
+metal.dw1=completed tile=4 device=Apple M5
+profile.steps=580
+profile.gather_ns=10737000
+profile.bind_ns=4473000
+profile.forward_ns=190480000
+profile.backward_ns=185816000
+profile.optimizer_ns=30664000
+profile.output_ns=81000
+profile.check_ns=14787000
+profile.other_ns=21262000
+dispatch.dw1 samples=580 input_us=5.898 encode_us=2.064 commit_wait_us=180.005 output_us=7.076 gpu_us=17.736
+dispatch.forward samples=580 input_us=9.697 encode_us=2.088 commit_wait_us=202.076 output_us=1.031 gpu_us=38.241
+profile trial=3 mode=postfix BITWISE PASS (1221613 bytes)
+median us/step cpu postfix both
+gather 18.2 18.14 18.43
+bind 7.66 7.64 7.66
+forward 327.01 328.41 247.68
+backward 330.62 320.37 218.93
+optimizer 51.07 52.98 53.01
+output 0.17 0.14 0.17
+check 25.36 25.49 25.51
+other 36.37 36.66 36.91

@@ -356,3 +356,207 @@ make profile-training
 make check-resume
 for run in 1 2 3; do make check-mnist || exit 1; done
 ```
+
+## Experimental Metal training on Apple Silicon
+
+Run `make metal-export` in Docker, then run the following in the same
+checkout on macOS with Xcode command line tools and Python 3. Use the
+uncompressed dataset in `models/mnist` or pass its directory to the script.
+
+```sh
+(set -o pipefail; (make metal-training && python3 -u tools/compare-metal-training.py) 2>&1 | tee build/metal-training-tile4.log)
+```
+
+The Mac executable defaults to CPU. The comparison enables
+`MT_TRAIN_METAL=1` for the MLP first-layer weight gradient only, with
+batch size 100, 784 inputs and 128 hidden units. The synchronous dispatch
+copies X and dY into reusable shared buffers and copies the result back.
+All other operations, including optimizer updates, stay on CPU.
+
+The first Apple M5 run with one output per thread matched CPU checkpoints
+at steps 1, 613 and 3000, including resume from 137 to 613. Both reached
+97.75% accuracy. Median epoch times for epochs 2–5 were 0.676864 s on CPU
+and 0.654870 s with Metal (1.034x in one paired run).
+
+The script compares CPU (tile 0), one output per GPU thread (tile 1)
+and a 4×4 block per GPU thread (tile 4, selected by `MT_TRAIN_TILE=4`).
+Each GPU process must report completion with the requested kernel.
+The tiled path checks steps 1 and 613 and resume from 137 to 613.
+All three paths then run five epochs three times in rotating order,
+serially. Each final checkpoint must match the first CPU run byte for
+byte. Temporary checkpoints are removed on exit. Speedups use the median
+of three per-run medians over epochs 2–5 to exclude shader compilation.
+
+On Apple M5 the three-run median epoch times were 679.389 ms on CPU,
+658.276 ms for tile 1 and 645.717 ms for tile 4. All nine runs produced
+identical final checkpoints and 97.75% accuracy. Tile 4 was fastest in
+each trial and is now the default when Metal is enabled. Set
+`MT_TRAIN_TILE=1` to repeat the scalar GPU path.
+
+### First-layer forward experiment
+
+```sh
+(set -o pipefail; (make metal-training && python3 -u tools/compare-metal-training.py --forward) 2>&1 | tee build/metal-training-forward.log)
+```
+
+This variant compares CPU, tiled backward only and both passes on Metal.
+The last mode adds `MT_TRAIN_FORWARD=1` to `MT_TRAIN_METAL=1` and checks
+for both dispatch messages. The first-layer product X Wᵀ uses four FP32
+accumulators per output and the same pairwise reduction as AArch64 NEON.
+The same shape is also dispatched during evaluation. Forward and backward
+reuse the three shared buffers, with separate copies and waits per pass.
+The second layer, nonlinearities, loss and optimizer remain on CPU.
+
+On Apple M5, median epoch times were 678.714 ms on CPU, 645.085 ms
+with tiled backward only and 574.951 ms with both passes on Metal.
+Both passes together gave a 1.180× speedup over CPU. All nine loss
+histories and final checkpoints matched, with 97.75% accuracy.
+
+### Forward tiling experiment
+
+```sh
+(set -o pipefail; (make metal-training && python3 -u tools/compare-metal-training.py --forward-tile) 2>&1 | tee build/metal-training-forward-tile2.log)
+```
+
+The three modes are CPU, both passes with one forward output per thread
+(`both`) and both passes with a 2×2 forward tile (`both2`). The latter
+sets `MT_TRAIN_FORWARD_TILE=2` to reuse two input rows and two weight rows
+across four outputs. Both Metal modes keep the 4×4 backward kernel.
+
+On Apple M5 the three-run medians were 677.391 ms on CPU, 571.296 ms
+with one output per forward thread and 571.072 ms with 2×2 tiles.
+The 0.224 ms difference was smaller than run-to-run variation. Both
+GPU modes matched CPU loss histories and checkpoints. Keep the single
+output as the forward default.
+
+### Training phase and dispatch timings
+
+```sh
+(set -o pipefail; (make metal-training && python3 -u tools/compare-metal-training.py --profile) 2>&1 | tee build/metal-training-profile.log)
+```
+
+Each process trains 600 batches. The first 20 warm up the runtime.
+The script compares each checkpoint with an untimed CPU run and prints
+median phase times over three runs per mode. With `MT_TRAIN_PROFILE=1`
+the runtime also reports mean microseconds per dispatch over the same
+580 batches for each direction. Host intervals cover input copies, command
+encoding, commit through completion and output copy. GPU timestamps
+measure command buffer execution within the commit and wait interval.
+Do not add GPU time to the host intervals. The phase timers already
+include the dispatches.
+
+On Apple M5 with one output per forward thread and 4×4 backward tiles,
+median measured time was 879.533 µs per training step. The two dispatches
+together spent 382.733 µs in commit and wait, including 57.356 µs of GPU
+execution. Copies took 22.928 µs and encoding 4.103 µs. These are separate
+medians of per-run totals. The gap includes scheduling and driver overhead
+and does not measure CPU wake-up latency alone.
+
+### Waiting and state validation
+
+On Apple M5, polling for up to 200 µs detected completion on only 111 of
+3,480 measured dispatches. Median epoch time rose from 615.660 ms with
+blocking waits to 836.458 ms with polling. Median process CPU time rose
+from 2.281 s to 3.581 s. The polling experiment was removed.
+
+AArch64 NEON checks proposed state in groups of 16 FP32 elements. Shifting
+out the sign bit puts all infinities and NaNs at or above 0xff000000 in
+unsigned order. A maximum reduction checks every lane. Short inputs and
+tails use the scalar check. The session still validates before swapping
+state banks.
+
+```sh
+(set -o pipefail; (make metal-training-finite && python3 -u tools/compare-metal-training.py --finite) 2>&1 | tee build/metal-training-finite.log)
+```
+
+The CPU and `both` modes use NEON validation. The `scalar_check` mode
+uses the same Metal kernels as `both` and links a separate storage object
+built with `MT_DISABLE_FINITE_NEON`. Compare the two Metal modes for
+validation cost. The script runs full training followed by phase profiling.
+
+On Apple M5 the median validation time dropped from 87.83 to 25.33 µs
+per step. Median epoch time with both Metal passes dropped from 574.877
+to 535.756 ms. CPU with NEON validation took 639.435 ms per epoch.
+All nine full runs reached 97.75% accuracy and all 20 checkpoint
+comparisons passed.
+
+### Adam gradient transpose
+
+The first-layer weight update reads a gradient with row stride 1 and
+column stride 128. AArch64 NEON now loads four adjacent rows at each
+of four columns and transposes the block in registers before running
+the same FP32 update. This applies to fused Adam and AdamW with unit
+row stride, column stride at least four and width divisible by four.
+Remaining rows and other layouts use the previous loops.
+
+```sh
+(set -o pipefail; (make metal-training-adam && python3 -u tools/compare-metal-training.py --adam) 2>&1 | tee build/metal-training-adam.log)
+```
+
+The `gather` executable disables only the register transpose with
+`MT_DISABLE_ADAM_TRANSPOSE`. Compare it with `both` for the effect on
+the optimizer phase and on elapsed epoch time. Both use blocking Metal
+dispatches and NEON validation. The CPU baseline also uses the transpose.
+
+On Apple M5 the register transpose reduced median optimizer time from
+89.46 to 53.09 µs per step and median epoch time from 536.516 to
+511.424 ms. CPU with the same transpose took 617.720 ms. All nine
+runs had identical loss histories and 97.75% accuracy. All 20 checkpoint
+comparisons passed.
+
+### Specialized training expressions
+
+A trace of the MNIST MLP showed four frequent postfix sequences running
+through the general interpreter. The CPU runtime now recognizes rank-2
+row bias addition, exp(-x), scalar plus contiguous input and the SiLU
+gradient sequence. The gradient path requires the same denominator slot
+in both divisions and retains the original arithmetic order. Other
+layouts and instruction sequences still use the existing dispatch.
+
+Run `python3 tests/test-fusion-native.py` in Docker to compare bytes
+against the interpreter, including similar expressions that must fall
+back. After export, run the following on macOS.
+
+```sh
+(set -o pipefail; (make metal-training-fusion && python3 -u tools/compare-metal-training.py --fusion) 2>&1 | tee build/metal-training-fusion.log)
+```
+
+The `postfix` executable disables only these four specializations with
+`MT_DISABLE_TRAIN_FUSION`. Compare it with `both` to measure the effect
+on forward and backward times with the same Metal kernels. The CPU
+baseline also uses the specialized loops.
+
+The Apple M5 [baseline summary](../benches/baseline/metal-training-fusion/summary.json)
+and [log](../benches/baseline/metal-training-fusion/benchmark.log) record
+519.532 ms per epoch for CPU, 512.914 ms for Metal with the previous
+interpreter and 403.903 ms for Metal with the four specialized loops.
+All nine runs produced identical losses and 97.75% test accuracy. All 20
+checkpoint comparisons passed.
+
+### Keep verified training checkpoints
+
+After `make metal-export` in Docker, run on the Mac from the same checkout.
+
+```sh
+(set -o pipefail; (make metal-training && python3 -u tools/compare-metal-training.py --keep-checkpoints models/checkpoints) 2>&1 | tee build/metal-training-resume10.log)
+```
+
+This creates a fresh `mnist-mlp-*` directory inside the requested parent
+and prints its path. The training processes run serially. The script keeps
+`epoch-05.bin` after matching the full CPU and Metal checkpoints at step
+3000. It resumes that file on Metal for five more epochs and keeps
+`epoch-10.bin` after matching uninterrupted CPU and Metal runs at step
+6000. Both files include the Adam state. The epoch argument for subsequent
+`--resume` runs is the target total, including epochs already completed.
+
+In the Apple M5 run, training loss fell from 0.280839 at epoch 1 to
+0.042290 at epoch 5 and 0.015304 at epoch 10. Test accuracy increased
+from 97.75% at epoch 5 to 97.97% at epoch 10. Uninterrupted training
+took 5.220 s on CPU and 4.071 s with Metal, summing the ten epoch timers.
+The Mac CPU and Metal files matched byte for byte at both steps. Metal
+resume from 3000 to 6000 also matched uninterrupted training.
+
+Both Mac checkpoints loaded on Linux AArch64 with the same test accuracy.
+Resuming the Mac step-3000 file on Linux CPU produced 97.97% at step 6000
+but differed from the Mac result by up to 2.56e-6 in absolute parameter
+value. For byte-for-byte reproduction, use the same host and build.

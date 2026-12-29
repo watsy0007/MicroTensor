@@ -89,3 +89,37 @@ $(MP)/metal-%.o: native/metal_%.m native/metal_%.h native/metal_runtime.m native
 	$(METAL_CC) -arch arm64 -O3 -Wall -Wextra -fobjc-arc -Inative -MMD -MP -c $< -o $@
 $(MP)/metal-%-test: tools/metal_%_test.c $(MP)/metal-%.o native/metal_%.h native/metal_runtime.h $(MP)/config
 	$(METAL_CC) -arch arm64 -O3 -Wall -Wextra -Inative $(filter %.c %.o,$^) -framework Foundation -framework Metal -o $@
+
+# Build both training paths in the same executable for paired comparisons.
+ifneq ($(filter metal-export,$(MAKECMDGOALS)),)
+$(eval $(call hs_export,$(MO)/train-mnist.c,TrainMNIST))
+endif
+metal-export: $(MO)/train-mnist.c
+.PHONY: metal-training
+metal-training: $(MO)/train-mnist
+$(MP)/train-mnist.o: $(MO)/train-mnist.c $(STORAGE_H) native/training_io.h native/mnist.h native/clock.h $(MP)/config
+	$(METAL_CC) $(METAL_FLAGS) $(foreach h,$(filter %.h,$^),-include $(h)) -c $< -o $@
+$(MP)/metal-training.o: native/metal_training.m native/clock.h $(MP)/config
+	$(METAL_CC) -arch arm64 -O3 -Wall -Wextra -fobjc-arc -c $< -o $@
+TRAIN_NATIVE := $(addprefix $(MP)/,storage.o session.o kernels.o training_io.o mnist.o)
+$(TRAIN_NATIVE): $(MP)/%.o: native/%.c $(MP)/config
+	$(METAL_CC) $(METAL_FLAGS) -ffp-contract=off -DMT_TRAIN_METAL -MMD -MP -c $< -o $@
+TRAIN_OBJECTS := $(MP)/train-mnist.o $(TRAIN_NATIVE) $(MP)/clock.o $(MP)/metal-training.o $(METAL_RTS)
+.PHONY: metal-training-finite
+metal-training-finite: metal-training $(MO)/train-mnist-scalar-check
+$(MP)/storage-scalar-check.o: native/storage.c $(MP)/config
+	$(METAL_CC) $(METAL_FLAGS) -ffp-contract=off -DMT_TRAIN_METAL -DMT_DISABLE_FINITE_NEON -MMD -MP -c $< -o $@
+$(MO)/train-mnist: $(TRAIN_OBJECTS)
+$(MO)/train-mnist-scalar-check: $(subst /storage.o,/storage-scalar-check.o,$(TRAIN_OBJECTS))
+.PHONY: metal-training-adam
+metal-training-adam: metal-training $(MO)/train-mnist-gather
+$(MP)/storage-gather.o: native/storage.c $(MP)/config
+	$(METAL_CC) $(METAL_FLAGS) -ffp-contract=off -DMT_TRAIN_METAL -DMT_DISABLE_ADAM_TRANSPOSE -MMD -MP -c $< -o $@
+$(MO)/train-mnist-gather: $(subst /storage.o,/storage-gather.o,$(TRAIN_OBJECTS))
+.PHONY: metal-training-fusion
+metal-training-fusion: metal-training $(MO)/train-mnist-postfix
+$(MP)/storage-postfix.o: native/storage.c $(MP)/config
+	$(METAL_CC) $(METAL_FLAGS) -ffp-contract=off -DMT_TRAIN_METAL -DMT_DISABLE_TRAIN_FUSION -MMD -MP -c $< -o $@
+$(MO)/train-mnist-postfix: $(subst /storage.o,/storage-postfix.o,$(TRAIN_OBJECTS))
+$(MO)/train-mnist $(MO)/train-mnist-scalar-check $(MO)/train-mnist-gather $(MO)/train-mnist-postfix:
+	$(METAL_CC) $(METAL_FLAGS) $^ -framework Foundation -framework Metal -lm -o $@

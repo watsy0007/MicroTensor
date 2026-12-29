@@ -6,11 +6,43 @@ static int64_t offset(int64_t i, int64_t rank, const int64_t *dims, const int64_
     int64_t o=0; for(int64_t d=rank;d-->0;) { o+=(i%dims[d])*st[d]; i/=dims[d]; } return o;
 }
 /* Match the existing postfix IR once per invocation, not per element.
- * Only contiguous/scalar leaves are specialized; all other layouts fall back. */
+ * Specialize contiguous and scalar leaves and rank-2 row bias. */
 #ifndef MT_DISABLE_FUSION374
-static int fast_fuse(float *out,const float *const *slots,int64_t n,int64_t w,const int64_t *code,int64_t count) {
+static int fast_fuse(float *out,const float *const *slots,int64_t n,int64_t w,const int64_t *dims,const int64_t *code,int64_t count) {
     #define OP(j) code[(j)*w]
     #define ID(j) code[(j)*w+1]
+#ifndef MT_DISABLE_TRAIN_FUSION
+    if (count == 3 && OP(0) == 9 && OP(1) == 1 && OP(2) == 2) {
+        const float *x = slots[ID(0)];
+        for (int64_t i = 0; i < n; ++i) out[i] = expf(-x[i]);
+        return 1;
+    }
+    if (count == 3 && OP(0) == 10 && OP(1) == 9 && OP(2) == 5 && n > 0) {
+        const float scalar = slots[ID(0)][0], *x = slots[ID(1)];
+        for (int64_t i = 0; i < n; ++i) out[i] = scalar + x[i];
+        return 1;
+    }
+    if (count == 3 && w == 4 && OP(0) == 9 && OP(1) == 0 && OP(2) == 5
+        && code[w+2] == 0 && code[w+3] == 1 && dims[1] > 0 && n % dims[1] == 0) {
+        const float *x = slots[ID(0)], *bias = slots[ID(1)];
+        const int64_t cols = dims[1];
+        for (int64_t i = 0; i < n; i += cols)
+            for (int64_t j = 0; j < cols; ++j) out[i+j] = x[i+j] + bias[j];
+        return 1;
+    }
+    // SiLU backward. Preserve both divisions and both negations in the IR.
+    if (count == 11 && OP(0) == 9 && OP(1) == 9 && OP(2) == 8
+        && OP(3) == 9 && OP(4) == 9 && ID(1) == ID(4) && OP(5) == 8
+        && OP(6) == 1 && OP(7) == 9 && OP(8) == 7 && OP(9) == 1 && OP(10) == 5) {
+        const float *up = slots[ID(0)], *den = slots[ID(1)];
+        const float *prod = slots[ID(3)], *e = slots[ID(7)];
+        for (int64_t i = 0; i < n; ++i)
+            out[i] = up[i] / den[i] + (-((-(prod[i] / den[i])) * e[i]));
+        return 1;
+    }
+#else
+    (void)dims;
+#endif
     if ((count==7 || count==9) && OP(0)==9 && OP(1)==10 && OP(2)==9 && ID(0)==ID(2)
         && OP(3)==1 && OP(4)==2 && OP(5)==5 && OP(6)==8
         && (count==7 || (OP(7)==9 && OP(8)==7))) {
@@ -38,7 +70,7 @@ static int fast_fuse(float *out,const float *const *slots,int64_t n,int64_t w,co
 void mt_fuse_slots(float *out,const float *const *slots,int64_t n,int64_t rank,const int64_t *dims,const int64_t *code,int64_t count,float *stack) {
     int64_t width=rank+2;
 #ifndef MT_DISABLE_FUSION374
-    if(fast_fuse(out,slots,n,width,code,count)) return;
+    if(fast_fuse(out,slots,n,width,dims,code,count)) return;
 #endif
     for(int64_t i=0;i<n;i++) { int64_t sp=0;
         for(int64_t j=0;j<count;j++) { const int64_t *p=code+j*width; float b;
@@ -60,6 +92,11 @@ void mt_fuse_slots(float *out,const float *const *slots,int64_t n,int64_t rank,c
 }
 
 #include "session.h"
+#ifdef MT_TRAIN_METAL
+#include <stdlib.h>
+#include <string.h>
+void mt_metal_mnist_forward(float *, const float *, const float *);
+#endif
 #if defined(__aarch64__) && defined(__ARM_NEON)
 #include <arm_neon.h>
 #endif
@@ -139,6 +176,15 @@ int mt_storage_gemm4_available(int64_t m,int64_t k) {
 #endif
 }
 void mt_matmul13(float *out,const float *a,const float *b,int64_t m,int64_t k,int64_t n,int64_t ar,int64_t ac,int64_t br,int64_t bc) {
+#ifdef MT_TRAIN_METAL
+    if (m == 100 && k == 784 && n == 128 && ar == k && ac == 1 && br == 1 && bc == k) {
+        const char *metal = getenv("MT_TRAIN_METAL"), *forward = getenv("MT_TRAIN_FORWARD");
+        if (metal && !strcmp(metal, "1") && forward && !strcmp(forward, "1")) {
+            mt_metal_mnist_forward(out, a, b);
+            return;
+        }
+    }
+#endif
     if(m>0 && ac==1 && br==1) {
         int64_t i=0;
 #ifndef MT_DISABLE_GEMM4
@@ -163,7 +209,22 @@ void mt_matmul13(float *out,const float *a,const float *b,int64_t m,int64_t k,in
 }
 
 int64_t mt_all_finite(const float *xs, int64_t n) {
-    for (int64_t i = 0; i < n; ++i)
+    int64_t i = 0;
+#if defined(__aarch64__) && defined(__ARM_NEON) && !defined(MT_DISABLE_FINITE_NEON)
+    // Shift out the sign. An all-ones exponent sorts above every finite FP32.
+    if (n >= 16) {
+        uint32x4_t a = vdupq_n_u32(0), b = a, c = a, d = a;
+        for (; i <= n - 16; i += 16) {
+            a = vmaxq_u32(a, vshlq_n_u32(vreinterpretq_u32_f32(vld1q_f32(xs+i)), 1));
+            b = vmaxq_u32(b, vshlq_n_u32(vreinterpretq_u32_f32(vld1q_f32(xs+i+4)), 1));
+            c = vmaxq_u32(c, vshlq_n_u32(vreinterpretq_u32_f32(vld1q_f32(xs+i+8)), 1));
+            d = vmaxq_u32(d, vshlq_n_u32(vreinterpretq_u32_f32(vld1q_f32(xs+i+12)), 1));
+        }
+        if (vmaxvq_u32(vmaxq_u32(vmaxq_u32(a,b), vmaxq_u32(c,d))) >= UINT32_C(0xff000000))
+            return 0;
+    }
+#endif
+    for (; i < n; ++i)
         if (!isfinite(xs[i])) return 0;
     return 1;
 }
@@ -195,6 +256,26 @@ void mt_adaptive(float *out, int64_t n, const float *w, const float *lr,
     }
 }
 
+#if defined(__aarch64__) && defined(__ARM_NEON)
+static inline void adam4(float *out, float *m, float *v, const float *w,
+                         const float *old_m, const float *old_v, float32x4_t x,
+                         float ca, float cb, float b1, float u1, float b2, float u2,
+                         float lr, float eps, float wd, float scale) {
+    float32x4_t mi = vaddq_f32(vmulq_n_f32(vld1q_f32(old_m), b1),
+                               vmulq_n_f32(x, u1));
+    float32x4_t vi = vaddq_f32(vmulq_n_f32(vld1q_f32(old_v), b2),
+                               vmulq_n_f32(vmulq_f32(x,x), u2));
+    float32x4_t denom = vaddq_f32(vsqrtq_f32(vdivq_f32(vi, vdupq_n_f32(cb))),
+                                  vdupq_n_f32(eps));
+    float32x4_t direction = vdivq_f32(vdivq_f32(mi, vdupq_n_f32(ca)), denom);
+    float32x4_t base = vld1q_f32(w);
+    if (wd) base = vmulq_n_f32(base, scale);
+    vst1q_f32(m, mi);
+    vst1q_f32(v, vi);
+    vst1q_f32(out, vsubq_f32(base, vmulq_n_f32(direction, lr)));
+}
+#endif
+
 // Direct outputs are distinct from each other and all inputs. The gradient
 // may be a transpose. Keep the same FP32 operations as the separate loops.
 void mt_adam_step(float *restrict out, float *restrict m, float *restrict v,
@@ -204,7 +285,31 @@ void mt_adam_step(float *restrict out, float *restrict m, float *restrict v,
                   float b1, float u1, float b2, float u2,
                   float lr, float eps, float wd) {
     const float ca = *a, cb = *b, scale = 1.0f - lr * wd;
-    for (int64_t row = 0; row < n / cols; ++row) {
+    int64_t row = 0;
+#if defined(__aarch64__) && defined(__ARM_NEON) && !defined(MT_DISABLE_ADAM_TRANSPOSE)
+    // Read four adjacent rows of a transposed gradient per load.
+    if (rs == 1 && cs >= 4 && cols % 4 == 0 && cols > 0) {
+        for (; row + 4 <= n / cols; row += 4) {
+            for (int64_t j = 0; j < cols; j += 4) {
+                const float *p = grad + row + j * cs;
+                float32x4x2_t lo = vtrnq_f32(vld1q_f32(p), vld1q_f32(p+cs));
+                float32x4x2_t hi = vtrnq_f32(vld1q_f32(p+2*cs), vld1q_f32(p+3*cs));
+                float32x4_t x[4] = {
+                    vcombine_f32(vget_low_f32(lo.val[0]), vget_low_f32(hi.val[0])),
+                    vcombine_f32(vget_low_f32(lo.val[1]), vget_low_f32(hi.val[1])),
+                    vcombine_f32(vget_high_f32(lo.val[0]), vget_high_f32(hi.val[0])),
+                    vcombine_f32(vget_high_f32(lo.val[1]), vget_high_f32(hi.val[1]))
+                };
+                for (int r = 0; r < 4; ++r) {
+                    int64_t i = (row+r)*cols + j;
+                    adam4(out+i, m+i, v+i, w+i, old_m+i, old_v+i, x[r],
+                          ca, cb, b1, u1, b2, u2, lr, eps, wd, scale);
+                }
+            }
+        }
+    }
+#endif
+    for (; row < n / cols; ++row) {
         const float *g = grad + row * rs;
         int64_t j = 0;
 #if defined(__aarch64__) && defined(__ARM_NEON)
@@ -213,18 +318,8 @@ void mt_adam_step(float *restrict out, float *restrict m, float *restrict v,
             const float *p = g + j * cs;
             float32x4_t x = cs == 1 ? vld1q_f32(p)
                 : (float32x4_t){p[0], p[cs], p[2*cs], p[3*cs]};
-            float32x4_t mi = vaddq_f32(vmulq_n_f32(vld1q_f32(old_m+i), b1),
-                                       vmulq_n_f32(x, u1));
-            float32x4_t vi = vaddq_f32(vmulq_n_f32(vld1q_f32(old_v+i), b2),
-                                       vmulq_n_f32(vmulq_f32(x,x), u2));
-            float32x4_t denom = vaddq_f32(vsqrtq_f32(vdivq_f32(vi, vdupq_n_f32(cb))),
-                                          vdupq_n_f32(eps));
-            float32x4_t direction = vdivq_f32(vdivq_f32(mi, vdupq_n_f32(ca)), denom);
-            float32x4_t base = vld1q_f32(w+i);
-            if (wd) base = vmulq_n_f32(base, scale);
-            vst1q_f32(m+i, mi);
-            vst1q_f32(v+i, vi);
-            vst1q_f32(out+i, vsubq_f32(base, vmulq_n_f32(direction, lr)));
+            adam4(out+i, m+i, v+i, w+i, old_m+i, old_v+i, x,
+                  ca, cb, b1, u1, b2, u2, lr, eps, wd, scale);
         }
 #endif
         for (; j < cols; ++j) {

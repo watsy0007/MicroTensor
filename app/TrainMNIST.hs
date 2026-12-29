@@ -179,7 +179,8 @@ describe compiler name = do
     report ("model=" ++ name ++ " batch=" ++ show size)
     mapM_ (\(k,v) -> report ("plan." ++ k ++ "=" ++ show v)) (inspect (trainingProgram compiler name))
 
-profile compiler root name steps path = do
+profile compiler root name steps path warmup = do
+    unless (steps > warmup) (error "profile requires measured steps after warmup")
     unless (steps > 0 && steps <= batches) (error "profile steps must be in [1,600]")
     let (_,_,initial) = config name
         add (k,a) (_,b) = (k,a+b)
@@ -196,12 +197,12 @@ profile compiler root name steps path = do
                     r <- profileBuffers now session [("x",x),("y",y)]
                     let sample = ("gather",end-start):snd (require r)
                         totals = if null acc then sample else zipWith add acc sample
-                    force totals `seq` return totals
+                    force totals `seq` return (if i < warmup then [] else totals)
             totals <- foldM measure [] [0..steps-1]
             saved <- saveCheckpoint session path (checkpointTag name)
             unless (require saved == fromIntegral steps) (error "profile step mismatch")
             return totals
-    report ("profile.steps=" ++ show steps)
+    report ("profile.steps=" ++ show (steps-warmup))
     mapM_ (\(k,v) -> report ("profile." ++ k ++ "_ns=" ++ show v)) (require result)
 
 checkpointTag name = "mnist-v1/" ++ name ++ "/shuffle-v1/12345"
@@ -215,7 +216,8 @@ main = do
             _ -> (compile,argv)
     case args of
         ["--inspect",name] -> describe compiler name
-        ["--profile",root,name,n,path] -> profile compiler root name (read n :: Int) path
+        ["--profile",root,name,n,path] -> profile compiler root name (read n :: Int) path 0
+        ["--profile-warm",root,name,n,path] -> profile compiler root name (read n :: Int) path 20
         root:name:n:xs -> case reads n of
             [(epochs,"")] | epochs > 0 && epochs <= maxBound `div` batches ->
                 run compiler root name epochs (options (Options Nothing Nothing Nothing) xs)

@@ -91,6 +91,13 @@ main = do
         step s [] >>= reject
         parameters s
     unless (ok guarded == initial) (error "partial update")
+    -- One infinite gradient in the second SIMD block must reject the whole step.
+    let wide = [("w",[33]),("b",[1])]
+        start = [("w",replicate 31 1 ++ [0,1]),("b",[0])]
+    unchanged <- withSession (ok (compileSGD 1 wide [] singular)) start $ \s -> do
+        step s [] >>= reject
+        parameters s
+    unless (ok unchanged == start) (error "partial vector update")
     -- Rectangular weight matrix, two output channels and broadcast bias.
     let dims = [("w",[2,3]),("b",[2])]
         dataDims = [("x",[2,3]),("y",[2,2])]

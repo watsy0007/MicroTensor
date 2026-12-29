@@ -1,0 +1,46 @@
+{
+  "device": "Apple M5",
+  "model": "MNIST MLP",
+  "batch_size": 100,
+  "epochs": 5,
+  "epoch_losses": [
+    0.28083854959656795,
+    0.11472308528299133,
+    0.07568475761916488,
+    0.05578283503341178,
+    0.04228954445105046
+  ],
+  "correct_out_of_10000": 9775,
+  "bitwise_comparisons": 20,
+  "command": "python3 -u tools/compare-metal-training.py --fusion",
+  "method": "Median of three per-run medians for epochs 2 through 5",
+  "modes": {
+    "cpu": {
+      "run_median_s": [
+        0.519454,
+        0.519532,
+        0.5212365
+      ],
+      "median_epoch_s": 0.519532,
+      "images_per_second": 115488.6
+    },
+    "postfix": {
+      "run_median_s": [
+        0.5097765,
+        0.512914,
+        0.514185
+      ],
+      "median_epoch_s": 0.512914,
+      "images_per_second": 116978.7
+    },
+    "both": {
+      "run_median_s": [
+        0.399631,
+        0.403903,
+        0.4050365
+      ],
+      "median_epoch_s": 0.403903,
+      "images_per_second": 148550.5
+    }
+  }
+}

@@ -3,13 +3,13 @@
 #include <string.h>
 
 // Compare every output bit across vector boundaries and gradient layouts.
-static void check_adam(int cols, int rs, int cs, float wd) {
-    int n = 3 * cols;
-    float w[27], m[27], v[27], grad[64];
-    float ref[3][27], actual[3][27];
+static void check_adam(int rows, int cols, int rs, int cs, float wd) {
+    int n = rows * cols;
+    float w[99], m[99], v[99], grad[128];
+    float ref[3][99], actual[3][99];
     float b1 = 0.9f, b2 = 0.999f, u1 = 1-b1, u2 = 1-b2;
     float a = 0.19f, b = 0.001999f, rate = 0.002f, eps = 1e-8f, one = 1;
-    for (int i = 0; i < 64; ++i) grad[i] = (i%19-9) / 13.0f;
+    for (int i = 0; i < 128; ++i) grad[i] = (i%19-9) / 13.0f;
     for (int i = 0; i < n; ++i) {
         w[i] = (i-12) / 17.0f;
         m[i] = (i-3) / 21.0f;
@@ -24,11 +24,34 @@ static void check_adam(int cols, int rs, int cs, float wd) {
         assert(memcmp(ref[i],actual[i],n*sizeof(float)) == 0);
 }
 
+static void check_finite(void) {
+    const uint32_t good[] = {0, 0x80000000, 1, 0x807fffff, 0x7f7fffff, 0xff7fffff};
+    const uint32_t bad[] = {0x7f800000, 0xff800000, 0x7fc00000, 0xff800001};
+    float buf[67], *xs = buf + 1;
+    for (int n = 0; n <= 65; ++n) {
+        for (int i = 0; i < n; ++i) memcpy(xs+i, &good[i%6], sizeof(float));
+        memcpy(xs+n, bad, sizeof(float));
+        assert(mt_all_finite(xs, n));
+        for (int i = 0; i < n; ++i) {
+            for (int j = 0; j < 4; ++j) {
+                memcpy(xs+i, &bad[j], sizeof(float));
+                assert(!mt_all_finite(xs, n));
+            }
+            memcpy(xs+i, &good[i%6], sizeof(float));
+        }
+    }
+}
+
 int main(void) {
+ check_finite();
  for (int cols = 1; cols <= 9; ++cols) {
-     check_adam(cols,cols,1,0);
-     check_adam(cols,1,3,0.01f);
-     check_adam(cols,0,0,0);
+     check_adam(3,cols,cols,1,0);
+     check_adam(3,cols,1,3,0.01f);
+     check_adam(3,cols,0,0,0);
+     for (int rows = 4; rows <= 11; ++rows) {
+         check_adam(rows,cols,1,rows,0);
+         check_adam(rows,cols,1,rows+2,0.01f);
+     }
  }
  float a[]={1,2,3,4,5}, w[]={1,2,3,4,5,5,4,3,2,1}, out[5], stack[3];
  mt_matmul13(out,a,w,1,5,2,5,1,1,5); assert(out[0]==55 && out[1]==35);
