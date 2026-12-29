@@ -1,3 +1,4 @@
+#include "metal_training.h"
 #include "storage.h"
 #include "training_silu_index.h"
 #include <assert.h>
@@ -110,7 +111,26 @@ static void check_training_optimizer(void) {
     assert(p[0][7*784+3] == 1 && *p[4] == 0 && *p[5] == 0);
 }
 
+static void check_forward_tiles(void) {
+    const int batches[] = {50, 100, 200}, widths[] = {128, 256, 512};
+    const int expected[3][3] = {{1, 2, 2}, {1, 2, 2}, {2, 2, 2}};
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            int b = batches[i], h = widths[j];
+            assert(mt_mnist_forward_tile(b, h, NULL) == expected[i][j]);
+            assert(mt_mnist_forward_tile(b, h, "auto") == expected[i][j]);
+            assert(mt_mnist_forward_tile(b, h, "1") == 1);
+            assert(mt_mnist_forward_tile(b, h, "2") == 2);
+            assert(mt_mnist_forward_tile(b, h, "4") == 4);
+        }
+    }
+    assert(mt_mnist_forward_tile(100, 1024, NULL) == 1);
+    assert(mt_mnist_forward_tile(51, 512, NULL) == 1);
+    assert(mt_mnist_forward_tile(200, 512, "invalid") == 1);
+}
+
 int main(void) {
+ check_forward_tiles();
  check_finite();
  check_training_backward();
  check_training_optimizer();

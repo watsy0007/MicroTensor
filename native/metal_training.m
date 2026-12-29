@@ -59,11 +59,10 @@ static void prepareRuntime(void) {
     if (profile) atexit(reportTimes);
     const char *mode = getenv("MT_TRAIN_TILE");
     const char *size = getenv("MT_TRAIN_FORWARD_TILE");
-    int ft = size && !strcmp(size, "4") ? 4 : size && !strcmp(size, "2") ? 2 : 1;
+    int ft = mt_mnist_forward_tile(mt_training_batch(), mt_training_width(), size);
     int bt = mode && !strcmp(mode, "1") ? 1 : 4;
     runtime = [[MTTrainingRuntime alloc] initWithForwardTile:ft backwardTile:bt];
-    if (ft == 4 || (ft == 2 && mt_training_single_enabled()))
-        fprintf(stderr, "metal.forward_tile=%d\n", runtime.forwardTile);
+    fprintf(stderr, "metal.forward_tile=%d\n", runtime.forwardTile);
     const char *table = getenv("MT_TRAIN_SILU_TABLE");
     if (table && *table && mlp && !strcmp(mlp, "1")) {
         NSData *data = [NSData dataWithContentsOfFile:[NSString stringWithUTF8String:table]];

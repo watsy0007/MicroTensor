@@ -1088,3 +1088,69 @@ Tile 2 won all three trials at widths 256 and 512 and at width 128 with
 batch 200. The two smaller width-128 cases had mixed trial results.
 The default remains tile 1. At width 128 and batch 100 its throughput
 was 6.9% below the M13.8 run, so use paired trials for tile comparisons.
+
+### M13.10 Automatic forward tile selection
+
+The Metal runtime selects the first projection kernel once at startup.
+With `MT_TRAIN_FORWARD_TILE` unset or set to `auto`, it uses the M13.9 M5
+results for the nine supported shapes. At width 128, batches 50 and 100
+use 1×1 and batch 200 uses 2×2. Widths 256 and 512 use 2×2 at all three
+batches. Explicit values 1, 2 and 4 select the corresponding kernel.
+The runtime reports `metal.forward_tile` even in profile and paused runs.
+
+Run `make check-training-shapes test-training` in Docker to check the
+schedules and selection table. With the M13.9 export, run on macOS
+
+```sh
+(set -o pipefail; (
+  make metal-training-check &&
+  make metal-training &&
+  python3 -u tools/compare-metal-training.py --accept-auto build
+) 2>&1 | tee build/metal-training-m1310.log)
+```
+
+The sweep rotates CPU, hybrid with tile 1, fixed tile 1 single-command
+(`single1`) and automatic single-command (`single`) through four serial
+trials of three epochs. The automatic process clears the tile override.
+The runner verifies the reported selection, command counts, complete
+checkpoints, epoch losses and test results. Each profile covers one
+epoch with 20 warmup steps. In `mnist-auto-*/summary.json`,
+`forward_tile` records the selection and `auto_vs_tile1` compares median
+throughput against the fixed single-command control. The original
+`--scale` and `--forward-tiles` experiments pin their kernels explicitly.
+
+After the sweep, the M13.7 interchange checks run at batch 100 with
+hidden widths 128 and 256 to exercise both automatic choices. Each width
+gets a separate `mnist-auto-hWIDTH-*` directory containing the verified
+3000- and 6000-step checkpoints and summary. Resume comparisons cover
+CPU to Metal, Metal to CPU and Metal to Metal within the same shape.
+
+#### M13.10 Apple M5 results
+
+The run in `build/metal-training-m1310.log` and
+`build/mnist-auto-tei_f8rs/summary.json` selected the expected tile on
+all nine shapes. All 171 sweep checkpoint comparisons passed. The table
+reports images/s, with gains computed from unrounded median times.
+
+| Hidden | Batch | Tile | Fixed 1×1 | Auto | Gain | Auto vs CPU |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 128 | 50 | 1 | 137,137 | 137,196 | 0.04% | 1.465× |
+| 128 | 100 | 1 | 244,552 | 246,451 | 0.78% | 2.121× |
+| 128 | 200 | 2 | 401,876 | 430,829 | 7.20% | 3.333× |
+| 256 | 50 | 2 | 110,472 | 113,074 | 2.36% | 2.172× |
+| 256 | 100 | 2 | 186,795 | 203,356 | 8.87% | 3.245× |
+| 256 | 200 | 2 | 283,121 | 330,719 | 16.81% | 4.860× |
+| 512 | 50 | 2 | 75,256 | 81,541 | 8.35% | 2.978× |
+| 512 | 100 | 2 | 124,796 | 137,525 | 10.20% | 4.284× |
+| 512 | 200 | 2 | 175,694 | 196,725 | 11.97% | 5.664× |
+
+Tile 2 beat the fixed control in all 28 paired trials across the seven
+selected shapes. The two tile 1 controls used identical kernels and
+show run-to-run variation.
+
+At batch 100 the ten-epoch runs measured 239,705 images/s at width 128
+(2.070× CPU, 97.97% accuracy) and 199,609 at width 256 (3.180× CPU,
+97.94% accuracy). Both widths passed the 3000- and 6000-step comparisons
+and all three resume combinations. The four saved checkpoint hashes
+matched their summaries. Across the entire run, 102 single-command
+processes reported 217,800 steps and exactly as many completed commands.

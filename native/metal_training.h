@@ -1,6 +1,21 @@
 #ifndef MT_METAL_TRAINING_H
 #define MT_METAL_TRAINING_H
 
+#include <string.h>
+
+// M13.9 on M5: use 2x2 only for shapes that won all three paired trials.
+// Unknown shapes and unrecognized overrides retain the scalar kernel.
+static inline int mt_mnist_forward_tile(int batch, int width, const char *setting) {
+    if (setting && *setting && strcmp(setting, "auto")) {
+        if (!strcmp(setting, "2")) return 2;
+        if (!strcmp(setting, "4")) return 4;
+        return 1;
+    }
+    if (batch != 50 && batch != 100 && batch != 200) return 1;
+    if (width == 256 || width == 512 || (width == 128 && batch == 200)) return 2;
+    return 1;
+}
+
 // Synchronous hybrid adapters for the existing CPU session.
 void mt_metal_mnist_dw(float *, const float *, const float *);
 void mt_metal_mnist_forward(float *, const float *, const float *);
