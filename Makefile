@@ -43,3 +43,11 @@ check-mnist: test-mnist build/train-mnist
 .PHONY: check-resume
 check-resume: test-training build/train-mnist
 	$(PYTHON) tools/validate-resume.py "$(MNIST_DIR)"
+
+.PHONY: inspect-training profile-training
+inspect-training: build/train-mnist
+	./build/train-mnist --inspect linear
+	./build/train-mnist --inspect mlp
+
+profile-training: build/train-mnist
+	$(PYTHON) tools/profile-training.py "$(MNIST_DIR)"

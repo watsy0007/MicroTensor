@@ -1,6 +1,6 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
 -- | Manage CPU storage, bindings, persistent sessions and generated execution.
-module StorageCPU (withGeneratedBindings, compileGenerated, withGeneratedSession, Generated, runPersistentResult, nativeArgmax, nativeSample, compileMany, runPersistentManyInto, runManyInto, outputShapes, withPersistentBindings, PersistentSession, runPersistentInto, runPersistent, forcePlan, Plan, Session, Buffer, capacity, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
+module StorageCPU (withGeneratedBindings, compileGenerated, withGeneratedSession, Generated, runPersistentResult, nativeArgmax, nativeSample, compileMany, profilePersistentManyInto, runPersistentManyInto, runManyInto, outputShapes, withPersistentBindings, PersistentSession, runPersistentInto, runPersistent, forcePlan, Plan, Session, Buffer, capacity, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
 import Tensor
 import NodeIndex (index, findIndex)
 import Runtime.Plan
@@ -248,19 +248,43 @@ memoryStats (Plan n ts _ out mutable) = MemoryStats (bytes False) (bytes True) (
 
 -- Output buffers must be private to the caller during execution.
 runManyInto :: Session -> [Buffer] -> IO ()
-runManyInto session@(Session plan _) bs = do
+runManyInto = runManyUsing (\cmds output -> sequence_ cmds >> output)
+
+runManyUsing :: ([IO ()] -> IO () -> IO a) -> Session -> [Buffer] -> IO a
+runManyUsing run session@(Session plan _) bs = do
     let sizes = map numel (outputShapes plan)
     unless (length sizes == length bs) (error "output count mismatch")
     ps <- sequence [withPtr b n return | (b,n) <- zip bs sizes]
     unless (length (group (sort ps)) == length ps) (error "aliased outputs")
     withLive session $ \(_,commands,_,copies) -> do
-        sequence_ commands
-        sequence_ [withPtr b n copy | (b,n,copy) <- zip3 bs sizes copies]
+        run commands $ sequence_ [withPtr b n copy | (b,n,copy) <- zip3 bs sizes copies]
 
 runPersistentManyInto :: PersistentSession -> [Buffer] -> IO ()
-runPersistentManyInto (PersistentSession session pins) bs = do
+runPersistentManyInto = persistentUsing runManyInto
+
+persistentUsing run (PersistentSession session pins) bs = do
     mapM_ (\b -> withPtr b 0 $ \p -> unless (all (\(_,_,q) -> p /= q) pins) (error "persistent output aliases input")) bs
-    withPins pins (runManyInto session bs)
+    withPins pins (run session bs)
+
+-- Time contiguous ranges without exposing borrowed command pointers.
+-- Pre-split the list spine before taking timestamps. The final interval
+-- includes materializing all outputs into caller-owned buffers.
+profilePersistentManyInto :: IO Int64 -> [Int] -> PersistentSession -> [Buffer] -> IO [Int64]
+profilePersistentManyInto now counts = persistentUsing (runManyUsing timed)
+  where
+    timed cmds output = do
+        unless (all (>=0) counts && sum counts == length cmds) (error "profile range mismatch")
+        let groups [] _ = []
+            groups (n:ns) xs = let (front,rest) = splitAt n xs in front : groups ns rest
+            ranges = groups counts cmds
+        sum (map length ranges) `seq` return ()
+        start <- now
+        ends <- mapM (\cs -> sequence_ cs >> now) ranges
+        output
+        stop <- now
+        let times = zipWith (-) (ends ++ [stop]) (start:ends)
+        unless (start >= 0 && all (>=0) times) (error "profile clock failed")
+        return times
 
 
 -- The result pointer is borrowed only during this callback, under session/input locks.

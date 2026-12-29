@@ -64,6 +64,8 @@ Run `python3 tools/final-c3.py core` for the model-free suite.
 | `make test-mnist` | Offline training and IDX contracts |
 | `make check-mnist` | Download or verify MNIST and train both CPU classifiers |
 | `make check-resume` | Compare uninterrupted and resumed MNIST checkpoints byte for byte |
+| `make inspect-training` | Static MNIST training plans, no dataset required |
+| `make profile-training` | Native CPU stage timings and checkpoint parity |
 | `make test-native-compile` | Persistent native CPU sessions and FFN parity |
 | `make test-aot` | Generated C parity and Metal test artifacts in Docker |
 | `make test-aot-metal` | Run exported kernels on macOS after test-aot |

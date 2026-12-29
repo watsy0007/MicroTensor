@@ -2,7 +2,7 @@
 -- | Fixed-shape FP32 training on the native CPU backend.
 module MicroTensor.Training
     ( Schema, Values, Loss, Program, Session, Optimizer(..), compile, compileSGD, withSession
-    , step, stepBuffers, parameters, optimizerState, valueAndGrad
+    , step, stepBuffers, profileBuffers, inspect, parameters, optimizerState, valueAndGrad
     , saveCheckpoint, restoreCheckpoint
     ) where
 
@@ -12,6 +12,8 @@ import Foreign.C.String (CString, withCString)
 import Foreign.Ptr (Ptr)
 import Control.Concurrent.MVar (MVar, newMVar, modifyMVar, withMVar)
 import Control.Monad (zipWithM, zipWithM_, unless)
+import qualified Compiler.Plan as P
+import qualified Compiler.Training as Stats
 import Optimizer (Optimizer(..), slots, update)
 import qualified Autodiff as AD
 import Expr (Expr(Ref, InvalidE), lower)
@@ -30,7 +32,7 @@ type Loss = (String -> Expr) -> Expr
 
 -- IDs are assigned by declaration order, independent of binding order or value.
 -- The first schema holds trainable parameters, the second holds batch inputs.
-data Program = Program Schema Schema Schema String S.Plan
+data Program = Program Schema Schema Schema String S.Plan [(Int,Int,Int)]
 
 build :: Maybe Optimizer -> Schema -> Schema -> Loss -> Either String Program
 build opt ps inputs loss = do
@@ -42,7 +44,7 @@ build opt ps inputs loss = do
     unless (not (null ps)) (Left "training: no parameters")
     unless (all (\k -> not (null k) && length (filter (==k) names) == 1) names)
         (Left "training: empty or duplicate name")
-    plan <- S.compileMany $ do
+    (plan,phases) <- P.compileMarked $ do
         -- Match the persistent bank layout. Only user fields are visible.
         ts <- zipWithM T.external (map snd (ps ++ aux ++ inputs)) [0..]
         let (weights,rest) = splitAt (length ps) ts
@@ -52,13 +54,21 @@ build opt ps inputs loss = do
                 Just t -> Ref t
                 Nothing -> InvalidE ("training: unknown name " ++ k)
         y <- lower (loss get)
+        f <- T.graphSize
         ds <- AD.gradients y weights
+        b <- T.graphSize
         outputs <- case opt of
             Nothing -> return ds
             Just rule -> update rule weights ds state
-        return (y:outputs)
+        return (y:outputs,[f,b])
     unless (S.outputShapes plan == ([]:map snd (ps ++ aux))) (Left "training: output shapes")
-    S.forcePlan plan `seq` return (Program ps inputs aux (show (ps,inputs,aux,opt)) plan)
+    -- Force counts here so the canonical ID table can be collected.
+    sum [a+b+c | (a,b,c) <- phases] `seq` S.forcePlan plan `seq`
+        return (Program ps inputs aux (show (ps,inputs,aux,opt)) plan phases)
+
+inspect :: Program -> [(String,Integer)]
+inspect (Program ps inputs aux _ plan phases) =
+    Stats.inspect (map snd ps) (map snd inputs) (map snd aux) plan phases
 
 compile :: Optimizer -> Schema -> Schema -> Loss -> Either String Program
 compile rule = build (Just rule)
@@ -95,7 +105,7 @@ execute session out dst = do
 valueAndGrad :: Schema -> Schema -> Loss -> Values -> Values -> IO (Either String (Float,Values))
 valueAndGrad ps inputs loss initial batch = case prepare of
     Left e -> return (Left e)
-    Right (Program _ _ _ _ plan, xs) ->
+    Right (Program _ _ _ _ plan _, xs) ->
         buffers (ps ++ inputs) $ \src -> buffers ps $ \dst -> S.withBuffer 1 $ \out -> do
             zipWithM_ S.writeBuffer src xs
             S.withPersistentBindings plan (zip [0..] src) $ \session -> do
@@ -111,12 +121,12 @@ valueAndGrad ps inputs loss initial batch = case prepare of
 
 -- Each prepared session pins a fixed source bank. Write the complete next
 -- state into the other bank before switching. No weight lists on the hot path.
-data Bank = Bank [S.Buffer] S.PersistentSession
+data Bank = Bank [S.Buffer] S.PersistentSession [Int]
 data State = State String Int64 Bank Bank
 data Session = Session Schema Schema Schema [S.Buffer] S.Buffer (MVar State)
 
 withSession :: Program -> Values -> (Session -> IO a) -> IO (Either String a)
-withSession (Program ps inputs aux spec plan) initial action = case bind ps initial of
+withSession (Program ps inputs aux spec plan phases) initial action = case bind ps initial of
     Left e -> return (Left e)
     Right ws -> buffers inputs $ \batch -> buffers layout $ \a -> buffers layout $ \b ->
         S.withBuffer 1 $ \out -> do
@@ -124,7 +134,8 @@ withSession (Program ps inputs aux spec plan) initial action = case bind ps init
             zipWithM_ S.writeBuffer (take (length ps) a) ws
             let prepare src = S.withPersistentBindings plan (zip [0..] (src ++ batch))
             prepare a $ \sa -> prepare b $ \sb -> do
-                state <- newMVar (State spec 0 (Bank a sa) (Bank b sb))
+                let counts = [n | (_,_,n) <- phases]
+                state <- newMVar (State spec 0 (Bank a sa counts) (Bank b sb counts))
                 fmap Right (action (Session ps inputs aux batch out state))
   where layout = ps ++ aux
 
@@ -132,39 +143,67 @@ withSession (Program ps inputs aux spec plan) initial action = case bind ps init
 step :: Session -> Values -> IO (Either String Float)
 step s@(Session _ inputs _ batch _ _) values = case bind inputs values of
     Left e -> return (Left e)
-    Right xs -> advance s (zipWithM_ S.writeBuffer batch xs)
+    Right xs -> fmap (fmap fst) (advance Nothing s (zipWithM_ S.writeBuffer batch xs))
 
 -- | Copy a complete native batch into private session buffers. The caller
 -- owns the source buffers and must keep them stable for this call.
 stepBuffers :: Session -> [(String,S.Buffer)] -> IO (Either String Float)
-stepBuffers s@(Session _ inputs _ batch _ _) values =
+stepBuffers s values = fmap (fmap fst) (bufferStep Nothing s values)
+
+-- | The clock must be monotonic in nanoseconds. The returned intervals
+-- cover binding, forward, backward, update, output copies and checks.
+profileBuffers :: IO Int64 -> Session -> [(String,S.Buffer)]
+               -> IO (Either String (Float,[(String,Int64)]))
+profileBuffers clock = bufferStep (Just clock)
+
+bufferStep clock s@(Session _ inputs _ batch _ _) values =
     case mapM (\(k,_) -> lookup k values) inputs of
         Just src | length values == length inputs -> do
             let fields = zip3 (map (T.numel . snd) inputs) src batch
                 copy (n,a,b) = S.withPtr a n $ \p -> S.withPtr b n $ \q -> copyArray q p n
             if all (\(n,a,_) -> S.capacity a == n) fields
-                then advance s (mapM_ copy fields)
+                then advance clock s (mapM_ copy fields)
                 else return (Left "training: wrong buffer size")
         _ -> return (Left "training: invalid buffer bindings")
 
-advance :: Session -> IO () -> IO (Either String Float)
-advance (Session ps _ aux _ out state) fill =
-    modifyMVar state $ \old@(State spec n current@(Bank _ session) next@(Bank dst _)) -> do
-        fill
-        y <- execute session out dst
+advance :: Maybe (IO Int64) -> Session -> IO () -> IO (Either String (Float,[(String,Int64)]))
+advance clock (Session ps _ aux _ out state) fill =
+    modifyMVar state $ \old@(State spec n current@(Bank _ session counts) next@(Bank dst _ _)) -> do
+        (y,finish) <- case clock of
+            Nothing -> do
+                fill
+                loss <- execute session out dst
+                return (loss,return [])
+            Just now -> do
+                start <- now
+                fill
+                bound <- now
+                times <- S.profilePersistentManyInto now counts session (out:dst)
+                copied <- now
+                xs <- S.readBuffer out 1
+                let done = do
+                        end <- now
+                        let names = ["bind","forward","backward","optimizer","output","check","other"]
+                            other = copied-bound-sum times
+                        unless (start >= 0 && bound >= start && other >= 0 && end >= copied)
+                            (error "invalid training clock")
+                        return (zip names ([bound-start] ++ times ++ [end-copied,other]))
+                return (head xs,done)
         valid <- zipWithM finite (ps ++ aux) dst
-        if isNaN y || isInfinite y || not (and valid)
+        let good = not (isNaN y || isInfinite y) && and valid
+        stats <- good `seq` finish
+        if not good
             then return (old,Left "training: non-finite loss or update")
             else if n == maxBound then return (old,Left "training: step overflow")
-            else let nextStep = n+1 in nextStep `seq` return (State spec nextStep next current,Right y)
+            else let nextStep = n+1 in nextStep `seq` return (State spec nextStep next current,Right (y,stats))
 
 parameters :: Session -> IO Values
-parameters (Session ps _ _ _ _ state) = withMVar state $ \(State _ _ (Bank src _) _) ->
+parameters (Session ps _ _ _ _ state) = withMVar state $ \(State _ _ (Bank src _ _) _) ->
     readValues ps (take (length ps) src)
 
 -- | Explicit diagnostic snapshot. No state is copied out during training.
 optimizerState :: Session -> IO Values
-optimizerState (Session ps _ aux _ _ state) = withMVar state $ \(State _ _ (Bank src _) _) ->
+optimizerState (Session ps _ aux _ _ state) = withMVar state $ \(State _ _ (Bank src _ _) _) ->
     readValues aux (drop (length ps) src)
 
 foreign import ccall "mt_training_io" checkpointIO
@@ -173,7 +212,7 @@ foreign import ccall "mt_training_io" checkpointIO
 -- Pin all buffers for the duration of the native transfer. The application
 -- tag identifies model/loss semantics and the deterministic data schedule.
 transfer :: FilePath -> String -> String -> Int64 -> Bank -> IO (Either String Int64)
-transfer path tag spec n (Bank bs _)
+transfer path tag spec n (Bank bs _ _)
     | null tag || null path || '\0' `elem` path = return (Left "invalid checkpoint path or tag")
     | otherwise = withCString path $ \file -> withCString (show tag ++ spec) $ \meta ->
         pin bs [] $ \ptrs -> withArray ptrs $ \dataPtr ->

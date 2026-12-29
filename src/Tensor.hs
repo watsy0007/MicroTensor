@@ -1,5 +1,5 @@
 -- | Explicit, shape-checked tensor DAG. Node IDs are graph-local; shapes describe logical dimensions, not physical storage.
-module Tensor (Shape, NodeId, StorageId, Unary(..), Binary(..), Op(..), Node(..), Tensor, graphTape, cseGraph, opRefs, Graph,
+module Tensor (Shape, NodeId, StorageId, Unary(..), Binary(..), Op(..), Node(..), Tensor, graphTape, graphSize, runMarkedGraph, cseGraph, cseGraphIds, opRefs, Graph,
     prefixScores, prefixSoftmax, prefixValues, shape, nodeId, runGraph, runGraphMany, runStorageGraph, runStorageGraphMany, validateGraph, numel, validShape, input, external, slice,
     fill, scalar, broadcastShape, unary, binary, add, sub, mul, divide, expT, logT, sqrtT, neg,
     reshape, permute, transpose, expand, sumAlong, maxAlong, shiftMaximum, meanAlong, matmul, linearProjection, failGraph, check) where
@@ -70,9 +70,19 @@ runStorageGraph g = do
     case ts of [t] -> Right (t,ns); _ -> Left "invalid output"
 
 runStorageGraphMany :: Graph [Tensor] -> Either String ([Tensor],[Node])
-runStorageGraphMany (Graph f) = case f 0 [] of
+runStorageGraphMany g = do
+    (ts,ns,_) <- runMarkedGraph (fmap (\ts -> (ts,[])) g)
+    return (ts,ns)
+
+-- Record exclusive phase boundaries without emitting marker nodes or
+-- making any intermediate value an output of the execution plan.
+graphSize :: Graph Int
+graphSize = Graph $ \i ns -> Right (i,i,ns)
+
+runMarkedGraph :: Graph ([Tensor],[Int]) -> Either String ([Tensor],[Node],[Int])
+runMarkedGraph (Graph f) = case f 0 [] of
     Left e -> Left e
-    Right (ts,_,ns) -> do
+    Right ((ts,marks),_,ns) -> do
         -- A softmax shift is constant only for AD. Keep the original
         -- forward graph and backend ABI after all reverse passes.
         let freeze (Node j s (ShiftMaximum ax a)) = Node j s (Maximum ax a)
@@ -80,7 +90,7 @@ runStorageGraphMany (Graph f) = case f 0 [] of
             nodes = map freeze (reverse ns)
         if null ts then Left "empty outputs" else mapM_ requireLive ts
         validateMany ts nodes
-        Right (map (\t -> Tensor (nodeId t) (shape t)) ts,nodes)
+        Right (map (\t -> Tensor (nodeId t) (shape t)) ts,nodes,marks)
 
 requireLive :: Tensor -> Either String ()
 requireLive (Live _ _) = Right ()
@@ -311,7 +321,12 @@ opRefs op = case op of
 -- CSE only for immutable pure operations; Input and Fill retain identity.
 -- Canonical references are rewritten before comparing structural keys.
 cseGraph :: [Tensor] -> [Node] -> ([Tensor],[Node])
-cseGraph os ns = (map (\t -> at (nodeId t) mapping) os, reverse nodes) where
+cseGraph os ns = let (out,nodes,_) = cseGraphIds os ns in (out,nodes)
+
+-- Original IDs in emission order map to canonical IDs after CSE.
+cseGraphIds :: [Tensor] -> [Node] -> ([Tensor],[Node],[NodeId])
+cseGraphIds os ns = (map (\t -> at (nodeId t) mapping) os, reverse nodes,
+    [nodeId (at i mapping) | Node i _ _ <- ns]) where
     -- Validated graphs have consecutive IDs. Bucket collisions always
     -- fall back to exact shape and operation equality.
     count = length ns

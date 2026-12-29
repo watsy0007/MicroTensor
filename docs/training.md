@@ -189,3 +189,56 @@ remain unchanged.
 checkpoint files from separate processes for both MNIST models. The split
 run pauses at step 137 and continues to step 613, crossing an epoch boundary.
 The test also rejects truncated, extended and modified files.
+
+## M12.5 · Training plan inspection and stage timing
+
+Run `make inspect-training` for both plans without loading data. Use
+`make profile-training` for the two CPU benchmarks, optionally setting
+`MNIST_DIR`. To change the sample size after building, run
+`python3 tools/profile-training.py models/mnist --steps 100 --trials 3`.
+The script verifies the data, starts a fresh process for each measurement
+and compares each complete checkpoint with an ordinary untimed run over
+the same first N batches of epoch one. No checkpoint is retained.
+
+### Reading the plan
+
+`inspect program` returns named integer counters. Forward includes initial
+bindings and loss construction. Backward covers the graph emitted by AD.
+Optimizer covers the update expressions. CSE assigns a shared node to its
+first occurrence. A fused task belongs to its final result, even when it
+absorbs work from an earlier phase. No extra graph outputs or barriers are
+inserted. Timing follows the final schedule.
+
+- `nodes` and `unique` count logical nodes before and after CSE. Immutable
+  scalar fills retain their identities. Unchanged counts do not rule out
+  algebraic redundancy.
+- `commands` counts scheduled entries after fusion, pruning and view
+  resolution. `kernels` excludes input bindings. `fused` counts elementwise
+  interpreter tasks including single operators. `macs` counts matrix
+  multiply-accumulates only.
+- `written_bytes` counts the FP32 results of a phase's kernels once.
+  `materialized_bytes` sums the three phases. Neither measures DRAM traffic.
+  `output_bytes` describes the additional copies to loss and next-state buffers.
+- `peak_live_bytes` sums simultaneously live arena results at the busiest
+  schedule position. Aliases extend their root's lifetime. Outputs survive
+  until readback. `arena_bytes` is the actual first-fit allocation per plan.
+- `bank_bytes` covers one set of parameters and slots. Session payload
+  includes two banks, two arenas, both result scratch buffers, duplicated
+  literal inputs, the private input batch and scalar loss buffer. It excludes
+  caller buffers, dataset, interpreter stacks, descriptors and runtime heap.
+  Use process RSS for the overall footprint.
+
+### Reading the timing table
+
+`profileBuffers now session values` performs one real update. Supply a
+monotonic nanosecond clock. Standard steps have no timing calls. The
+benchmark reports the median of per-trial means in microseconds per batch.
+Shares divide these medians by their sum. No warmup batches are discarded.
+
+Gather covers native batch conversion, bind copies it into the session,
+and forward, backward and optimizer time contiguous command groups. Output
+copies all results. Check reads the loss and scans proposed state for finite
+values. Other covers the remaining time within the profiled storage call,
+including pinning, validation and command grouping. The sum excludes outer
+loop work, reporting, initialization, checkpoint I/O and evaluation.
+Instrumentation adds overhead. Use `make check-mnist` for throughput.

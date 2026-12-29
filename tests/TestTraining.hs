@@ -1,4 +1,6 @@
 module TestTraining where
+import qualified Compiler.Plan as P
+import qualified Tensor as T
 import qualified TestClassification
 import qualified TestOptimizer
 import qualified StorageCPU as S
@@ -27,6 +29,27 @@ loss get =
 main = do
     let compile = compileSGD 0.25 weights inputs
         program = ok (compile loss)
+    -- The duplicate is canonicalized to a producer from the first phase.
+    -- The shared producer survives fusion and a dead scalar is pruned.
+    let marked = P.compileMarked $ do
+            x <- T.external [2] 0
+            a <- T.add x x
+            f <- T.graphSize
+            _ <- T.scalar 8
+            b <- T.add x x
+            g <- T.graphSize
+            c <- T.mul a b
+            return ([c],[f,g])
+    unless (snd (ok marked) == [(2,2,2),(2,1,0),(1,1,1)]) (error "phase remap")
+    let stats = inspect program
+        metric k = case lookup k stats of
+            Just v -> v
+            _ -> error k
+    unless (metric "parameters" == 2 && metric "slots" == 0 &&
+            metric "forward.macs" == 2 && metric "backward.macs" == 2 &&
+            metric "output_bytes" == 12 && metric "peak_live_bytes" <= metric "arena_bytes")
+        (error (show stats))
+    putStrLn "Training plan PASS"
     reject (compile (\v -> v "x"))
     reject (compile (\v -> v "missing"))
     reject (compileSGD 0 weights inputs loss)

@@ -126,7 +126,7 @@ options (Options src dst Nothing) ("--stop-step":n:xs) =
 options _ _ = error "unknown or repeated option"
 
 trainTo d x y session name epochs (Options src dst limit) = do
-    let tag = "mnist-v1/" ++ name ++ "/shuffle-v1/12345"
+    let tag = checkpointTag name
         target = epochs*batches
         stop = maybe target id limit
         save n = case dst of
@@ -157,8 +157,7 @@ trainTo d x y session name epochs (Options src dst limit) = do
 
 run root name epochs opts = S.withBuffer (size*784) $ \x -> S.withBuffer (size*10) $ \y -> do
     let (rule,ps,initial) = config name
-        loss v = crossEntropy (model name v) (v "y")
-        program = require (compile rule ps inputs loss)
+        program = trainingProgram name
     report ("model=" ++ name ++ " batch=" ++ show size ++ " optimizer=" ++ show rule)
     result <- withData root "train" (60000::Int) $ \d ->
         withSession program initial $ \session -> trainTo d x y session name epochs opts
@@ -170,9 +169,48 @@ run root name epochs opts = S.withBuffer (size*784) $ \x -> S.withBuffer (size*1
             report ("correct=" ++ show correct ++ "/10000 accuracy_pct=" ++
                 show (fromIntegral correct/100 :: Double) ++ " peak_rss_bytes=" ++ show rss)
 
+-- Profiling is a separate invocation. Run the exact first N batches of
+-- epoch one so the resulting checkpoint can be compared to normal mode.
+trainingProgram name =
+    let (rule,ps,_) = config name
+    in require (compile rule ps inputs (\v -> crossEntropy (model name v) (v "y")))
+
+describe name = do
+    report ("model=" ++ name ++ " batch=" ++ show size)
+    mapM_ (\(k,v) -> report ("plan." ++ k ++ "=" ++ show v)) (inspect (trainingProgram name))
+
+profile root name steps path = do
+    unless (steps > 0 && steps <= batches) (error "profile steps must be in [1,600]")
+    let (_,_,initial) = config name
+        add (k,a) (_,b) = (k,a+b)
+        force [] = ()
+        force ((_,v):rest) = v `seq` force rest
+    result <- withData root "train" (60000::Int) $ \d ->
+        S.withBuffer (size*784) $ \x -> S.withBuffer (size*10) $ \y ->
+        withSession (trainingProgram name) initial $ \session -> do
+            order d 12346
+            let measure acc i = do
+                    start <- now
+                    load d (i*size) x y
+                    end <- now
+                    r <- profileBuffers now session [("x",x),("y",y)]
+                    let sample = ("gather",end-start):snd (require r)
+                        totals = if null acc then sample else zipWith add acc sample
+                    force totals `seq` return totals
+            totals <- foldM measure [] [0..steps-1]
+            saved <- saveCheckpoint session path (checkpointTag name)
+            unless (require saved == fromIntegral steps) (error "profile step mismatch")
+            return totals
+    report ("profile.steps=" ++ show steps)
+    mapM_ (\(k,v) -> report ("profile." ++ k ++ "_ns=" ++ show v)) (require result)
+
+checkpointTag name = "mnist-v1/" ++ name ++ "/shuffle-v1/12345"
+
 main = do
     args <- getArgs
     case args of
+        ["--inspect",name] -> describe name
+        ["--profile",root,name,n,path] -> profile root name (read n :: Int) path
         root:name:n:xs -> case reads n of
             [(epochs,"")] | epochs > 0 && epochs <= maxBound `div` batches ->
                 run root name epochs (options (Options Nothing Nothing Nothing) xs)

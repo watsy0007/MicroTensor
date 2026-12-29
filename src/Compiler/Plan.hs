@@ -1,6 +1,6 @@
 -- | Pure tensor planning. Single-output compilation preserves mutable input
 -- IDs. Multi-output compilation performs CSE before scheduling.
-module Compiler.Plan (compile, compileWith, compileMany, compileGenerated) where
+module Compiler.Plan (compile, compileWith, compileMany, compileMarked, deps, compileGenerated) where
 
 import Tensor
 import NodeIndex (index, findIndex)
@@ -36,6 +36,21 @@ compileMany g = do
     (out,ns) <- runStorageGraphMany g
     let (os,nodes) = cseGraph out ns
     compileNodes Native [] os nodes
+
+-- Each triple counts raw nodes, unique nodes and scheduled tasks for a
+-- phase. CSE emits in first-occurrence order. Fusion belongs to its result node.
+compileMarked :: Graph ([Tensor],[Int]) -> Either String (Plan,[(Int,Int,Int)])
+compileMarked g = do
+    (out,ns,marks) <- runMarkedGraph g
+    let (os,nodes,ids) = cseGraphIds out ns
+        ends = marks ++ [length ns]
+    if any (<0) marks || ends /= sort ends then Left "invalid phase boundaries" else do
+        plan@(Plan _ tasks _ _ _) <- compileNodes Native [] os nodes
+        let cut i = let unique = 1 + maximum ((-1):take i ids)
+                    in (i,unique,length (takeWhile ((<unique) . tid . fst) tasks))
+            diff (a,b,c) (d,e,f) = (a-d,b-e,c-f)
+            cuts = map cut ends
+        return (plan,zipWith diff cuts ((0,0,0):cuts))
 
 compileGenerated :: Graph [Tensor] -> Either String Plan
 compileGenerated g = do
