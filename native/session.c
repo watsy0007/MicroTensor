@@ -2,7 +2,7 @@
 #ifdef MT_TRAIN_METAL
 #include <stdlib.h>
 #include <string.h>
-void mt_metal_mnist_dw(float *, const float *, const float *);
+#include "metal_training.h"
 #endif
 #if defined(__aarch64__) && defined(__ARM_NEON)
 #include <arm_neon.h>

@@ -4,6 +4,7 @@ import qualified Tensor as T
 import qualified TestClassification
 import qualified TestOptimizer
 import qualified StorageCPU as S
+import qualified Runtime.Plan as R
 
 import Control.Monad (unless, replicateM)
 import MicroTensor (meanAll, sqrt)
@@ -48,8 +49,20 @@ fixedOutputs = do
                 (error (show values))
     putStrLn "Fixed output bindings PASS"
 
+-- A nonzero base moves with its slice. Reused allocations stay shared.
+alignedSlots = do
+    let task i = R.Fused i [6] (R.Load 0)
+        view i o = (i,R.View i o [6] [1])
+        plan = R.Plan 12 [(task 1,0),(task 2,6),(task 4,6)]
+            [view 1 0, view 2 6, (3,R.View 2 8 [2] [1]), view 4 6] [] []
+    case R.alignWorkspace plan of
+        R.Plan 128 [(_,0),(_,64),(_,64)] [_,_,(3,R.View 2 66 [2] [1]),_] [] [] ->
+            putStrLn "Aligned workspace PASS"
+        _ -> error "invalid aligned workspace"
+
 main = do
     fixedOutputs
+    alignedSlots
     let compile = compileSGD 0.25 weights inputs
         program = ok (compile loss)
     -- The duplicate is canonicalized to a producer from the first phase.

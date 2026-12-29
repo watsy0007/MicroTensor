@@ -180,4 +180,5 @@ $(TEST_DIR)/test-storage: native/test-storage.c $(STORAGE_H) $(STORAGE)
 	$(CC) $(KERNEL_FLAGS) $< $(STORAGE) -lm -o $@
 test-training: $(TEST_DIR)/training $(TEST_DIR)/test-storage
 	./$(TEST_DIR)/test-storage
-	./$<
+	MT_TRAIN_ARENA=0 ./$<
+	MT_TRAIN_ARENA=1 ./$<

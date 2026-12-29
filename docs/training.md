@@ -560,3 +560,62 @@ Both Mac checkpoints loaded on Linux AArch64 with the same test accuracy.
 Resuming the Mac step-3000 file on Linux CPU produced 97.97% at step 6000
 but differed from the Mac result by up to 2.56e-6 in absolute parameter
 value. For byte-for-byte reproduction, use the same host and build.
+
+### M13.1 runtime and first-layer shared arena
+
+On Apple Silicon, run `make metal-training-check` from the repository root.
+This standalone test needs neither MNIST data nor a MicroHs export. It builds
+the CPU kernels without Metal dispatch, writes two deterministic batches
+directly into shared storage, and compares every FP32 output bit of the first
+linear layer and its weight gradient. Each batch uses one command buffer
+with two encoders. The test supplies dY independently and exercises both
+forward tiles and both backward tiles.
+
+`native/metal_training_runtime.m` owns the queue, pipelines and a shared
+buffer with separate 256-byte-aligned ranges for X, W, Y, dY and dW.
+The shapes remain fixed at batch 100, input 784 and hidden width 128.
+CPU views borrow storage from the runtime. Wait for completion before
+reading results or changing inputs. The build embeds
+`native/metal_training.metal` so the executable can run from any directory.
+
+The existing hybrid adapter in `native/metal_training.m` still copies CPU
+arrays and waits once per selected pass. To check hybrid checkpoints
+and measure epoch times, run `make metal-export` in Docker, then run
+these commands serially on the Mac.
+
+```sh
+make metal-training-check && make metal-training
+python3 -u tools/compare-metal-training.py --forward
+python3 -u tools/compare-metal-training.py --forward-tile
+```
+
+### M13.2 shared training session
+
+Set `MT_TRAIN_ARENA=1` to pack the private batch, both banks of weights
+and optimizer slots, loss and both plan workspaces into one allocation.
+On macOS the allocation is a shared Metal buffer. On Linux a 256-byte
+aligned CPU allocation exercises the same layout. The compiler's slot
+reuse and relative slice offsets are preserved. Each physical workspace
+slot starts on a 256-byte boundary, including the vectorized dW result.
+Constants, interpreter scratch and application-owned data stay on the CPU.
+The checkpoint format and the bank swap after finite checks are unchanged.
+
+With `MT_TRAIN_METAL=1 MT_TRAIN_FORWARD=1 MT_TRAIN_ARENA=1`, the first
+layer forward and dW dispatches bind offsets into the live session buffer.
+Each pass still waits for the GPU. The dataset loader and `stepBuffers`
+retain their existing batch copy. Evaluation uses the staged path after
+the training session closes. Leave the arena flag unset for the original
+CPU and hybrid allocation paths.
+
+Run `make test-training` to exercise both layouts. After `make metal-export`
+in Docker, run the following on the Mac.
+
+```sh
+(set -o pipefail; (make metal-training-check && make metal-training && python3 -u tools/compare-metal-training.py --arena) 2>&1 | tee build/metal-training-m132.log)
+```
+
+The script compares CPU, staged Metal and direct Metal serially, including
+checkpoint bytes, resume from step 137 to 613 and warmed phase timings.
+It checks the direct dispatch counts against the number of training steps
+in each process, excluding evaluation. For a resumed run from 137 to 613,
+both counts must be 476.

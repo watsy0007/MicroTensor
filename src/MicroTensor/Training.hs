@@ -7,9 +7,12 @@ module MicroTensor.Training
     ) where
 
 import Data.Int (Int64)
-import Foreign.Marshal.Array (copyArray, withArray)
+import Foreign.Marshal.Array (advancePtr, copyArray, withArray)
+import Control.Exception (bracket)
+import Runtime.Plan (alignWorkspace)
+import Runtime.Storage (validFloatCapacity)
 import Foreign.C.String (CString, withCString)
-import Foreign.Ptr (Ptr)
+import Foreign.Ptr (Ptr, nullPtr)
 import Control.Concurrent.MVar (MVar, newMVar, modifyMVar, withMVar)
 import Control.Monad (zipWithM, zipWithM_, unless)
 import qualified Backend.OptimizerCPU as Fast
@@ -147,19 +150,48 @@ data Bank = Bank [S.Buffer] S.FixedSession [Int]
 data State = State String Int64 Bank Bank
 data Session = Session Schema Schema Schema [S.Buffer] S.Buffer (MVar State)
 
+foreign import ccall "mt_training_arena_enabled" arenaEnabled :: IO Int64
+foreign import ccall "mt_training_arena_alloc" arenaAlloc :: Int64 -> IO (Ptr Float)
+foreign import ccall "mt_training_arena_free" arenaFree :: Ptr Float -> IO ()
+
+-- Slice a single allocation in schema order. Use Integer until the padded
+-- total fits the native address space. Each slice begins on a 256-byte boundary.
+sessionBuffers enabled inputs layout plan action =
+    if enabled == 0
+        then buffers inputs $ \batch -> buffers layout $ \a -> buffers layout $ \b ->
+             S.withBuffer 1 $ \out -> action batch a b out Nothing Nothing
+        else if not (validFloatCapacity total) then error "training arena overflow"
+        else bracket (arenaAlloc (fromInteger total)) arenaFree $ \base -> do
+            unless (base /= nullPtr) (error "training arena allocation failed")
+            slices base sizes $ \bs ->
+                let (batch,rest) = splitAt (length inputs) bs
+                    (a,more) = splitAt (length layout) rest
+                    (b,[out,wa,wb]) = splitAt (length layout) more
+                in action batch a b out (Just wa) (Just wb)
+  where
+    space = max 1 (S.arenaElements plan)
+    sizes = map (T.numel . snd) (inputs ++ layout ++ layout) ++ [1,space,space]
+    padded n = ((toInteger n + 63) `div` 64) * 64
+    total = sum (map padded sizes)
+    slices _ [] f = f []
+    slices p (n:ns) f = S.withBufferAt p n $ \b ->
+        slices (advancePtr p (fromInteger (padded n))) ns (f . (b:))
+
 withSession :: Program -> Values -> (Session -> IO a) -> IO (Either String a)
-withSession (Program ps inputs aux spec plan phases fast mode) initial action = case bind ps initial of
+withSession (Program ps inputs aux spec original phases fast mode) initial action = case bind ps initial of
     Left e -> return (Left e)
-    Right ws -> buffers inputs $ \batch -> buffers layout $ \a -> buffers layout $ \b ->
-        S.withBuffer 1 $ \out -> do
-            -- withBuffer zeroes all slots, including bias corrections.
+    Right ws -> do
+        enabled <- arenaEnabled
+        let plan = if enabled == 0 then original else alignWorkspace original
+        sessionBuffers enabled inputs layout plan $ \batch a b out wa wb -> do
+            -- Both allocators zero all slots, including bias corrections.
             zipWithM_ S.writeBuffer (take (length ps) a) ws
             let direct = mode == Direct || mode == Separate
                 gen | fast && mode == Direct = Fast.prepareMulti plan phases
                     | fast = Fast.prepare plan phases
                     | otherwise = \_ _ _ _ -> return Nothing
-                prepare src dst = S.withFixedOutputs gen direct plan (zip [0..] (src ++ batch)) (out:dst)
-            prepare a b $ \sa -> prepare b a $ \sb -> do
+                prepare workspace src dst = S.withFixedOutputsIn workspace gen direct plan (zip [0..] (src ++ batch)) (out:dst)
+            prepare wa a b $ \sa -> prepare wb b a $ \sb -> do
                 let counts = [n | (_,_,n) <- phases]
                 state <- newMVar (State spec 0 (Bank a sa counts) (Bank b sb counts))
                 fmap Right (action (Session ps inputs aux batch out state))

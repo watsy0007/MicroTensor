@@ -95,7 +95,7 @@ void mt_fuse_slots(float *out,const float *const *slots,int64_t n,int64_t rank,c
 #ifdef MT_TRAIN_METAL
 #include <stdlib.h>
 #include <string.h>
-void mt_metal_mnist_forward(float *, const float *, const float *);
+#include "metal_training.h"
 #endif
 #if defined(__aarch64__) && defined(__ARM_NEON)
 #include <arm_neon.h>

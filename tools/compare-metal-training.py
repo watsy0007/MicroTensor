@@ -15,6 +15,7 @@ def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resum
         "scalar": (1, 0, ""),
         "tiled": (4, 0, ""),
         "both": (4, 1, ""),
+        "arena": (4, 1, ""),
         "both2": (4, 2, ""),
         "scalar_check": (4, 1, "-scalar-check"),
         "gather": (4, 1, "-gather"),
@@ -33,6 +34,7 @@ def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resum
     before = resource.getrusage(resource.RUSAGE_CHILDREN)
     proc = subprocess.run(cmd + ["+RTS", "-H8M", "-RTS"], text=True,
                           env=dict(os.environ, MT_TRAIN_METAL="1" if tile else "0",
+                                   MT_TRAIN_ARENA="1" if mode == "arena" else "0",
                                    MT_TRAIN_TILE=str(tile),
                                    MT_TRAIN_PROFILE="1" if profile else "0",
                                    MT_TRAIN_FORWARD="1" if forward_tile else "0",
@@ -50,6 +52,13 @@ def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resum
     forward = re.findall(r"metal.forward=completed tile=(\d+)", out)
     if forward != ([str(forward_tile)] if forward_tile else []):
         raise RuntimeError("unexpected forward dispatch status")
+    direct = re.findall(r"^metal\.arena bytes=([1-9]\d*) direct_forward=(\d+) direct_dw1=(\d+)$", out, re.M)
+    if mode == "arena":
+        steps = str(target - (resume_step if resume else 0))
+        if len(direct) != 1 or direct[0][1:] != (steps, steps):
+            raise RuntimeError("expected both Metal passes to use the arena on every training step")
+    elif direct:
+        raise RuntimeError("unexpected training arena")
     if profile:
         if "profile.steps=580\n" not in out:
             raise RuntimeError("unexpected profile sample count")
@@ -143,6 +152,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("root", nargs="?", type=Path, default=Path("models/mnist"))
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--arena", dest="modes", action="store_const", const=("cpu", "both", "arena"),
+                       help="compare CPU, staged Metal and shared arena, then profile all three")
     group.add_argument("--forward", dest="modes", action="store_const", const=("cpu", "tiled", "both"),
                         help="compare CPU, tiled backward, and tiled backward with Metal forward")
     group.add_argument("--forward-tile", dest="modes", action="store_const", const=("cpu", "both", "both2"),
@@ -165,5 +176,5 @@ if __name__ == "__main__":
             profile_training(args.root, Path(directory))
         else:
             main(args.root, Path(directory), args.modes)
-            if args.modes[1] in ("scalar_check", "gather", "postfix"):
+            if args.modes[1] in ("scalar_check", "gather", "postfix") or args.modes[-1] == "arena":
                 profile_training(args.root, Path(directory), args.modes)

@@ -1,6 +1,6 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
 -- | Manage CPU storage, bindings, persistent sessions and generated execution.
-module StorageCPU (FixedSession, withFixedOutputs, runFixed, profileFixed, directRoots, directOutputBytes, withGeneratedBindings, compileGenerated, withGeneratedSession, Generated, runPersistentResult, nativeArgmax, nativeSample, compileMany, profilePersistentManyInto, runPersistentManyInto, runManyInto, outputShapes, withPersistentBindings, PersistentSession, runPersistentInto, runPersistent, forcePlan, Plan, Session, Buffer, capacity, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
+module StorageCPU (FixedSession, withFixedOutputsIn, withBufferAt, withFixedOutputs, runFixed, profileFixed, directRoots, directOutputBytes, withGeneratedBindings, compileGenerated, withGeneratedSession, Generated, runPersistentResult, nativeArgmax, nativeSample, compileMany, profilePersistentManyInto, runPersistentManyInto, runManyInto, outputShapes, withPersistentBindings, PersistentSession, runPersistentInto, runPersistent, forcePlan, Plan, Session, Buffer, capacity, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
 import Tensor
 import NodeIndex (index, findIndex)
 import Runtime.Plan
@@ -43,6 +43,14 @@ withBuffer n action
     | not (validFloatCapacity (toInteger n)) = error "invalid buffer capacity"
     | otherwise = bracket (mallocArray n >>= \p -> cFill p (i64 n) 0 >> newMVar (Just p)) close (action . Buffer n)
   where close v = modifyMVar_ v $ \p -> case p of Nothing -> return Nothing; Just q -> free q >> return Nothing
+-- The caller owns this zeroed range until the callback returns. Invalidate
+-- escaped handles before the enclosing arena can be released.
+withBufferAt :: Ptr Float -> Int -> (Buffer -> IO a) -> IO a
+withBufferAt p n action
+    | not (validFloatCapacity (toInteger n)) = error "invalid buffer capacity"
+    | otherwise = bracket (newMVar (Just p)) close (action . Buffer n)
+  where close v = modifyMVar_ v (\_ -> return Nothing)
+
 withPtr (Buffer n v) count f = withMVar v $ \p -> case p of
     Just q | count >= 0 && count <= n -> f q
     _ -> error "closed or undersized buffer"
@@ -132,7 +140,7 @@ type Generated = [(NodeId,View)] -> Task -> Ptr Float -> Ptr (Ptr Float) -> IO (
 withGeneratedSession :: Generated -> Plan -> (Session -> IO a) -> IO a
 withGeneratedSession gen plan = sessionBindingsGenerated gen 0 plan []
 
-sessionBindingsGenerated gen mode = prepareStorage [] gen mode
+sessionBindingsGenerated gen mode = prepareStorage Nothing [] gen mode
 
 -- Bind only unique, materialized roots. A view of such a root may still
 -- be read by another command, so redirect all its aliases in resolve.
@@ -158,7 +166,10 @@ directOutputBytes plan@(Plan _ _ _ out _) =
 data FixedSession = FixedSession PersistentSession [Ptr Float]
 
 withFixedOutputs :: Generated -> Bool -> Plan -> [(StorageId,Buffer)] -> [Buffer] -> (FixedSession -> IO a) -> IO a
-withFixedOutputs gen direct plan@(Plan _ _ _ out _) bindings bs action = do
+withFixedOutputs = withFixedOutputsIn Nothing
+
+withFixedOutputsIn :: Maybe Buffer -> Generated -> Bool -> Plan -> [(StorageId,Buffer)] -> [Buffer] -> (FixedSession -> IO a) -> IO a
+withFixedOutputsIn workspace gen direct plan@(Plan _ _ _ out _) bindings bs action = do
     src <- inputPins plan bindings
     unless (length out == length bs) (error "output count mismatch")
     dst <- mapM (\(o,b) -> let n = numel (shape o) in withPtr b n (\p -> return (b,n,p))) (zip out bs)
@@ -167,7 +178,7 @@ withFixedOutputs gen direct plan@(Plan _ _ _ out _) bindings bs action = do
         outputs = [(nodeId o,p) | (o,(_,_,p)) <- zip out dst]
         bound = [(i,p) | (i,p) <- outputs, i `elem` roots]
         copied = [p | (i,p) <- outputs, i `notElem` roots]
-    prepareStorage bound gen 2 plan bindings $ \session ->
+    prepareStorage workspace bound gen 2 plan bindings $ \session ->
         action (FixedSession (PersistentSession session pins) copied)
 
 runFixedUsing run (FixedSession (PersistentSession session pins) dst) =
@@ -180,7 +191,10 @@ runFixed = runFixedUsing (\commands output -> sequence_ commands >> output)
 profileFixed :: IO Int64 -> [Int] -> FixedSession -> IO [Int64]
 profileFixed now counts = runFixedUsing (timed now counts)
 
-prepareStorage bound gen mode plan@(Plan n ts env out _) bindings action = bracket (mallocArray (max 1 n)) free $ \arena ->
+withWorkspace Nothing n = bracket (mallocArray n) free
+withWorkspace (Just b) n = withPtr b n
+
+prepareStorage workspace bound gen mode plan@(Plan n ts env out _) bindings action = withWorkspace workspace (max 1 n) $ \arena ->
     bracket (mallocArray (maximum (map (numel . shape) out))) free $ \result ->
     inputs ts [] $ \roots ->
     let buffers = index (reverse roots)

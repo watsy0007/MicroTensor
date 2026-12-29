@@ -73,3 +73,20 @@ int64_t mt_training_io(const char *path, const char *spec, int64_t step,
     }
     return ok ? step : -1;
 }
+
+// The CPU build exercises the same packed layout as the Metal session.
+int64_t mt_training_arena_enabled(void) {
+    const char *mode = getenv("MT_TRAIN_ARENA");
+    return mode && !strcmp(mode, "1");
+}
+
+#ifndef MT_TRAIN_METAL
+float *mt_training_arena_alloc(int64_t n) {
+    if (n <= 0 || (uint64_t)n > SIZE_MAX / sizeof(float)) return NULL;
+    void *p = NULL;
+    if (posix_memalign(&p, 256, n * sizeof(float))) return NULL;
+    return memset(p, 0, n * sizeof(float));
+}
+
+void mt_training_arena_free(float *p) { free(p); }
+#endif

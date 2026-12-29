@@ -1,9 +1,9 @@
 -- | Tensor execution IR: fused expressions, reduction tasks, physical views and allocation plan.
 module Runtime.Plan (Expr(..), ReduceOp(..), Task(..), View(..), Plan(..),
-    forcePlan, arenaElements, kernelCount, inputSlots, outputShapes,
+    forcePlan, alignWorkspace, arenaElements, kernelCount, inputSlots, outputShapes,
     tid, tshape, strides, broadcastSteps) where
 import Tensor
-import Data.List (foldl')
+import Data.List (foldl', group, sort)
 -- Fused expression leaves refer to graph nodes, not physical buffer slots.
 data Expr = Load NodeId | U Unary Expr | B Binary Expr Expr
 data ReduceOp = SumRows | MaxRows deriving (Eq, Show)
@@ -29,6 +29,26 @@ forcePlan (Plan n ts env out mutable) = n `seq` foldl' (\z (t,o) -> forceTask t 
     expr (Load i) = i `seq` ()
     expr (U u a) = u `seq` expr a
     expr (B b a c) = b `seq` expr a `seq` expr c
+
+-- Pad existing physical slots to 64 floats without changing reuse or the
+-- relative offset of a slice. Input and external roots have base zero.
+alignWorkspace :: Plan -> Plan
+alignWorkspace (Plan n ts env out mutable)
+    | total > toInteger (maxBound :: Int) `div` 4 = error "aligned workspace overflow"
+    | otherwise = Plan (fromInteger total) [(t,move o) | (t,o) <- ts]
+        [(i,shift v) | (i,v) <- env] out mutable
+  where
+    starts = map head (group (sort (0:n:map snd ts)))
+    pad x = ((toInteger x + 63) `div` 64) * 64
+    positions = scanl (+) 0 (zipWith (\a b -> pad (b-a)) starts (tail starts))
+    total = last positions
+    mapping = zip starts (map fromInteger positions)
+    move o = case lookup o mapping of
+        Just p -> p
+        Nothing -> error "missing workspace slot"
+    shift (View r o s st) = case lookup r env of
+        Just (View _ base _ _) -> View r (move base + (o-base)) s st
+        Nothing -> error "missing workspace root"
 
 arenaElements :: Plan -> Int
 arenaElements (Plan n _ _ _ _) = n
