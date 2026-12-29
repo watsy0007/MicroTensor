@@ -24,7 +24,8 @@ bench-metal: metal
 	$(PYTHON) tools/benchmark-runtime.py --backend metal
 
 .PHONY: test-gemm bench-last-cpu bench-last-metal
-test-gemm:
+test-gemm: $(CP)/test-session
+	./$(CP)/test-session
 	$(PYTHON) tests/test-gemm4-native.py
 check-cpu: test-gemm
 bench-last-cpu: cpu
@@ -55,3 +56,7 @@ profile-training: build/train-mnist
 .PHONY: compare-adam
 compare-adam: build/train-mnist
 	$(PYTHON) tools/compare-adam.py "$(MNIST_DIR)"
+
+.PHONY: compare-backward-gemm
+compare-backward-gemm: build/train-mnist build/train-mnist-gemm-reference
+	$(PYTHON) tools/compare-adam.py "$(MNIST_DIR)" --backward-gemm

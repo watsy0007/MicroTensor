@@ -273,3 +273,18 @@ segments without profiling, then repeats with profiling for optimizer time.
 Each row reports the median per-step duration. Speedup is reference divided
 by native time. All twelve checkpoints must match byte for byte. To use a
 custom data directory set `MNIST_DIR`. Run performance tests one at a time.
+
+## M12.5.5 · Backward GEMM
+
+On AArch64 NEON the CPU runtime computes eight rows by eight columns at
+a time for products such as Xᵀ dY. The left row stride and right column
+stride must both be one, with M, K and N at least eight. Each lane sums
+one output in ascending K order with FP contraction disabled. Remaining
+rows and columns use the original strided kernel. No packing is required.
+
+Run `make test-gemm` for tile boundaries and exact comparisons against
+scalar products. Run `make compare-backward-gemm` separately for the MLP
+benchmark. Both executables enable native Adam. Only the reference session
+object disables the tile with `MT_DISABLE_BACKWARD_GEMM`. The paired protocol
+above measures full steps and the entire backward phase and compares all
+twelve checkpoints byte for byte.

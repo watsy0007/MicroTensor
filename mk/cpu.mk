@@ -63,3 +63,12 @@ cpu: build/validate-runtime build/generate-gguf
 
 $(eval $(call hs_export,$(CP)/TrainMNIST.c,TrainMNIST))
 $(eval $(call cpu_app,TrainMNIST,$(STORAGE_H) native/training_io.h native/mnist.h native/clock.h,,build/train-mnist,$(STORAGE) $(CP)/training_io.o $(CP)/mnist.o $(CP)/clock.o,))
+
+$(CP)/test-session: native/test-session.c native/session.h $(CP)/session.o
+	$(CC) $(KERNEL_FLAGS) $< $(CP)/session.o -o $@
+
+$(CP)/session-reference.o: native/session.c $(CP)/config
+	$(CC) $(KERNEL_FLAGS) -DMT_DISABLE_BACKWARD_GEMM -c $< -o $@
+
+build/train-mnist-gemm-reference: $(CP)/TrainMNIST.o $(subst session.o,session-reference.o,$(STORAGE)) $(CP)/training_io.o $(CP)/mnist.o $(CP)/clock.o $(CPU_RTS)
+	$(CC) $(MHS_CFLAGS) $(CPPFLAGS) $(RTS_FLAGS) $^ $(LDFLAGS) $(RTS_LIBS) $(LDLIBS) -o $@
