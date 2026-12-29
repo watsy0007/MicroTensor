@@ -29,7 +29,7 @@ static id<MTLComputePipelineState> pipeline(id<MTLLibrary> library, NSString *na
 - (instancetype)initWithForwardTile:(int)forwardTile backwardTile:(int)backwardTile {
     self = [super init];
     if (!self) return nil;
-    if ((forwardTile != 1 && forwardTile != 2) || (backwardTile != 1 && backwardTile != 4))
+    if ((forwardTile != 1 && forwardTile != 2 && forwardTile != 4) || (backwardTile != 1 && backwardTile != 4))
         fail(@"tile selection", nil);
     _batch = mt_training_batch();
     _width = mt_training_width();
@@ -49,7 +49,8 @@ static id<MTLComputePipelineState> pipeline(id<MTLLibrary> library, NSString *na
     id<MTLLibrary> library = [device newLibraryWithSource:@MT_TRAINING_SOURCE
                                                  options:options error:&error];
     if (!library) fail(@"shader compilation", error);
-    _forward = pipeline(library, forwardTile == 2 ? @"mnist_forward2" : @"mnist_forward");
+    _forward = pipeline(library, forwardTile == 4 ? @"mnist_forward4" :
+                                 forwardTile == 2 ? @"mnist_forward2" : @"mnist_forward");
     _dw = pipeline(library, backwardTile == 4 ? @"mnist_dw4" : @"mnist_dw");
 
     _silu = pipeline(library, @"mnist_silu");
@@ -114,7 +115,7 @@ static NSUInteger checkedOffset(id<MTLBuffer> buffer, const float *p, NSUInteger
     [encoder setBuffer:arena offset:checkedOffset(arena,rhs,_elements[forward ? MTTrainW : MTTrainDY]) atIndex:1];
     [encoder setBuffer:arena offset:checkedOffset(arena,out,_elements[forward ? MTTrainY : MTTrainDW]) atIndex:2];
     BOOL tiled = _backwardTile == 4;
-    MTLSize grid = forward ? MTLSizeMake(_width/_forwardTile,_batch/_forwardTile,1)
+    MTLSize grid = forward ? MTLSizeMake(_width/_forwardTile,(_batch+_forwardTile-1)/_forwardTile,1)
                            : tiled ? MTLSizeMake(_width/4,196,1) : MTLSizeMake(784,_width,1);
     MTLSize group = (forward || tiled) ? MTLSizeMake(32,4,1) : MTLSizeMake(16,8,1);
     [encoder dispatchThreads:grid threadsPerThreadgroup:group];

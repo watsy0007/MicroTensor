@@ -55,6 +55,37 @@ kernel void mnist_forward2(device const float4 *x [[buffer(0)]],
     y[dst+MT_WIDTH/2] = float2(reduce4(c), reduce4(d));
 }
 
+// Four rows reuse each weight vector. Keep the four reduction lanes
+// independent for each dot product, including the short final batch tile.
+kernel void mnist_forward4(device const float4 *x [[buffer(0)]],
+                           device const float4 *w [[buffer(1)]],
+                           device float4 *y [[buffer(2)]],
+                           uint2 p [[thread_position_in_grid]]) {
+    const uint row = 4*p.y, col = 4*p.x;
+    float4 sums[4][4] = {};
+    for (uint t = 0; t < 196; ++t) {
+        float4 weights[4];
+        #pragma unroll
+        for (uint j = 0; j < 4; ++j)
+            weights[j] = w[(col+j)*196+t];
+        #pragma unroll
+        for (uint i = 0; i < 4; ++i) {
+            if (row+i < MT_BATCH) {
+                float4 v = x[(row+i)*196+t];
+                #pragma unroll
+                for (uint j = 0; j < 4; ++j)
+                    sums[i][j] += v * weights[j];
+            }
+        }
+    }
+    #pragma unroll
+    for (uint i = 0; i < 4; ++i) {
+        if (row+i < MT_BATCH)
+            y[(row+i)*(MT_WIDTH/4)+p.x] = float4(reduce4(sums[i][0]), reduce4(sums[i][1]),
+                                                reduce4(sums[i][2]), reduce4(sums[i][3]));
+    }
+}
+
 // SiLU reuses the first projection in place. The CPU backward pass consumes
 // both the exponential and the denominator from this exact evaluation.
 kernel void mnist_silu(device float *h [[buffer(0)]],

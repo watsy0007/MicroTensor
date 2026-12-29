@@ -15,6 +15,8 @@ typedef struct {
 } DispatchTimes;
 
 static DispatchTimes timesByPass[4];
+static int splitForward;
+static double projectionGPU, siluGPU, logitsGPU;
 static const char *gradientPass = "dw1";
 
 static void reportTimes(void) {
@@ -22,6 +24,9 @@ static void reportTimes(void) {
         DispatchTimes t = timesByPass[i];
         int n = t.calls - 20;
         if (n <= 0) continue;
+        if (splitForward && i == 1)
+            fprintf(stderr, "forward_parts samples=%d gemm_us=%.3f silu_us=%.3f logits_us=%.3f\n",
+                    n, projectionGPU*1e6/n, siluGPU*1e6/n, logitsGPU*1e6/n);
         double scale = 1.0 / (1000.0 * n);
         fprintf(stderr, "dispatch.%s samples=%d input_us=%.3f encode_us=%.3f "
                 "commit_wait_us=%.3f output_us=%.3f gpu_us=%.3f host_silu_us=%.3f\n",
@@ -49,13 +54,16 @@ static void prepareRuntime(void) {
     const char *mlp = getenv("MT_TRAIN_FULL_FORWARD");
     hostSiLU = mlp && !strcmp(mlp, "strict");
     const char *timing = getenv("MT_TRAIN_PROFILE");
-    profile = timing && !strcmp(timing, "1");
+    splitForward = timing && !strcmp(timing, "split") && !hostSiLU;
+    profile = splitForward || (timing && !strcmp(timing, "1"));
     if (profile) atexit(reportTimes);
     const char *mode = getenv("MT_TRAIN_TILE");
     const char *size = getenv("MT_TRAIN_FORWARD_TILE");
-    int ft = size && !strcmp(size, "2") ? 2 : 1;
+    int ft = size && !strcmp(size, "4") ? 4 : size && !strcmp(size, "2") ? 2 : 1;
     int bt = mode && !strcmp(mode, "1") ? 1 : 4;
     runtime = [[MTTrainingRuntime alloc] initWithForwardTile:ft backwardTile:bt];
+    if (ft == 4 || (ft == 2 && mt_training_single_enabled()))
+        fprintf(stderr, "metal.forward_tile=%d\n", runtime.forwardTile);
     const char *table = getenv("MT_TRAIN_SILU_TABLE");
     if (table && *table && mlp && !strcmp(mlp, "1")) {
         NSData *data = [NSData dataWithContentsOfFile:[NSString stringWithUTF8String:table]];
@@ -142,7 +150,7 @@ static void dispatch(float *out, const float *x, const float *rhs, int forward,
                 [runtime encodeBackward:command arena:session.buffer tensors:backward];
                 gradientPass = "backward";
                 session.backwards++;
-            } else if (mlp && !hostSiLU) {
+            } else if (mlp && !hostSiLU && !splitForward) {
                 [runtime encodeMLP:command arena:session.buffer tensors:mlp];
             } else if (session) {
                 [runtime encodePass:command forward:forward arena:session.buffer input:x right:rhs result:out];
@@ -152,6 +160,31 @@ static void dispatch(float *out, const float *x, const float *rhs, int forward,
             [runtime finish:command];
             int64_t completed = measure ? mt455_now_ns() : 0;
             int64_t outputStart = completed;
+            // Diagnostic hybrid runs isolate the three GPU intervals on
+            // real batches. Keep normal and single-command runs intact.
+            if (mlp && splitForward) {
+                if (measure) projectionGPU += command.GPUEndTime - command.GPUStartTime;
+                for (int stage = 0; stage < 2; ++stage) {
+                    int64_t begin = measure ? mt455_now_ns() : 0;
+                    id<MTLCommandBuffer> part = [runtime commandBuffer];
+                    if (stage == 0)
+                        [runtime encodeSiLU:part arena:session.buffer tensors:mlp
+                                      count:mt_training_batch()*mt_training_width()];
+                    else
+                        [runtime encodeLogits:part arena:session.buffer tensors:mlp];
+                    int64_t ready = measure ? mt455_now_ns() : 0;
+                    [runtime finish:part];
+                    if (measure) {
+                        outputStart = mt455_now_ns();
+                        double gpu = part.GPUEndTime - part.GPUStartTime;
+                        if (stage == 0) siluGPU += gpu;
+                        else logitsGPU += gpu;
+                        times->encode += ready - begin;
+                        times->wait += outputStart - ready;
+                        times->gpu += gpu;
+                    }
+                }
+            }
             if (mlp && hostSiLU) {
                 [runtime applyHostSiLU:session.buffer tensors:mlp];
                 int64_t activated = measure ? mt455_now_ns() : 0;

@@ -1013,3 +1013,78 @@ attribute costs within the combined command.
 Training speed and convergence need separate comparisons. At width 128,
 batch 200 reached 96.78% after 900 updates and batch 100 reached 97.48%
 after 1,800 updates. Keep batch 100 and width 128 as the default for checkpoint interchange.
+
+### M13.9 Forward GEMM profiling and tile comparison
+
+Use the M13.8 export from Docker. The new kernels compile on macOS.
+Run from the shared checkout with the original MNIST data.
+
+```sh
+(set -o pipefail; (
+  make metal-training-check &&
+  make metal-training &&
+  python3 -u tools/compare-metal-training.py --forward-tiles build
+) 2>&1 | tee build/metal-training-m139.log)
+```
+
+The first projection uses one output per thread by default. The existing
+2×2 and experimental 4×4 tiles reuse input and weight vectors within a
+thread. Each output accumulates 196 float4 products in order and uses the
+same pairwise reduction. The 4×4 grid rounds the batch dimension up and
+guards both reads and writes for the final two rows at batch 50.
+
+For every M13.8 shape the script checks one epoch of each profile against
+an ordinary CPU checkpoint. The three extra hybrid profiles use
+`MT_TRAIN_PROFILE=split` to encode GEMM, calibrated SiLU and logits into
+separate synchronous commands on the same batches. The first 20 steps
+warm up the runtime. The GPU intervals include command overhead and
+extra synchronization can affect caches and scheduling. Use these
+measurements to locate costs, then judge speedups from complete training.
+
+Each shape runs three serial trials of three epochs with CPU and hybrid
+references. Single-command tiles 1, 2 and 4 rotate through all three
+positions. Each trial checks final checkpoint bytes, losses, accuracy,
+selected tile and command counts. The original `--scale` comparison
+remains available. In `build/mnist-tiles-*/summary.json` inspect
+
+- `profiles.split4.forward_us` for isolated GEMM, SiLU and logits means
+  (likewise `split1` and `split2`).
+- `profiles.single4.gpu_us` for the full command with tile 4. The other
+  modes are `single` (tile 1) and `single2`.
+- `tile_speedup` for each mode's throughput relative to tile 1, and
+  `trials` for variation across runs. The inherited `cpu_speedup` and
+  `hybrid_speedup` fields still describe tile 1.
+
+#### M13.9 Apple M5 results
+
+The run in `build/metal-training-m139.log` and
+`build/mnist-tiles-sc7jcyq9/summary.json` passed 198 complete checkpoint
+comparisons (72 profiles and 126 throughput comparisons). All 15 training
+runs per shape agreed on three epoch losses and the test correct count.
+All 108 single-command processes reported one completed command per step.
+
+The table shows images/s and the ratio of median throughput for tile 2
+to tile 1 in this run. Wins count trials in which tile 2 beat tile 1.
+
+| Hidden | Batch | 1×1 | 2×2 | 4×4 | 2×2 / 1×1 | Wins |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 128 | 50 | 122,800 | 121,611 | 78,408 | 0.990× | 1/3 |
+| 128 | 100 | 220,738 | 221,869 | 152,022 | 1.005× | 2/3 |
+| 128 | 200 | 365,739 | 400,782 | 287,142 | 1.096× | 3/3 |
+| 256 | 50 | 101,303 | 111,070 | 77,130 | 1.096× | 3/3 |
+| 256 | 100 | 182,854 | 196,925 | 140,789 | 1.077× | 3/3 |
+| 256 | 200 | 281,658 | 326,625 | 238,206 | 1.160× | 3/3 |
+| 512 | 50 | 74,521 | 80,089 | 60,598 | 1.075× | 3/3 |
+| 512 | 100 | 123,755 | 138,225 | 107,149 | 1.117× | 3/3 |
+| 512 | 200 | 174,482 | 190,247 | 145,120 | 1.090× | 3/3 |
+
+At width 256 and batch 200, tile 2 reduced isolated first-layer GEMM
+from 172.9 to 84.3 µs and improved end-to-end throughput by 16.0%.
+At width 512 and batch 200, GEMM fell from 350.6 to 236.0 µs and the
+full GPU command fell from 620.8 to 505.6 µs. Tile 2 reached 5.504×
+the same-run CPU throughput there. Tile 4 trailed tile 1 on every shape.
+
+Tile 2 won all three trials at widths 256 and 512 and at width 128 with
+batch 200. The two smaller width-128 cases had mixed trial results.
+The default remains tile 1. At width 128 and batch 100 its throughput
+was 6.9% below the M13.8 run, so use paired trials for tile comparisons.

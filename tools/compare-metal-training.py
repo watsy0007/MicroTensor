@@ -13,7 +13,7 @@ import tempfile
 from time import perf_counter
 
 
-def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resume_step=137, losses=None, model="mlp", metrics=None, shape=None):
+def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resume_step=137, losses=None, model="mlp", metrics=None, shape=None, split_tile=None):
     batches = 60000 // shape[0] if shape else 600
     tile, forward_tile, suffix = {
         "cpu": (0, 0, ""),
@@ -27,13 +27,19 @@ def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resum
         "backward": (4, 1, ""),
         "optimizer": (4, 1, ""),
         "single": (4, 1, ""),
+        "single2": (4, 2, ""),
+        "single4": (4, 4, ""),
         "strict": (4, 1, ""),
         "both2": (4, 2, ""),
         "scalar_check": (4, 1, "-scalar-check"),
         "gather": (4, 1, "-gather"),
         "postfix": (4, 1, "-postfix"),
     }[mode]
-    single = mode == "single"
+    if split_tile:
+        if mode != "backward" or not profile or metrics is None:
+            raise ValueError("split timing requires a hybrid profile")
+        forward_tile = split_tile
+    single = mode in ("single", "single2", "single4")
     optimizer = mode == "optimizer" or single
     backward = mode == "backward" or optimizer
     lookup = "indexed" if backward else mode
@@ -63,7 +69,7 @@ def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resum
                                    MT_TRAIN_BACKWARD="1" if backward else "0",
                                    MT_TRAIN_LOG_TABLE=str(dest.parent / "log.bin") if backward else "",
                                    MT_TRAIN_TILE=str(tile),
-                                   MT_TRAIN_PROFILE="1" if profile else "0",
+                                   MT_TRAIN_PROFILE="split" if split_tile else "1" if profile else "0",
                                    MT_TRAIN_FORWARD="1" if forward_tile else "0",
                                    MT_TRAIN_FORWARD_TILE=str(forward_tile)),
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -75,6 +81,8 @@ def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resum
     proc.check_returncode()
     if shape and f"shape.batch={shape[0]} shape.hidden={shape[1]}\n" not in out:
         raise RuntimeError("unexpected training shape")
+    if single and forward_tile > 1 and f"metal.forward_tile={forward_tile}\n" not in out:
+        raise RuntimeError("unexpected single-command forward tile")
     gradient = "backward" if backward else "dw1"
     dispatch = re.findall(r"metal\.(dw1|backward)=completed tile=(\d+)", out)
     if dispatch != ([(gradient, str(tile))] if tile and not single else []):
@@ -126,6 +134,14 @@ def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resum
         phases = {k: int(v) / (samples*1000) for k, v in re.findall(r"^profile\.(\w+)_ns=(\d+)$", out, re.M)}
         if metrics is not None:
             metrics.update(profile_metrics(out, phases, expected, samples))
+            if split_tile:
+                parts = re.findall(rf"^forward_parts samples={samples} gemm_us=(\S+) silu_us=(\S+) logits_us=(\S+)$", out, re.M)
+                if len(parts) != 1:
+                    raise RuntimeError("missing forward kernel samples")
+                values = list(map(float, parts[0]))
+                if min(values) <= 0 or abs(sum(values) - metrics["dispatch_us"]["forward"]["gpu"]) > 0.003:
+                    raise RuntimeError("inconsistent forward GPU timestamps")
+                metrics["forward_us"] = dict(zip(("gemm", "silu", "logits"), values))
             if direct:
                 metrics["arena_bytes"] = int(direct[0][0])
         return phases
@@ -171,10 +187,11 @@ def profile_metrics(out, phases, expected, samples):
     return result
 
 
-def scale_training(root, tmp, parent):
-    modes = ("cpu", "backward", "single")
+def scale_training(root, tmp, parent, tiles=False):
+    singles = ("single", "single2", "single4") if tiles else ("single",)
+    modes = ("cpu", "backward") + singles
     parent.mkdir(parents=True, exist_ok=True)
-    directory = Path(tempfile.mkdtemp(prefix="mnist-scale-", dir=parent))
+    directory = Path(tempfile.mkdtemp(prefix="mnist-tiles-" if tiles else "mnist-scale-", dir=parent))
     print(f"scaling_results={directory}", flush=True)
     rows = []
     for width in (128, 256, 512):
@@ -190,12 +207,25 @@ def scale_training(root, tmp, parent):
                 run(root, candidate, mode, profile=True, shape=shape, metrics=profiles[mode])
                 compare(ref, candidate, f"profile step={steps} mode={mode}")
                 candidate.unlink()
+            if tiles:
+                for tile in (1, 2, 4):
+                    candidate = tmp / f"split-{tile}"
+                    metrics = {}
+                    run(root, candidate, "backward", profile=True, shape=shape,
+                        metrics=metrics, split_tile=tile)
+                    compare(ref, candidate, f"split forward tile={tile} step={steps}")
+                    profiles[f"split{tile}"] = metrics
+                    candidate.unlink()
             ref.unlink()
 
             ref = tmp / f"h{width}-b{batch}-cpu-0"
             trials = {m: [] for m in modes}
             for trial in range(3):
-                for mode in modes[trial:] + modes[:trial]:
+                order = modes[trial:] + modes[:trial]
+                if tiles:
+                    # Rotate all three forward kernels through each GPU trial position.
+                    order = ("cpu", "backward") + singles[trial:] + singles[:trial]
+                for mode in order:
                     losses, metrics = [], {}
                     first = trial == 0 and mode == "cpu"
                     path = tmp / f"h{width}-b{batch}-{mode}-{trial}"
@@ -220,6 +250,14 @@ def scale_training(root, tmp, parent):
                        hybrid_speedup=rates["single"]/rates["backward"],
                        single_step_us=1e6*batch/rates["single"])
             ref.unlink()
+            if tiles:
+                row["tile_speedup"] = {m: rates[m]/rates["single"] for m in singles}
+                for tile, mode in zip((1, 2, 4), singles):
+                    parts = profiles[f"split{tile}"]["forward_us"]
+                    print(f"hidden={width} batch={batch} tile={tile} images_s={rates[mode]:.0f} "
+                          f"vs_tile1={row['tile_speedup'][mode]:.3f}x "
+                          f"step_gpu_us={profiles[mode]['gpu_us']:.3f} "
+                          f"gemm_us={parts['gemm']:.3f} silu_us={parts['silu']:.3f} logits_us={parts['logits']:.3f}")
             rows.append(row)
             print(f"hidden={width} batch={batch} single={rates['single']:.0f} images/s "
                   f"cpu/single={row['cpu_speedup']:.3f}x hybrid/single={row['hybrid_speedup']:.3f}x "
@@ -452,6 +490,8 @@ if __name__ == "__main__":
                        help="compare Adam gradient gathers and register transposes, then profile both")
     group.add_argument("--fusion", dest="modes", action="store_const", const=("cpu", "postfix", "both"),
                        help="compare interpreted and specialized training expressions, then profile both")
+    group.add_argument("--forward-tiles", type=Path, metavar="DIR",
+                       help="M13.9 profile forward kernels and compare single-command tiles 1, 2 and 4")
     group.add_argument("--scale", type=Path, metavar="DIR",
                        help="M13.8 serial CPU/hybrid/single shape sweep with verified profiles")
     group.add_argument("--accept-single", type=Path, metavar="DIR",
@@ -461,7 +501,7 @@ if __name__ == "__main__":
     group.add_argument("--profile", action="store_true", help="profile 580 steps after 20 warmup steps")
     parser.set_defaults(modes=("cpu", "scalar", "tiled"))
     args = parser.parse_args()
-    if args.accept_single or args.scale:
+    if args.accept_single or args.scale or args.forward_tiles:
         args.modes = ("cpu", "backward", "single")
     with tempfile.TemporaryDirectory() as directory:
         if any(m in args.modes for m in ("calibrated", "indexed", "backward")):
@@ -473,8 +513,9 @@ if __name__ == "__main__":
                 paths.append(Path(directory) / "log.bin")
             subprocess.run(["build/obj/metal/metal-training-test", "--calibrate", *paths], check=True)
             print(f"calibration_and_verification_seconds={perf_counter()-start:.3f}", flush=True)
-        if args.scale:
-            scale_training(args.root, Path(directory), args.scale)
+        if args.scale or args.forward_tiles:
+            scale_training(args.root, Path(directory), args.scale or args.forward_tiles,
+                           tiles=args.forward_tiles is not None)
         elif args.accept_single:
             accept_single(args.root, Path(directory), args.accept_single)
         elif args.keep_checkpoints:

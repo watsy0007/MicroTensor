@@ -341,6 +341,7 @@ int main(int argc, const char **argv) {
         if (argc != 1) return EXIT_FAILURE;
         run(1, 4);
         run(2, 1);
+        run(4, 4);
     }
     return 0;
 }
