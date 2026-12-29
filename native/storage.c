@@ -167,3 +167,30 @@ int64_t mt_all_finite(const float *xs, int64_t n) {
         if (!isfinite(xs[i])) return 0;
     return 1;
 }
+
+// Keep the expression tree's FP32 operation order. Compile with contraction
+// disabled, as for the reference interpreter above.
+void mt_moment(float *out, int64_t n, const float *beta, const float *old,
+               const float *alpha, const float *grad, int64_t cols,
+               int64_t rs, int64_t cs, int64_t square) {
+    const float b = *beta, a = *alpha;
+    for (int64_t row = 0; row < n / cols; ++row) {
+        const float *g = grad + row * rs;
+        for (int64_t j = 0; j < cols; ++j) {
+            int64_t i = row * cols + j;
+            float x = g[j * cs];
+            out[i] = b * old[i] + a * (square ? x*x : x);
+        }
+    }
+}
+
+void mt_adaptive(float *out, int64_t n, const float *w, const float *lr,
+                 const float *m, const float *a, const float *v, const float *b,
+                 const float *eps, const float *one, const float *wd) {
+    const float rate = *lr, ca = *a, cb = *b, e = *eps;
+    const float scale = wd ? *one - rate * *wd : 1.0f;
+    for (int64_t i = 0; i < n; ++i) {
+        float direction = (m[i] / ca) / (sqrtf(v[i] / cb) + e);
+        out[i] = (wd ? w[i] * scale : w[i]) - rate * direction;
+    }
+}

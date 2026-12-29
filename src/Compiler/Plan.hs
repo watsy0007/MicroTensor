@@ -1,6 +1,6 @@
 -- | Pure tensor planning. Single-output compilation preserves mutable input
 -- IDs. Multi-output compilation performs CSE before scheduling.
-module Compiler.Plan (compile, compileWith, compileMany, compileMarked, deps, compileGenerated) where
+module Compiler.Plan (compile, compileWith, compileMany, compileMarked, compileUpdates, deps, compileGenerated) where
 
 import Tensor
 import NodeIndex (index, findIndex)
@@ -10,7 +10,7 @@ import Runtime.Memory (allocateSlot)
 import Data.List (foldl', group, groupBy, sort)
 
 -- Only generated kernels can consume Reduced and RowFused tasks.
-data CompileMode = Native | Generated
+data CompileMode = Native | Generated | Updates [NodeId]
 
 leaves (Load a) = [a]
 leaves (U _ a) = leaves a
@@ -40,12 +40,18 @@ compileMany g = do
 -- Each triple counts raw nodes, unique nodes and scheduled tasks for a
 -- phase. CSE emits in first-occurrence order. Fusion belongs to its result node.
 compileMarked :: Graph ([Tensor],[Int]) -> Either String (Plan,[(Int,Int,Int)])
-compileMarked g = do
+compileMarked = compileUpdates 0
+
+-- Allow one more level only at the requested parameter outputs after
+-- the loss. This keeps sqrt(v / correction) in the update expression.
+compileUpdates :: Int -> Graph ([Tensor],[Int]) -> Either String (Plan,[(Int,Int,Int)])
+compileUpdates n g = do
     (out,ns,marks) <- runMarkedGraph g
     let (os,nodes,ids) = cseGraphIds out ns
         ends = marks ++ [length ns]
     if any (<0) marks || ends /= sort ends then Left "invalid phase boundaries" else do
-        plan@(Plan _ tasks _ _ _) <- compileNodes Native [] os nodes
+        let mode = if n == 0 then Native else Updates (map nodeId (take n (drop 1 os)))
+        plan@(Plan _ tasks _ _ _) <- compileNodes mode [] os nodes
         let cut i = let unique = 1 + maximum ((-1):take i ids)
                     in (i,unique,length (takeWhile ((<unique) . tid . fst) tasks))
             diff (a,b,c) (d,e,f) = (a-d,b-e,c-f)
@@ -86,7 +92,11 @@ compileNodes mode mutable out ns = do
             _ -> Fused i s e
         task n@(Node i s op) = case op of
             Unary u a -> fuse i s (U u (expr 4 a))
-            Binary b a c -> fuse i s (B b (expr 4 a) (expr 4 c))
+            Binary b a c ->
+                let depth = case mode of
+                        Updates ids | i `elem` ids -> 5
+                        _ -> 4
+                in fuse i s (B b (expr depth a) (expr depth c))
             _ | Generated <- mode, Just (_,d,r,p) <- reduction i -> Reduced i s r d p
             _ -> Plain n
         -- Reverse reachability removes inlined and dead nodes.

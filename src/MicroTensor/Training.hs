@@ -1,7 +1,7 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
 -- | Fixed-shape FP32 training on the native CPU backend.
 module MicroTensor.Training
-    ( Schema, Values, Loss, Program, Session, Optimizer(..), compile, compileSGD, withSession
+    ( Schema, Values, Loss, Program, Session, Optimizer(..), compile, compileReference, compileSGD, withSession
     , step, stepBuffers, profileBuffers, inspect, parameters, optimizerState, valueAndGrad
     , saveCheckpoint, restoreCheckpoint
     ) where
@@ -12,6 +12,7 @@ import Foreign.C.String (CString, withCString)
 import Foreign.Ptr (Ptr)
 import Control.Concurrent.MVar (MVar, newMVar, modifyMVar, withMVar)
 import Control.Monad (zipWithM, zipWithM_, unless)
+import qualified Backend.OptimizerCPU as Fast
 import qualified Compiler.Plan as P
 import qualified Compiler.Training as Stats
 import Optimizer (Optimizer(..), slots, update)
@@ -32,10 +33,10 @@ type Loss = (String -> Expr) -> Expr
 
 -- IDs are assigned by declaration order, independent of binding order or value.
 -- The first schema holds trainable parameters, the second holds batch inputs.
-data Program = Program Schema Schema Schema String S.Plan [(Int,Int,Int)]
+data Program = Program Schema Schema Schema String S.Plan [(Int,Int,Int)] Bool
 
-build :: Maybe Optimizer -> Schema -> Schema -> Loss -> Either String Program
-build opt ps inputs loss = do
+build :: Bool -> Maybe Optimizer -> Schema -> Schema -> Loss -> Either String Program
+build specialize opt ps inputs loss = do
     aux <- case opt of
         Nothing -> return []
         Just rule -> slots rule ps
@@ -44,7 +45,11 @@ build opt ps inputs loss = do
     unless (not (null ps)) (Left "training: no parameters")
     unless (all (\k -> not (null k) && length (filter (==k) names) == 1) names)
         (Left "training: empty or duplicate name")
-    (plan,phases) <- P.compileMarked $ do
+    let fast = specialize && case opt of
+            Just (Adam _ _ _ _) -> True
+            Just (AdamW _ _ _ _ _) -> True
+            _ -> False
+    (plan,phases) <- P.compileUpdates (if fast then length ps else 0) $ do
         -- Match the persistent bank layout. Only user fields are visible.
         ts <- zipWithM T.external (map snd (ps ++ aux ++ inputs)) [0..]
         let (weights,rest) = splitAt (length ps) ts
@@ -64,14 +69,19 @@ build opt ps inputs loss = do
     unless (S.outputShapes plan == ([]:map snd (ps ++ aux))) (Left "training: output shapes")
     -- Force counts here so the canonical ID table can be collected.
     sum [a+b+c | (a,b,c) <- phases] `seq` S.forcePlan plan `seq`
-        return (Program ps inputs aux (show (ps,inputs,aux,opt)) plan phases)
+        return (Program ps inputs aux (show (ps,inputs,aux,opt)) plan phases fast)
 
 inspect :: Program -> [(String,Integer)]
-inspect (Program ps inputs aux _ plan phases) =
+inspect (Program ps inputs aux _ plan phases fast) =
+    ("optimizer.specialized",if fast then Fast.matches plan phases else 0) :
     Stats.inspect (map snd ps) (map snd inputs) (map snd aux) plan phases
 
 compile :: Optimizer -> Schema -> Schema -> Loss -> Either String Program
-compile rule = build (Just rule)
+compile rule = build True (Just rule)
+
+-- | Original graph depth and interpreter for differential testing.
+compileReference :: Optimizer -> Schema -> Schema -> Loss -> Either String Program
+compileReference rule = build False (Just rule)
 
 compileSGD :: Float -> Schema -> Schema -> Loss -> Either String Program
 compileSGD = compile . SGD
@@ -105,7 +115,7 @@ execute session out dst = do
 valueAndGrad :: Schema -> Schema -> Loss -> Values -> Values -> IO (Either String (Float,Values))
 valueAndGrad ps inputs loss initial batch = case prepare of
     Left e -> return (Left e)
-    Right (Program _ _ _ _ plan _, xs) ->
+    Right (Program _ _ _ _ plan _ _, xs) ->
         buffers (ps ++ inputs) $ \src -> buffers ps $ \dst -> S.withBuffer 1 $ \out -> do
             zipWithM_ S.writeBuffer src xs
             S.withPersistentBindings plan (zip [0..] src) $ \session -> do
@@ -114,7 +124,7 @@ valueAndGrad ps inputs loss initial batch = case prepare of
                 return (Right (y,ds))
   where
     prepare = do
-        p <- build Nothing ps inputs loss
+        p <- build False Nothing ps inputs loss
         ws <- bind ps initial
         bs <- bind inputs batch
         return (p,ws ++ bs)
@@ -126,13 +136,15 @@ data State = State String Int64 Bank Bank
 data Session = Session Schema Schema Schema [S.Buffer] S.Buffer (MVar State)
 
 withSession :: Program -> Values -> (Session -> IO a) -> IO (Either String a)
-withSession (Program ps inputs aux spec plan phases) initial action = case bind ps initial of
+withSession (Program ps inputs aux spec plan phases fast) initial action = case bind ps initial of
     Left e -> return (Left e)
     Right ws -> buffers inputs $ \batch -> buffers layout $ \a -> buffers layout $ \b ->
         S.withBuffer 1 $ \out -> do
             -- withBuffer zeroes all slots, including bias corrections.
             zipWithM_ S.writeBuffer (take (length ps) a) ws
-            let prepare src = S.withPersistentBindings plan (zip [0..] (src ++ batch))
+            let bindPlan = if fast then S.withGeneratedBindings (Fast.prepare plan phases)
+                           else S.withPersistentBindings
+                prepare src = bindPlan plan (zip [0..] (src ++ batch))
             prepare a $ \sa -> prepare b $ \sb -> do
                 let counts = [n | (_,_,n) <- phases]
                 state <- newMVar (State spec 0 (Bank a sa counts) (Bank b sb counts))

@@ -51,3 +51,7 @@ inspect-training: build/train-mnist
 
 profile-training: build/train-mnist
 	$(PYTHON) tools/profile-training.py "$(MNIST_DIR)"
+
+.PHONY: compare-adam
+compare-adam: build/train-mnist
+	$(PYTHON) tools/compare-adam.py "$(MNIST_DIR)"

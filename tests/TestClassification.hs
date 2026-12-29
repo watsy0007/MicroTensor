@@ -79,6 +79,7 @@ run :: IO ()
 run = do
     stability
     finiteDifferences
+    mapM_ parity [Adam 0.002 0.9 0.999 1e-8,AdamW 0.05 0.9 0.999 1e-8 0.01]
     train (SGD 1)
     train (AdamW 0.05 0.9 0.999 1e-8 0.01)
 
@@ -98,3 +99,18 @@ train rule = do
         check (show probs) (map (>0.5) probs == [False,True,True,False])
         putStrLn (show rule ++ " XOR 4/4 PASS steps=160 loss=" ++ show (start,end) ++ " p1=" ++ show probs)
     ok result `seq` return ()
+
+parity :: Optimizer -> IO ()
+parity rule = do
+    let fast = ok (compile rule ps inputs loss)
+        ref = ok (compileReference rule ps inputs loss)
+        trajectory p = withSession p initial $ \s -> do
+            ys <- replicateM 10 (step s batch)
+            ws <- parameters s
+            slots <- optimizerState s
+            return (map ok ys,ws,slots)
+    check "adaptive dispatch" (lookup "optimizer.specialized" (inspect fast) == Just 12)
+    a <- trajectory ref
+    b <- trajectory fast
+    check "adaptive parity" (ok a == ok b)
+    putStrLn (show rule ++ " native parity PASS")

@@ -155,9 +155,9 @@ trainTo d x y session name epochs (Options src dst limit) = do
     loop start
     if stop < target then return Nothing else fmap Just (parameters session)
 
-run root name epochs opts = S.withBuffer (size*784) $ \x -> S.withBuffer (size*10) $ \y -> do
+run compiler root name epochs opts = S.withBuffer (size*784) $ \x -> S.withBuffer (size*10) $ \y -> do
     let (rule,ps,initial) = config name
-        program = trainingProgram name
+        program = trainingProgram compiler name
     report ("model=" ++ name ++ " batch=" ++ show size ++ " optimizer=" ++ show rule)
     result <- withData root "train" (60000::Int) $ \d ->
         withSession program initial $ \session -> trainTo d x y session name epochs opts
@@ -171,15 +171,15 @@ run root name epochs opts = S.withBuffer (size*784) $ \x -> S.withBuffer (size*1
 
 -- Profiling is a separate invocation. Run the exact first N batches of
 -- epoch one so the resulting checkpoint can be compared to normal mode.
-trainingProgram name =
+trainingProgram compiler name =
     let (rule,ps,_) = config name
-    in require (compile rule ps inputs (\v -> crossEntropy (model name v) (v "y")))
+    in require (compiler rule ps inputs (\v -> crossEntropy (model name v) (v "y")))
 
-describe name = do
+describe compiler name = do
     report ("model=" ++ name ++ " batch=" ++ show size)
-    mapM_ (\(k,v) -> report ("plan." ++ k ++ "=" ++ show v)) (inspect (trainingProgram name))
+    mapM_ (\(k,v) -> report ("plan." ++ k ++ "=" ++ show v)) (inspect (trainingProgram compiler name))
 
-profile root name steps path = do
+profile compiler root name steps path = do
     unless (steps > 0 && steps <= batches) (error "profile steps must be in [1,600]")
     let (_,_,initial) = config name
         add (k,a) (_,b) = (k,a+b)
@@ -187,7 +187,7 @@ profile root name steps path = do
         force ((_,v):rest) = v `seq` force rest
     result <- withData root "train" (60000::Int) $ \d ->
         S.withBuffer (size*784) $ \x -> S.withBuffer (size*10) $ \y ->
-        withSession (trainingProgram name) initial $ \session -> do
+        withSession (trainingProgram compiler name) initial $ \session -> do
             order d 12346
             let measure acc i = do
                     start <- now
@@ -207,12 +207,15 @@ profile root name steps path = do
 checkpointTag name = "mnist-v1/" ++ name ++ "/shuffle-v1/12345"
 
 main = do
-    args <- getArgs
+    argv <- getArgs
+    let (compiler,args) = case argv of
+            "--reference":rest -> (compileReference,rest)
+            _ -> (compile,argv)
     case args of
-        ["--inspect",name] -> describe name
-        ["--profile",root,name,n,path] -> profile root name (read n :: Int) path
+        ["--inspect",name] -> describe compiler name
+        ["--profile",root,name,n,path] -> profile compiler root name (read n :: Int) path
         root:name:n:xs -> case reads n of
             [(epochs,"")] | epochs > 0 && epochs <= maxBound `div` batches ->
-                run root name epochs (options (Options Nothing Nothing Nothing) xs)
+                run compiler root name epochs (options (Options Nothing Nothing Nothing) xs)
             _ -> error "invalid epoch count"
-        _ -> error "usage: train-mnist DIR linear|mlp EPOCHS [--resume FILE] [--save FILE] [--stop-step N]"
+        _ -> error "usage: train-mnist [--reference] DIR linear|mlp EPOCHS [--resume FILE] [--save FILE] [--stop-step N]"

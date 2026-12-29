@@ -242,3 +242,34 @@ values. Other covers the remaining time within the profiled storage call,
 including pinning, validation and command grouping. The sum excludes outer
 loop work, reporting, initialization, checkpoint I/O and evaluation.
 Instrumentation adds overhead. Use `make check-mnist` for throughput.
+
+## M12.5.4 · Native CPU Adam and AdamW
+
+The public `compile` function enables specialization for Adam and AdamW.
+`compileReference` retains the original graph depth and interpreter. Both
+use the same Haskell optimizer formulas, state layout and checkpoint format.
+SGD and Momentum continue to use the ordinary CPU plan.
+
+Only parameter output expressions can fuse one extra level. This keeps the
+second-moment division inside the weight update. At session preparation the
+backend matches the scheduled first moment, second moment and weight update
+for each parameter. It verifies scalar broadcasts and dense operands, and
+accepts rank-two strided gradients including transposes. Unsupported patterns
+use the interpreter. The three operations remain separate native loops.
+Keep FP contraction disabled as in the default kernel build.
+
+`plan.optimizer.specialized` reports eligible tasks. The example MLP has
+four trainable tensors and twelve matches. Inspect the two plans separately:
+
+```sh
+./build/train-mnist --reference --inspect mlp
+./build/train-mnist --inspect mlp
+make compare-adam
+```
+
+The benchmark runs the same first 100 batches in fresh processes alternating
+reference and native order across three pairs. It measures whole epoch
+segments without profiling, then repeats with profiling for optimizer time.
+Each row reports the median per-step duration. Speedup is reference divided
+by native time. All twelve checkpoints must match byte for byte. To use a
+custom data directory set `MNIST_DIR`. Run performance tests one at a time.
