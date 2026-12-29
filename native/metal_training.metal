@@ -8,9 +8,9 @@ kernel void mnist_dw(device const float *x [[buffer(0)]],
                      device float *dw [[buffer(2)]],
                      uint2 p [[thread_position_in_grid]]) {
     float sum = 0.0f;
-    for (uint t = 0; t < 100; ++t)
-        sum += x[t*784+p.x] * dy[t*128+p.y];
-    dw[p.x*128+p.y] = sum;
+    for (uint t = 0; t < MT_BATCH; ++t)
+        sum += x[t*784+p.x] * dy[t*MT_WIDTH+p.y];
+    dw[p.x*MT_WIDTH+p.y] = sum;
 }
 
 // Grid x covers contiguous outputs, y covers groups of four rows.
@@ -19,12 +19,12 @@ kernel void mnist_dw4(device const float4 *x [[buffer(0)]],
                       device float4 *dw [[buffer(2)]],
                       uint2 p [[thread_position_in_grid]]) {
     float4 a = 0.0f, b = 0.0f, c = 0.0f, d = 0.0f;
-    for (uint t = 0; t < 100; ++t) {
-        float4 v = x[t*196+p.y], g = dy[t*32+p.x];
+    for (uint t = 0; t < MT_BATCH; ++t) {
+        float4 v = x[t*196+p.y], g = dy[t*(MT_WIDTH/4)+p.x];
         a += v.x*g; b += v.y*g; c += v.z*g; d += v.w*g;
     }
-    uint i = p.y*4*32+p.x;
-    dw[i] = a; dw[i+32] = b; dw[i+64] = c; dw[i+96] = d;
+    uint i = p.y*MT_WIDTH+p.x;
+    dw[i] = a; dw[i+MT_WIDTH/4] = b; dw[i+MT_WIDTH/2] = c; dw[i+3*MT_WIDTH/4] = d;
 }
 
 // Mirror NEON's four independent lanes and pairwise vaddvq_f32.
@@ -37,7 +37,7 @@ kernel void mnist_forward(device const float4 *x [[buffer(0)]],
     float4 sum = 0.0f;
     for (uint t = 0; t < 196; ++t)
         sum += x[p.y*196+t] * w[p.x*196+t];
-    y[p.y*128+p.x] = reduce4(sum);
+    y[p.y*MT_WIDTH+p.x] = reduce4(sum);
 }
 
 kernel void mnist_forward2(device const float4 *x [[buffer(0)]],
@@ -50,9 +50,9 @@ kernel void mnist_forward2(device const float4 *x [[buffer(0)]],
         float4 x0 = x[i], x1 = x[i+196], w0 = w[j], w1 = w[j+196];
         a += x0*w0; b += x0*w1; c += x1*w0; d += x1*w1;
     }
-    uint dst = p.y*128+p.x;
+    uint dst = p.y*MT_WIDTH+p.x;
     y[dst] = float2(reduce4(a), reduce4(b));
-    y[dst+64] = float2(reduce4(c), reduce4(d));
+    y[dst+MT_WIDTH/2] = float2(reduce4(c), reduce4(d));
 }
 
 // SiLU reuses the first projection in place. The CPU backward pass consumes
@@ -62,7 +62,7 @@ kernel void mnist_silu(device float *h [[buffer(0)]],
                        device float *e [[buffer(2)]],
                        device float *d [[buffer(3)]],
                        uint i [[thread_position_in_grid]]) {
-    float z = h[i] + bias[i%128];
+    float z = h[i] + bias[i%MT_WIDTH];
     float ex = exp(-z);
     float den = 1.0f + ex;
     e[i] = ex;
@@ -161,7 +161,7 @@ kernel void mnist_silu_calibrated(device float *h [[buffer(0)]],
                                   device float *d [[buffer(3)]],
                                   device const uint *table [[buffer(4)]],
                                   uint i [[thread_position_in_grid]]) {
-    float z = h[i] + bias[i%128];
+    float z = h[i] + bias[i%MT_WIDTH];
     float2 pair = calibrated_silu(z, table);
     float ex = pair.x, q = pair.y;
     e[i] = ex;
@@ -177,8 +177,8 @@ kernel void mnist_logits(device const float4 *h [[buffer(0)]],
                          uint i [[thread_position_in_grid]]) {
     uint row = i/10, col = i%10;
     float4 sum = 0.0f;
-    for (uint k = 0; k < 32; ++k)
-        sum += h[row*32+k] * w[col*32+k];
+    for (uint k = 0; k < MT_WIDTH/4; ++k)
+        sum += h[row*(MT_WIDTH/4)+k] * w[col*(MT_WIDTH/4)+k];
     float value = reduce4(sum);
     projection[i] = value;
     logits[i] = value + bias[col];
@@ -235,7 +235,7 @@ kernel void mnist_cross_entropy(device float *y [[buffer(0)]],
     for (uint j = 0; j < 10; ++j) {
         float t = target[base+j];
         value += t * ((y[base+j]-mx) - logSum);
-        direct[j] = -0.01f * t;
+        direct[j] = (-1.0f / float(MT_BATCH)) * t;
         mass += -direct[j];
     }
     rows[r] = value;
@@ -251,17 +251,17 @@ kernel void mnist_output_grad(device const float *h [[buffer(0)]],
                               device float *loss [[buffer(5)]],
                               uint i [[thread_position_in_grid]]) {
     float sum = 0.0f;
-    for (uint r = 0; r < 100; ++r) sum += h[r*128+i/10] * dy[r*10+i%10];
+    for (uint r = 0; r < MT_BATCH; ++r) sum += h[r*MT_WIDTH+i/10] * dy[r*10+i%10];
     dw[i] = sum;
     if (i < 10) {
         float bias = 0.0f;
-        for (uint r = 0; r < 100; ++r) bias += dy[r*10+i];
+        for (uint r = 0; r < MT_BATCH; ++r) bias += dy[r*10+i];
         db[i] = bias;
     }
     if (i == 0) {
         float total = 0.0f;
-        for (uint r = 0; r < 100; ++r) total += rows[r];
-        loss[0] = -training_div(total, 100.0f);
+        for (uint r = 0; r < MT_BATCH; ++r) total += rows[r];
+        loss[0] = -training_div(total, float(MT_BATCH));
     }
 }
 
@@ -272,7 +272,7 @@ kernel void mnist_hidden_grad(device float *h [[buffer(0)]],
                               device const float *den [[buffer(4)]],
                               uint i [[thread_position_in_grid]]) {
     float u = 0.0f;
-    for (uint j = 0; j < 10; ++j) u += dy[i/128*10+j] * w[j*128+i%128];
+    for (uint j = 0; j < 10; ++j) u += dy[i/MT_WIDTH*10+j] * w[j*MT_WIDTH+i%MT_WIDTH];
     float prod = u*h[i];
     h[i] = training_div(u,den[i]) + (-((-training_div(prod,den[i])) * e[i]));
 }
@@ -281,7 +281,7 @@ kernel void mnist_hidden_bias(device const float *dh [[buffer(0)]],
                               device float *db [[buffer(1)]],
                               uint i [[thread_position_in_grid]]) {
     float sum = 0.0f;
-    for (uint r = 0; r < 100; ++r) sum += dh[r*128+i];
+    for (uint r = 0; r < MT_BATCH; ++r) sum += dh[r*MT_WIDTH+i];
     db[i] = sum;
 }
 
@@ -346,10 +346,11 @@ kernel void mnist_adam(device float *arena [[buffer(0)]],
                         constant AdamArgs &a [[buffer(1)]],
                         device atomic_uint *invalid [[buffer(2)]],
                         uint i [[thread_position_in_grid]]) {
-    uint k = i < 100352u ? 0u : i < 100480u ? 1u : i < 101760u ? 2u : 3u;
-    uint j = i - (k == 0 ? 0u : k == 1 ? 100352u : k == 2 ? 100480u : 101760u);
-    uint g = k == 0 ? (j % 784u)*128u + j/784u :
-             k == 2 ? (j % 128u)*10u + j/128u : j;
+    const uint b1 = 784u*MT_WIDTH, w2 = b1+MT_WIDTH, b2 = w2+10u*MT_WIDTH;
+    uint k = i < b1 ? 0u : i < w2 ? 1u : i < b2 ? 2u : 3u;
+    uint j = i - (k == 0 ? 0u : k == 1 ? b1 : k == 2 ? w2 : b2);
+    uint g = k == 0 ? (j % 784u)*MT_WIDTH + j/784u :
+             k == 2 ? (j % MT_WIDTH)*10u + j/MT_WIDTH : j;
     float x = arena[a.offset[29+k]+g];
     float u1 = 1.0f-a.b1, u2 = 1.0f-a.b2;
     float ca = a.b1 * arena[a.offset[4]] + u1;

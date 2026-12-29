@@ -10,6 +10,9 @@ void mt_adaptive(float *,int64_t,const float *,const float *,const float *,const
 void mt_adam_step(float *, float *, float *, const float *, const float *, const float *,
                   const float *, const float *, const float *, int64_t, int64_t, int64_t, int64_t,
                   float, float, float, float, float, float, float);
+int64_t mt_training_shape(int64_t batch, int64_t width);
+int64_t mt_training_batch(void);
+int64_t mt_training_width(void);
 int64_t mt_training_mlp_enabled(void);
 void mt_training_silu(float *, const float *, float *, float *);
 void mt_training_mlp(const float *x, const float *w1, const float *b1,

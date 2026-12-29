@@ -22,10 +22,10 @@ foreign import ccall "mt_mnist_batch" gather :: Ptr () -> Int64 -> Int64 -> Ptr 
 foreign import ccall "mt455_now_ns" now :: IO Int64
 foreign import ccall "mt455_peak_rss" peak :: IO Int64
 
-size :: Int
-size = 100
-inputs :: Schema
-inputs = [("x",[size,784]),("y",[size,10])]
+foreign import ccall "mt_training_shape" setShape :: Int64 -> Int64 -> IO Int64
+
+inputs :: Int -> Schema
+inputs size = [("x",[size,784]),("y",[size,10])]
 
 withData root split count action =
     let path suffix = root ++ "/" ++ split ++ "-" ++ suffix ++ "-ubyte"
@@ -34,7 +34,7 @@ withData root split count action =
             unless (d /= nullPtr) (error ("missing or invalid MNIST IDX pair: " ++ split))
             action d
 
-load d start x y = S.withPtr x (size*784) $ \a -> S.withPtr y (size*10) $ \b -> do
+load size d start x y = S.withPtr x (size*784) $ \a -> S.withPtr y (size*10) $ \b -> do
     ok <- gather d (fromIntegral start) (fromIntegral size) a b
     unless (ok == 1) (error "MNIST batch bounds")
 
@@ -53,29 +53,29 @@ matrix seed rows cols =
         next x = (48271*x) `mod` 2147483647
     in take (rows*cols) [bound*(2*fromIntegral x/2147483647 - 1) | x <- tail (iterate next seed)]
 
-config :: String -> (Optimizer,Schema,Values)
-config "linear" = (SGD 0.25,[("w",[10,784]),("b",[10])],
+config :: Int -> String -> (Optimizer,Schema,Values)
+config _ "linear" = (SGD 0.25,[("w",[10,784]),("b",[10])],
     [("w",replicate 7840 0),("b",replicate 10 0)])
-config "mlp" = (Adam 0.002 0.9 0.999 1e-8,
-    [("w1",[128,784]),("b1",[128]),("w2",[10,128]),("b2",[10])],
-    [("w1",matrix 23 128 784),("b1",replicate 128 0),
-     ("w2",matrix 47 10 128),("b2",replicate 10 0)])
-config "mlp-adamw" = let (_,ps,ws) = config "mlp"
+config width "mlp" = (Adam 0.002 0.9 0.999 1e-8,
+    [("w1",[width,784]),("b1",[width]),("w2",[10,width]),("b2",[10])],
+    [("w1",matrix 23 width 784),("b1",replicate width 0),
+     ("w2",matrix 47 10 width),("b2",replicate 10 0)])
+config width "mlp-adamw" = let (_,ps,ws) = config width "mlp"
                      in (AdamW 0.002 0.9 0.999 1e-8 0.01,ps,ws)
-config _ = error "expected linear, mlp or mlp-adamw"
+config _ _ = error "expected linear, mlp or mlp-adamw"
 
 require (Left e) = error e
 require (Right x) = x
 report msg = putStrLn msg >> hFlush stdout
 
-batches :: Int
-batches = 60000 `div` size
+batches :: Int -> Int
+batches size = 60000 `div` size
 
-epoch d x y session i first endBatch = do
+epoch size d x y session i first endBatch = do
     t <- now
     order d (fromIntegral (12345+i))
     let train acc offset = do
-            load d offset x y
+            load size d offset x y
             r <- stepBuffers session [("x",x),("y",y)]
             let total = acc + realToFrac (require r) :: Double
             total `seq` return total
@@ -89,7 +89,7 @@ epoch d x y session i first endBatch = do
 
 -- A separate forward-only plan uses the final snapshot. Test labels never
 -- enter the model and no optimizer state is retained during evaluation.
-evaluate root name ps ws x y = withData root "t10k" (10000::Int) $ \d -> do
+evaluate size root name ps ws x y = withData root "t10k" (10000::Int) $ \d -> do
     let plan = S.compile $ do
             input <- external [size,784] 0
             let get "x" = Ref input
@@ -107,7 +107,7 @@ evaluate root name ps ws x y = withData root "t10k" (10000::Int) $ \d -> do
                else (if target !! best == 1 then 1 else 0) + hits rest more
     S.withPersistentBindings (require plan) [(0,x)] $ \predict -> do
         let test acc offset = do
-                load d offset x y
+                load size d offset x y
                 scores <- S.runPersistent predict
                 labels <- S.readBuffer y (size*10)
                 let total = acc + hits scores labels
@@ -128,9 +128,10 @@ options (Options src dst Nothing) ("--stop-step":n:xs) =
         _ -> error "expected positive stop step"
 options _ _ = error "unknown or repeated option"
 
-trainTo d x y session name epochs (Options src dst limit) = do
-    let tag = checkpointTag name
-        target = epochs*batches
+trainTo size d x y session name epochs (Options src dst limit) = do
+    let count = batches size
+        tag = checkpointTag name
+        target = epochs*count
         stop = maybe target id limit
         save n = case dst of
             Nothing -> return ()
@@ -140,9 +141,9 @@ trainTo d x y session name epochs (Options src dst limit) = do
                 report ("saved_step=" ++ show n)
         loop n | n == stop = return ()
         loop n = do
-            let (done,offset) = n `divMod` batches
-                next = min stop ((done+1)*batches)
-            epoch d x y session (done+1) offset (next-done*batches)
+            let (done,offset) = n `divMod` count
+                next = min stop ((done+1)*count)
+            epoch size d x y session (done+1) offset (next-done*count)
             save next
             loop next
     unless (stop <= target && (stop == target || dst /= Nothing))
@@ -158,44 +159,44 @@ trainTo d x y session name epochs (Options src dst limit) = do
     loop start
     if stop < target then return Nothing else fmap Just (parameters session)
 
-run compiler root name epochs opts = S.withBuffer (size*784) $ \x -> S.withBuffer (size*10) $ \y -> do
-    let (rule,ps,initial) = config name
-        program = trainingProgram compiler name
+run size width compiler root name epochs opts = S.withBuffer (size*784) $ \x -> S.withBuffer (size*10) $ \y -> do
+    let (rule,ps,initial) = config width name
+        program = trainingProgram size width compiler name
     report ("model=" ++ name ++ " batch=" ++ show size ++ " optimizer=" ++ show rule)
     result <- withData root "train" (60000::Int) $ \d ->
-        withSession program initial $ \session -> trainTo d x y session name epochs opts
+        withSession program initial $ \session -> trainTo size d x y session name epochs opts
     case require result of
         Nothing -> report "paused"
         Just ws -> do
-            correct <- evaluate root name ps ws x y
+            correct <- evaluate size root name ps ws x y
             rss <- peak
             report ("correct=" ++ show correct ++ "/10000 accuracy_pct=" ++
                 show (fromIntegral correct/100 :: Double) ++ " peak_rss_bytes=" ++ show rss)
 
 -- Profiling is a separate invocation. Run the exact first N batches of
 -- epoch one so the resulting checkpoint can be compared to normal mode.
-trainingProgram compiler name =
-    let (rule,ps,_) = config name
-    in require (compiler rule ps inputs (\v -> crossEntropy (model name v) (v "y")))
+trainingProgram size width compiler name =
+    let (rule,ps,_) = config width name
+    in require (compiler rule ps (inputs size) (\v -> crossEntropy (model name v) (v "y")))
 
-describe compiler name = do
+describe size width compiler name = do
     report ("model=" ++ name ++ " batch=" ++ show size)
-    mapM_ (\(k,v) -> report ("plan." ++ k ++ "=" ++ show v)) (inspect (trainingProgram compiler name))
+    mapM_ (\(k,v) -> report ("plan." ++ k ++ "=" ++ show v)) (inspect (trainingProgram size width compiler name))
 
-profile compiler root name steps path warmup = do
+profile size width compiler root name steps path warmup = do
     unless (steps > warmup) (error "profile requires measured steps after warmup")
-    unless (steps > 0 && steps <= batches) (error "profile steps must be in [1,600]")
-    let (_,_,initial) = config name
+    unless (steps > 0 && steps <= batches size) (error "profile steps must fit in one epoch")
+    let (_,_,initial) = config width name
         add (k,a) (_,b) = (k,a+b)
         force [] = ()
         force ((_,v):rest) = v `seq` force rest
     result <- withData root "train" (60000::Int) $ \d ->
         S.withBuffer (size*784) $ \x -> S.withBuffer (size*10) $ \y ->
-        withSession (trainingProgram compiler name) initial $ \session -> do
+        withSession (trainingProgram size width compiler name) initial $ \session -> do
             order d 12346
             let measure acc i = do
                     start <- now
-                    load d (i*size) x y
+                    load size d (i*size) x y
                     end <- now
                     r <- profileBuffers now session [("x",x),("y",y)]
                     let sample = ("gather",end-start):snd (require r)
@@ -212,17 +213,28 @@ checkpointTag name = "mnist-v1/" ++ name ++ "/shuffle-v1/12345"
 
 main = do
     argv <- getArgs
+    case argv of
+        "--shape":b:h:rest -> do
+            let size = read b :: Int
+                width = read h :: Int
+            ok <- setShape (fromIntegral size) (fromIntegral width)
+            unless (ok == 1) (error "expected batch 50/100/200 and width 128/256/512")
+            report ("shape.batch=" ++ show size ++ " shape.hidden=" ++ show width)
+            dispatch size width rest
+        _ -> dispatch 100 128 argv
+
+dispatch size width argv = do
     let (compiler,args) = case argv of
             "--reference":rest -> (compileReference,rest)
             "--copy-outputs":rest -> (compileCopied,rest)
             "--separate-updates":rest -> (compileSeparate,rest)
             _ -> (compile,argv)
     case args of
-        ["--inspect",name] -> describe compiler name
-        ["--profile",root,name,n,path] -> profile compiler root name (read n :: Int) path 0
-        ["--profile-warm",root,name,n,path] -> profile compiler root name (read n :: Int) path 20
+        ["--inspect",name] -> describe size width compiler name
+        ["--profile",root,name,n,path] -> profile size width compiler root name (read n :: Int) path 0
+        ["--profile-warm",root,name,n,path] -> profile size width compiler root name (read n :: Int) path 20
         root:name:n:xs -> case reads n of
-            [(epochs,"")] | epochs > 0 && epochs <= maxBound `div` batches ->
-                run compiler root name epochs (options (Options Nothing Nothing Nothing) xs)
+            [(epochs,"")] | epochs > 0 && epochs <= maxBound `div` batches size ->
+                run size width compiler root name epochs (options (Options Nothing Nothing Nothing) xs)
             _ -> error "invalid epoch count"
-        _ -> error "usage: train-mnist [--reference|--copy-outputs|--separate-updates] DIR linear|mlp|mlp-adamw EPOCHS [--resume FILE] [--save FILE] [--stop-step N]"
+        _ -> error "usage: train-mnist [--shape BATCH HIDDEN] [--reference|--copy-outputs|--separate-updates] DIR linear|mlp|mlp-adamw EPOCHS [--resume FILE] [--save FILE] [--stop-step N]"

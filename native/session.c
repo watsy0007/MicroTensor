@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "metal_training.h"
+#include "storage.h"
 #endif
 #if defined(__aarch64__) && defined(__ARM_NEON)
 #include <arm_neon.h>
@@ -34,7 +35,7 @@ static void backward8(float *out, const float *a, const float *b,
 void mt_matmul_strided(float *out,const float *a,const float *b,int64_t m,int64_t k,int64_t n,int64_t ar,int64_t ac,int64_t br,int64_t bc) {
 #ifdef MT_TRAIN_METAL
     /* MNIST MLP first-layer gradient, contiguous X and dY only. */
-    if (m == 784 && k == 100 && n == 128 && ar == 1 && ac == m && br == n && bc == 1) {
+    if (m == 784 && k == mt_training_batch() && n == mt_training_width() && ar == 1 && ac == m && br == n && bc == 1) {
         const char *enabled = getenv("MT_TRAIN_METAL");
         if (enabled && !strcmp(enabled, "1")) {
             mt_metal_mnist_dw(out, a, b);

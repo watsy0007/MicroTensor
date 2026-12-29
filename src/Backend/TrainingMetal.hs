@@ -6,6 +6,7 @@ import qualified StorageCPU as S
 import qualified Backend.OptimizerCPU as Fast
 import Optimizer (Optimizer(..))
 import Data.IORef
+import System.Environment (lookupEnv)
 import Foreign.Marshal.Array (withArray)
 import Runtime.Plan
 import Compiler.Plan (deps)
@@ -15,6 +16,8 @@ import Foreign.Ptr (Ptr)
 import Foreign.Storable (peekElemOff)
 
 type P = Ptr Float
+foreign import ccall "mt_training_batch" trainingBatch :: IO Int64
+foreign import ccall "mt_training_width" trainingWidth :: IO Int64
 foreign import ccall "mt_training_mlp_enabled" enabled :: IO Int64
 foreign import ccall "mt_training_mlp" forward ::
     P -> P -> P -> P -> P -> P -> P -> P -> P -> P -> IO ()
@@ -23,19 +26,21 @@ foreign import ccall "mt_training_mlp" forward ::
 -- The biased projection is dead when the second matmul reuses its slot.
 -- Match views as well as shapes so slices and transposes cannot be mistaken
 -- for contiguous inputs. Leave later tasks and phase indices unchanged.
-match (Plan _ tasks env _ _) = case span external (map fst tasks) of
-    (src,ts@(Plain (Node a [100,128] (MatMul x w)) :
-             Fused z [100,128] (B Add (Load av) (Load b)) :
+match batch width (Plan _ tasks env _ _) = case span external (map fst tasks) of
+    (src,ts@(Plain (Node a aShape (MatMul x w)) :
+             Fused z zShape (B Add (Load av) (Load b)) :
              Plain (Node one [] (Fill 1)) :
-             Fused e [100,128] (U Exp (U Neg (Load z1))) :
-             Fused d [100,128] (B Add (Load c) (Load e1)) :
-             Fused h [100,128] (B Div (Load z2) (Load d1)) :
-             Plain (Node m [100,10] (MatMul hv v)) :
-             Fused y [100,10] (B Add (Load mv) (Load bias)) : _))
-        | [z1,c,e1,z2,d1] == [z,one,e,z,d]
-        , input src x [100,784] [784,1], input src w [784,128] [1,784]
-        , input src b [128] [1], input src v [128,10] [1,128], input src bias [10] [1]
-        , alias av a [100,128], alias hv h [100,128], alias mv m [100,10]
+             Fused e eShape (U Exp (U Neg (Load z1))) :
+             Fused d dShape (B Add (Load c) (Load e1)) :
+             Fused h hShape (B Div (Load z2) (Load d1)) :
+             Plain (Node m mShape (MatMul hv v)) :
+             Fused y yShape (B Add (Load mv) (Load bias)) : _))
+        | all (== [batch,width]) [aShape,zShape,eShape,dShape,hShape]
+        , all (== [batch,10]) [mShape,yShape]
+        , [z1,c,e1,z2,d1] == [z,one,e,z,d]
+        , input src x [batch,784] [784,1], input src w [784,width] [1,784]
+        , input src b [width] [1], input src v [width,10] [1,width], input src bias [10] [1]
+        , alias av a [batch,width], alias hv h [batch,width], alias mv m [batch,10]
         , base a == base one, base a == base h, base z == base m
         , distinct (map base [h,m,e,d,y]) ->
             Just (map tid (take 8 ts),[x,w,b,v,bias,h,m,e,d,y])
@@ -63,45 +68,50 @@ foreign import ccall "mt_training_backward" backward ::
 -- become dLogits and dHidden only after their last forward consumers.
 -- The scalar one starts the backward phase. Dispatch there so the combined
 -- loss and gradient time is charged to backward and indices remain stable.
-gradient (Plan _ tasks env outputs _) [x,_,_,v,_,h,m,e,d,y] =
+gradient batch width (Plan _ tasks env outputs _) [x,_,_,v,_,h,m,e,d,y] =
     case splitAt 26 (drop 8 (dropWhile isInput (map fst tasks))) of
-      (ts@[Plain (Node mx [100,1] (Maximum 1 y0)),
-           Fused z [100,10] (B Sub (Load y1) (Load mx1)),
-           Fused ex [100,10] (U Exp (Load z1)),
-           Plain (Node sm [100,1] (Sum 1 ex1)),
-           Fused ce [100,10] (B Mul (Load t) (B Sub (Load z2) (U Log (Load sm1)))),
-           Plain (Node row [100,1] (Sum 1 ce1)),
+      (ts@[Plain (Node mx mxShape (Maximum 1 y0)),
+           Fused z zShape (B Sub (Load y1) (Load mx1)),
+           Fused ex exShape (U Exp (Load z1)),
+           Plain (Node sm smShape (Sum 1 ex1)),
+           Fused ce ceShape (B Mul (Load t) (B Sub (Load z2) (U Log (Load sm1)))),
+           Plain (Node row rowShape (Sum 1 ce1)),
            Plain (Node total [1] (Sum 0 flat)),
-           Plain (Node n [] (Fill 100)),
+           Plain (Node n [] (Fill divisor)),
            Fused avg [1] (B Div (Load total1) (Load n1)),
            Fused loss [] (U Neg (Load avg1)),
            Plain (Node one [] (Fill 1)),
            Fused neg [] (U Neg (Load one1)),
            Fused rate [1] (B Div (Load neg1) (Load n2)),
-           Plain (Node broad [100,1] (Reshape rate1)),
-           Fused direct [100,10] (B Mul (Load broad1) (Load t1)),
-           Fused pos [100,10] (U Neg (Load direct1)),
-           Plain (Node mass [100,1] (Sum 1 pos1)),
-           Fused scale [100,1] (B Div (Load mass1) (Load sm2)),
-           Fused dy [100,10] (B Add (Load direct2) (B Mul (Load scale1) (Load ex2))),
+           Plain (Node broad broadShape (Reshape rate1)),
+           Fused direct directShape (B Mul (Load broad1) (Load t1)),
+           Fused pos posShape (U Neg (Load direct1)),
+           Plain (Node mass massShape (Sum 1 pos1)),
+           Fused scale scaleShape (B Div (Load mass1) (Load sm2)),
+           Fused dy dyShape (B Add (Load direct2) (B Mul (Load scale1) (Load ex2))),
            Plain (Node db2 [1,10] (Sum 0 dy1)),
-           Plain (Node up [100,128] (MatMul dy2 w2)),
-           Plain (Node dw2 [128,10] (MatMul ht dy3)),
-           Fused prod [100,128] (B Mul (Load up1) (Load h1)),
-           Fused dh [100,128] (B Add (B Div (Load up2) (Load d1))
+           Plain (Node up upShape (MatMul dy2 w2)),
+           Plain (Node dw2 dw2Shape (MatMul ht dy3)),
+           Fused prod prodShape (B Mul (Load up1) (Load h1)),
+           Fused dh dhShape (B Add (B Div (Load up2) (Load d1))
              (U Neg (B Mul (U Neg (B Div (Load prod1) (Load d2))) (Load e1)))),
-           Plain (Node db1 [1,128] (Sum 0 dh1)),
-           Plain (Node dw1 [784,128] (MatMul xt dh2))],rest)
-        | [y0,y1,mx1,z1,ex1,z2,sm1,ce1,total1,n1,one1,n2] == [y,y,mx,z,ex,z,sm,ce,total,n,one,n]
+           Plain (Node db1 db1Shape (Sum 0 dh1)),
+           Plain (Node dw1 dw1Shape (MatMul xt dh2))],rest)
+        | all (== [batch,1]) [mxShape,smShape,rowShape,broadShape,massShape,scaleShape]
+        , all (== [batch,10]) [zShape,exShape,ceShape,directShape,posShape,dyShape]
+        , all (== [batch,width]) [upShape,prodShape,dhShape]
+        , dw2Shape == [width,10], db1Shape == [1,width], dw1Shape == [784,width]
+        , divisor == fromIntegral batch
+        , [y0,y1,mx1,z1,ex1,z2,sm1,ce1,total1,n1,one1,n2] == [y,y,mx,z,ex,z,sm,ce,total,n,one,n]
         , [t1,direct1,pos1,sm2,direct2,ex2,dy1,dy3,h1,up2,d1,prod1,d2,e1,dh1]
           == [t,direct,pos,sm,direct,ex,dy,dy2,h,up1,d,prod,d,e,dh]
-        , view t t [100,10] [10,1], t `elem` map tid (takeWhile isInput (map fst tasks))
-        , view flat row [100] [1], view avg1 avg [] [], view neg1 neg [1] [1]
-        , view rate1 rate [100] [0], view broad1 broad [100,10] [1,0]
-        , view mass1 mass [100,1] [1,1], view scale1 scale [100,10] [1,0]
-        , view dy2 dy [100,10] [10,1], view w2 (root v) [10,128] [128,1]
-        , view ht h [128,100] [1,128], view up1 up [100,128] [128,1]
-        , view xt (root x) [784,100] [1,784], view dh2 dh [100,128] [128,1]
+        , view t t [batch,10] [10,1], t `elem` map tid (takeWhile isInput (map fst tasks))
+        , view flat row [batch] [1], view avg1 avg [] [], view neg1 neg [1] [1]
+        , view rate1 rate [batch] [0], view broad1 broad [batch,10] [1,0]
+        , view mass1 mass [batch,1] [1,1], view scale1 scale [batch,10] [1,0]
+        , view dy2 dy [batch,10] [10,1], view w2 (root v) [10,width] [width,1]
+        , view ht h [width,batch] [1,width], view up1 up [batch,width] [width,1]
+        , view xt (root x) [784,batch] [1,784], view dh2 dh [batch,width] [width,1]
         , offset y == offset dy, offset h == offset dh
         , let internal = filter (`notElem` [loss,dw1,db1,dw2,db2]) (map tid ts ++ [y,h,m,d,e])
         , all (\i -> root i `notElem` internal) (concatMap deps rest ++ map nodeId outputs)
@@ -115,7 +125,7 @@ gradient (Plan _ tasks env outputs _) [x,_,_,v,_,h,m,e,d,y] =
     view i r dims steps = case lookup i env of
         Just (View a o s st) -> a == r && o == offset r && s == dims && st == steps
         _ -> False
-gradient _ _ = Nothing
+gradient _ _ _ _ = Nothing
 
 foreign import ccall "mt_training_optimizer_enabled" wantOptimizer :: IO Int64
 foreign import ccall "mt_training_single_enabled" wantSingle :: IO Int64
@@ -126,7 +136,7 @@ foreign import ccall "mt_training_optimizer" optimizer ::
 
 -- Only the direct Adam plan has these two complete banks. Capture all
 -- gradients before any optimizer temporaries can reuse their slots.
-updateBlock plan@(Plan _ tasks env outputs _) phases rule [_,w,b,v,bias,_,_,_,_,_] ptrs
+updateBlock width plan@(Plan _ tasks env outputs _) phases rule [_,w,b,v,bias,_,_,_,_,_] ptrs
     | map shape outputs == []:layout
     , all (`elem` S.directRoots plan) dst
     , Fast.multiCount plan phases == 4
@@ -141,7 +151,7 @@ updateBlock plan@(Plan _ tasks env outputs _) phases rule [_,w,b,v,bias,_,_,_,_,
                 ok <- (if null extra then optimizer else fullStep) p lr b1 b2 eps wd
                 writeIORef ref (ok == 1)))
   where
-    sizes = [[128,784],[128],[10,128],[10]]
+    sizes = [[width,784],[width],[10,width],[10]]
     layout = sizes ++ [[],[]] ++ sizes ++ sizes
     dst = map nodeId (tail outputs)
     external = [(k,i) | (Plain (Node i _ (External k)),_) <- tasks]
@@ -149,20 +159,22 @@ updateBlock plan@(Plan _ tasks env outputs _) phases rule [_,w,b,v,bias,_,_,_,_,
     hyper (Just (Adam lr a b e)) = Just (lr,a,b,e,0)
     hyper (Just (AdamW lr a b e wd)) = Just (lr,a,b,e,wd)
     hyper _ = Nothing
-updateBlock _ _ _ _ _ = Nothing
+updateBlock _ _ _ _ _ _ = Nothing
 
 prepare :: Plan -> [(Int,Int,Int)] -> Maybe Optimizer -> S.Generated -> IO (S.Generated,Maybe (IO Bool))
 prepare plan phases rule fallback = do
+    batch <- fmap fromIntegral trainingBatch
+    width <- fmap fromIntegral trainingWidth
     use <- enabled
     grad <- wantBackward
     opt <- wantOptimizer
     single <- wantSingle
-    if use == 0 then return (fallback,Nothing) else case match plan of
+    if use == 0 then return (fallback,Nothing) else case match batch width plan of
         Just (first:rest,ids) -> do
             ref <- newIORef False
-            let block = if grad == 0 then Nothing else gradient plan ids
+            let block = if grad == 0 then Nothing else gradient batch width plan ids
                 updates = case block of
-                    Just (_,_,ptrs) | opt /= 0 -> updateBlock plan phases rule ids ptrs
+                    Just (_,_,ptrs) | opt /= 0 -> updateBlock width plan phases rule ids ptrs
                     _ -> Nothing
                 -- All forward/backward temporaries stay in the same arena.
                 -- Submit at the first forward task and preserve phase indices.
@@ -188,5 +200,13 @@ prepare plan phases rule fallback = do
                             Just (start:_,run) | tid t == start -> fmap Just (run table ref [])
                             Just (skip,_) | tid t `elem` skip -> return (Just (return ()))
                             _ -> fallback env t out table
+            trace <- lookupEnv "MT_TRAIN_TRACE"
+            case trace of
+                Just "1" -> putStrLn ("training.schedule=" ++ case (combined,updates,block) of
+                    (Just _,_,_) -> "single"
+                    (_,Just _,_) -> "optimizer"
+                    (_,_,Just _) -> "backward"
+                    _ -> "forward")
+                _ -> return ()
             return (select,case updates of Just _ -> Just (readIORef ref); _ -> Nothing)
         _ -> return (fallback,Nothing)

@@ -858,3 +858,158 @@ After all checks pass, a fresh `mnist-single-*` directory contains
 `epoch-05.bin`, `epoch-10.bin` and `summary.json` with timings, losses,
 test results and SHA-256 checksums. The earlier `--keep-checkpoints`
 command still targets the original hybrid backend.
+
+### M13.8 MLP width and batch scaling
+
+M13.7 on M5 measured 115,947 CPU, 144,954 hybrid and 236,387 single-command
+images/s at hidden width 128 and batch 100. The single-command speedups
+were 2.039× and 1.631× respectively. Keep `--accept-single` for ten-epoch
+acceptance and checkpoint interchange. Compare M13.8 results to the
+128-wide, batch-100 control in the same sweep.
+
+#### 1. Select a shape before compiling the plan
+
+The original model, initialization, optimizer and shuffle remain in
+TrainMNIST. The optional prefix `--shape BATCH HIDDEN` selects one shape
+per process. All combinations below fit the existing float4 layout and
+both IDX splits divide evenly. Without the prefix the original 100 × 128
+configuration and checkpoint format apply. The existing checkpoint schema
+includes input and parameter dimensions and rejects a different shape.
+
+| Batch | Steps per epoch | Profile samples after warmup |
+| ---: | ---: | ---: |
+| 50 | 1200 | 1180 |
+| 100 | 600 | 580 |
+| 200 | 300 | 280 |
+
+| Hidden width | Trainable parameters |
+| ---: | ---: |
+| 128 | 101,770 |
+| 256 | 203,530 |
+| 512 | 407,050 |
+
+The matcher checks shapes, loss divisor, strides, aliases and optimizer
+banks before replacing scheduled commands. The native runtime uses the
+same dimensions for storage bounds, dispatch grids and Metal compile
+constants. The tiled gradient retains ascending batch accumulation.
+The single-command path still uses one shared arena and one wait per step.
+
+#### 2. Check schedules in Linux Docker
+
+```sh
+make check-training-shapes
+./build/train-mnist --shape 200 512 --inspect mlp
+make check-mnist check-resume
+make metal-export
+```
+
+The shape check verifies real MNIST data and compares the complete
+23-step checkpoint for each shape against CPU. It requires the requested
+backward or single schedule via `MT_TRAIN_TRACE=1`. Linux runs these
+schedules with native arithmetic. It also checks invalid shapes, rejects
+mismatched checkpoints and resumes Adam and AdamW in both directions
+at 200 × 512 from step 137 through the epoch boundary to 303.
+
+A Linux AArch64 smoke benchmark ran each shape once, serially, using
+`./build/train-mnist --shape BATCH HIDDEN models/mnist mlp 3 +RTS -H8M -RTS`.
+The table gives images/s from the mean time for epochs 2 and 3. These
+figures describe this Docker run only. Use same-host CPU timings for M5
+speedups.
+
+| Hidden width | Batch 50 | Batch 100 | Batch 200 |
+| ---: | ---: | ---: | ---: |
+| 128 | 90,294 | 111,350 | 124,160 |
+| 256 | 49,896 | 61,004 | 65,820 |
+| 512 | 26,592 | 31,146 | 33,824 |
+
+#### 3. Measure on Apple Silicon
+
+Run serially in the same checkout after export. The data directory
+defaults to `models/mnist`. Supply a different directory as a positional
+argument to the comparison script if needed.
+
+```sh
+(set -o pipefail; (
+  make metal-training-check &&
+  make metal-training &&
+  python3 -u tools/compare-metal-training.py --scale build
+) 2>&1 | tee build/metal-training-m138.log)
+```
+
+Calibration runs once. Each shape starts with one untimed CPU reference
+epoch and one profiled epoch per mode. Each profile must match the
+reference checkpoint. The first 20 steps update state but contribute
+no samples. The throughput runs rotate CPU, hybrid (GPU through backward,
+CPU Adam) and single-command GPU Adam through three serial trials of
+three epochs. Every run must match the first CPU run for that shape in
+complete checkpoint bytes, epoch losses and test correct count. The
+existing dispatch, arena and single-command count checks apply throughout.
+
+Each verified shape writes a JSON file under a fresh `mnist-scale-*`
+directory. The final `summary.json` includes all nine shapes, raw trial
+timings, SHA-256, phase means and scaling ratios. Checkpoints and
+calibration files are temporary. Throughput uses the median of the
+per-trial epoch 2–3 medians. The separate profile supplies diagnostics.
+
+- At fixed width, `batch_vs_100` compares single-command images/s with
+  batch 100. Larger batches amortize submission and Adam over more images,
+  while lengthening the sequential gradient reductions. Each epoch
+  performs fewer updates, so compare accuracy only within a shape.
+- At fixed batch, `step_vs_128` compares single-command step time with
+  width 128. Doubling width doubles the dominant matrix work and nearly
+  doubles optimizer state. Sublinear time growth suggests better use of
+  parallelism or amortization of fixed costs.
+- `gpu_share_pct` divides summed GPU command intervals by the profiled
+  step including gather and bind. This measures time coverage. Hardware
+  occupancy, bandwidth saturation and per-kernel attribution require
+  separate GPU counters or a Metal capture.
+- GPU execution is inside commit/wait. Compare `gpu_us`,
+  `wait_minus_gpu_us` and `outside_wait_us` as three disjoint portions
+  of the measured step. A large wait gap suggests submission or scheduling
+  costs. For a large outside interval inspect gather, bind, encoding and
+  hybrid CPU optimizer time. Use hybrid dispatch timings to separate
+  forward and backward costs. Single mode charges the entire command to
+  the forward phase.
+
+#### Apple M5 acceptance results
+
+The M13.8 run in `build/metal-training-m138.log` and
+`build/mnist-scale-jwhngt0_/summary.json` passed all 99 complete
+checkpoint comparisons (27 profiles and 72 throughput comparisons).
+All nine runs per shape agreed on the three epoch losses and test correct
+count. All 36 single-command processes, including profiles, reported
+exactly one completed command per training step.
+
+Throughput is in images/s. Both speedups compare the single-command path
+with the indicated reference. GPU share uses the separate single-command
+profile and measures time coverage.
+
+| Hidden | Batch | CPU | Hybrid | Single | vs CPU | vs hybrid | GPU share |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 128 | 50 | 93,068 | 76,683 | 129,894 | 1.396× | 1.694× | 26.4% |
+| 128 | 100 | 115,534 | 145,393 | 237,043 | 2.052× | 1.630× | 30.7% |
+| 128 | 200 | 128,706 | 254,993 | 385,691 | 2.997× | 1.513× | 38.3% |
+| 256 | 50 | 52,052 | 62,182 | 107,578 | 2.067× | 1.730× | 33.9% |
+| 256 | 100 | 62,378 | 116,421 | 181,287 | 2.906× | 1.557× | 42.3% |
+| 256 | 200 | 67,172 | 194,901 | 278,462 | 4.146× | 1.429× | 51.0% |
+| 512 | 50 | 27,218 | 46,192 | 74,104 | 2.723× | 1.604× | 48.8% |
+| 512 | 100 | 31,979 | 82,118 | 122,399 | 3.827× | 1.491× | 56.9% |
+| 512 | 200 | 34,247 | 132,585 | 176,230 | 5.146× | 1.329× | 65.3% |
+
+At width 128 and batch 100 the new control was within 0.3% of the
+M13.7 throughput, with a shorter measurement window. Batch 200 delivered
+the highest throughput at every width. Relative to batch 100 the gains
+were 62.7%, 53.6% and 44.0% as width increased. At batch 200, quadrupling
+width increased single-command step time by 2.189×.
+
+The bottleneck shifts with shape. At width 128 and batch 50 the commit/wait interval
+outside GPU execution averaged 165.0 µs versus 82.7 µs of GPU time.
+At width 512 and batch 200 those intervals were 213.3 µs and 629.0 µs. In the separate
+hybrid profile for that larger shape, forward GPU time reached 395.5 µs versus
+142.1 µs for loss and backward. This makes forward a useful target for
+per-kernel measurement before changing tiling. Hybrid timings cannot
+attribute costs within the combined command.
+
+Training speed and convergence need separate comparisons. At width 128,
+batch 200 reached 96.78% after 900 updates and batch 100 reached 97.48%
+after 1,800 updates. Keep batch 100 and width 128 as the default for checkpoint interchange.

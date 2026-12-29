@@ -3,13 +3,6 @@
 #include "training_silu_index.h"
 #include <stdlib.h>
 
-// Contiguous FP32 shapes: X[100,784], W[128,784], Y and dY[100,128],
-// dW[784,128]. Keep primal and gradient lifetimes independent.
-static const NSUInteger elements[MTTrainCount] = {
-    [MTTrainX] = 100*784, [MTTrainW] = 128*784, [MTTrainY] = 100*128,
-    [MTTrainDY] = 100*128, [MTTrainDW] = 784*128
-};
-
 static void fail(NSString *stage, NSError *error) {
     NSLog(@"Metal training failed at %@ (%@)", stage, error);
     exit(EXIT_FAILURE);
@@ -30,7 +23,7 @@ static id<MTLComputePipelineState> pipeline(id<MTLLibrary> library, NSString *na
     id<MTLComputePipelineState> _forward, _dw, _silu, _logits, _calibrated;
     id<MTLComputePipelineState> _ce, _outputGrad, _hiddenGrad, _hiddenBias, _logScan, _adam;
     id<MTLBuffer> _arena, _table, _logTable;
-    NSUInteger _offset[MTTrainCount];
+    NSUInteger _offset[MTTrainCount], _elements[MTTrainCount], _batch, _width;
 }
 
 - (instancetype)initWithForwardTile:(int)forwardTile backwardTile:(int)backwardTile {
@@ -38,12 +31,18 @@ static id<MTLComputePipelineState> pipeline(id<MTLLibrary> library, NSString *na
     if (!self) return nil;
     if ((forwardTile != 1 && forwardTile != 2) || (backwardTile != 1 && backwardTile != 4))
         fail(@"tile selection", nil);
+    _batch = mt_training_batch();
+    _width = mt_training_width();
+    _elements[MTTrainX] = _batch*784;
+    _elements[MTTrainW] = _elements[MTTrainDW] = 784*_width;
+    _elements[MTTrainY] = _elements[MTTrainDY] = _batch*_width;
     _forwardTile = forwardTile;
     _backwardTile = backwardTile;
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
     _queue = [device newCommandQueue];
     if (!_queue) fail(@"device or queue", nil);
     MTLCompileOptions *options = [MTLCompileOptions new];
+    options.preprocessorMacros = @{@"MT_BATCH": @(_batch), @"MT_WIDTH": @(_width)};
     options.mathMode = MTLMathModeSafe;
     options.mathFloatingPointFunctions = MTLMathFloatingPointFunctionsPrecise;
     NSError *error = nil;
@@ -77,7 +76,7 @@ static id<MTLComputePipelineState> pipeline(id<MTLLibrary> library, NSString *na
     for (int i = 0; i < MTTrainCount; ++i) {
         bytes = (bytes + 255) & ~(NSUInteger)255;
         _offset[i] = bytes;
-        bytes += elements[i] * sizeof(float);
+        bytes += _elements[i] * sizeof(float);
     }
     _arena = [self newArenaWithLength:bytes];
 }
@@ -88,7 +87,7 @@ static id<MTLComputePipelineState> pipeline(id<MTLLibrary> library, NSString *na
 }
 
 - (NSUInteger)lengthInBytes:(MTTrainTensor)tensor {
-    return elements[tensor] * sizeof(float);
+    return _elements[tensor] * sizeof(float);
 }
 
 - (id<MTLCommandBuffer>)commandBuffer {
@@ -111,12 +110,12 @@ static NSUInteger checkedOffset(id<MTLBuffer> buffer, const float *p, NSUInteger
     id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
     if (!encoder) fail(@"encoder", nil);
     [encoder setComputePipelineState:(forward ? _forward : _dw)];
-    [encoder setBuffer:arena offset:checkedOffset(arena,x,elements[MTTrainX]) atIndex:0];
-    [encoder setBuffer:arena offset:checkedOffset(arena,rhs,elements[forward ? MTTrainW : MTTrainDY]) atIndex:1];
-    [encoder setBuffer:arena offset:checkedOffset(arena,out,elements[forward ? MTTrainY : MTTrainDW]) atIndex:2];
+    [encoder setBuffer:arena offset:checkedOffset(arena,x,_elements[MTTrainX]) atIndex:0];
+    [encoder setBuffer:arena offset:checkedOffset(arena,rhs,_elements[forward ? MTTrainW : MTTrainDY]) atIndex:1];
+    [encoder setBuffer:arena offset:checkedOffset(arena,out,_elements[forward ? MTTrainY : MTTrainDW]) atIndex:2];
     BOOL tiled = _backwardTile == 4;
-    MTLSize grid = forward ? MTLSizeMake(128/_forwardTile,100/_forwardTile,1)
-                           : tiled ? MTLSizeMake(32,196,1) : MTLSizeMake(784,128,1);
+    MTLSize grid = forward ? MTLSizeMake(_width/_forwardTile,_batch/_forwardTile,1)
+                           : tiled ? MTLSizeMake(_width/4,196,1) : MTLSizeMake(784,_width,1);
     MTLSize group = (forward || tiled) ? MTLSizeMake(32,4,1) : MTLSizeMake(16,8,1);
     [encoder dispatchThreads:grid threadsPerThreadgroup:group];
     [encoder endEncoding];
@@ -138,7 +137,7 @@ static NSUInteger checkedOffset(id<MTLBuffer> buffer, const float *p, NSUInteger
           tensors:(const MTTrainingMLP *)t {
     [self encodePass:command forward:YES arena:arena input:t->x right:t->w1 result:t->hidden];
 
-    [self encodeSiLU:command arena:arena tensors:t count:100*128];
+    [self encodeSiLU:command arena:arena tensors:t count:_batch*_width];
     [self encodeLogits:command arena:arena tensors:t];
 }
 
@@ -164,7 +163,7 @@ static NSUInteger checkedOffset(id<MTLBuffer> buffer, const float *p, NSUInteger
     if (!act) fail(@"SiLU encoder", nil);
     [act setComputePipelineState:(_table ? _calibrated : _silu)];
     [act setBuffer:arena offset:checkedOffset(arena,t->hidden,count) atIndex:0];
-    [act setBuffer:arena offset:checkedOffset(arena,t->b1,128) atIndex:1];
+    [act setBuffer:arena offset:checkedOffset(arena,t->b1,_width) atIndex:1];
     [act setBuffer:arena offset:checkedOffset(arena,t->exponential,count) atIndex:2];
     [act setBuffer:arena offset:checkedOffset(arena,t->denominator,count) atIndex:3];
     if (_table) [act setBuffer:_table offset:0 atIndex:4];
@@ -174,10 +173,10 @@ static NSUInteger checkedOffset(id<MTLBuffer> buffer, const float *p, NSUInteger
 
 // The first projection must have completed before the CPU touches the arena.
 - (void)applyHostSiLU:(id<MTLBuffer>)arena tensors:(const MTTrainingMLP *)t {
-    checkedOffset(arena,t->hidden,100*128);
-    checkedOffset(arena,t->b1,128);
-    checkedOffset(arena,t->exponential,100*128);
-    checkedOffset(arena,t->denominator,100*128);
+    checkedOffset(arena,t->hidden,_batch*_width);
+    checkedOffset(arena,t->b1,_width);
+    checkedOffset(arena,t->exponential,_batch*_width);
+    checkedOffset(arena,t->denominator,_batch*_width);
     mt_training_silu(t->hidden, t->b1, t->exponential, t->denominator);
 }
 
@@ -186,12 +185,12 @@ static NSUInteger checkedOffset(id<MTLBuffer> buffer, const float *p, NSUInteger
     id<MTLComputeCommandEncoder> output = [command computeCommandEncoder];
     if (!output) fail(@"logits encoder", nil);
     [output setComputePipelineState:_logits];
-    [output setBuffer:arena offset:checkedOffset(arena,t->hidden,100*128) atIndex:0];
-    [output setBuffer:arena offset:checkedOffset(arena,t->w2,10*128) atIndex:1];
+    [output setBuffer:arena offset:checkedOffset(arena,t->hidden,_batch*_width) atIndex:0];
+    [output setBuffer:arena offset:checkedOffset(arena,t->w2,10*_width) atIndex:1];
     [output setBuffer:arena offset:checkedOffset(arena,t->b2,10) atIndex:2];
-    [output setBuffer:arena offset:checkedOffset(arena,t->projection,100*10) atIndex:3];
-    [output setBuffer:arena offset:checkedOffset(arena,t->logits,100*10) atIndex:4];
-    [output dispatchThreads:MTLSizeMake(100*10,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
+    [output setBuffer:arena offset:checkedOffset(arena,t->projection,_batch*10) atIndex:3];
+    [output setBuffer:arena offset:checkedOffset(arena,t->logits,_batch*10) atIndex:4];
+    [output dispatchThreads:MTLSizeMake(_batch*10,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
     [output endEncoding];
 }
 
@@ -224,40 +223,40 @@ static NSUInteger checkedOffset(id<MTLBuffer> buffer, const float *p, NSUInteger
     // Serial dispatches share one tracked arena. Each barrier publishes the
     // in-place result before its next reader or writer.
     [enc setComputePipelineState:_ce];
-    [enc setBuffer:arena offset:checkedOffset(arena,t->logits,1000) atIndex:0];
-    [enc setBuffer:arena offset:checkedOffset(arena,t->target,1000) atIndex:1];
-    [enc setBuffer:arena offset:checkedOffset(arena,t->rows,100) atIndex:2];
+    [enc setBuffer:arena offset:checkedOffset(arena,t->logits,_batch*10) atIndex:0];
+    [enc setBuffer:arena offset:checkedOffset(arena,t->target,_batch*10) atIndex:1];
+    [enc setBuffer:arena offset:checkedOffset(arena,t->rows,_batch) atIndex:2];
     [enc setBuffer:_table offset:0 atIndex:3];
     [enc setBuffer:_logTable offset:0 atIndex:4];
-    [enc dispatchThreads:MTLSizeMake(100,1,1) threadsPerThreadgroup:MTLSizeMake(32,1,1)];
+    [enc dispatchThreads:MTLSizeMake(_batch,1,1) threadsPerThreadgroup:MTLSizeMake(32,1,1)];
     [enc memoryBarrierWithScope:MTLBarrierScopeBuffers];
 
     [enc setComputePipelineState:_outputGrad];
-    [enc setBuffer:arena offset:checkedOffset(arena,t->hidden,12800) atIndex:0];
-    [enc setBuffer:arena offset:checkedOffset(arena,t->logits,1000) atIndex:1];
-    [enc setBuffer:arena offset:checkedOffset(arena,t->dw2,1280) atIndex:3];
+    [enc setBuffer:arena offset:checkedOffset(arena,t->hidden,_batch*_width) atIndex:0];
+    [enc setBuffer:arena offset:checkedOffset(arena,t->logits,_batch*10) atIndex:1];
+    [enc setBuffer:arena offset:checkedOffset(arena,t->dw2,10*_width) atIndex:3];
     [enc setBuffer:arena offset:checkedOffset(arena,t->db2,10) atIndex:4];
     [enc setBuffer:arena offset:checkedOffset(arena,t->loss,1) atIndex:5];
-    [enc dispatchThreads:MTLSizeMake(1280,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
+    [enc dispatchThreads:MTLSizeMake(10*_width,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
     [enc memoryBarrierWithScope:MTLBarrierScopeBuffers];
 
     [enc setComputePipelineState:_hiddenGrad];
-    [enc setBuffer:arena offset:checkedOffset(arena,t->w2,1280) atIndex:2];
-    [enc setBuffer:arena offset:checkedOffset(arena,t->e,12800) atIndex:3];
-    [enc setBuffer:arena offset:checkedOffset(arena,t->den,12800) atIndex:4];
-    [enc dispatchThreads:MTLSizeMake(12800,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
+    [enc setBuffer:arena offset:checkedOffset(arena,t->w2,10*_width) atIndex:2];
+    [enc setBuffer:arena offset:checkedOffset(arena,t->e,_batch*_width) atIndex:3];
+    [enc setBuffer:arena offset:checkedOffset(arena,t->den,_batch*_width) atIndex:4];
+    [enc dispatchThreads:MTLSizeMake(_batch*_width,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
     [enc memoryBarrierWithScope:MTLBarrierScopeBuffers];
 
     [enc setComputePipelineState:_hiddenBias];
-    [enc setBuffer:arena offset:checkedOffset(arena,t->db1,128) atIndex:1];
-    [enc dispatchThreads:MTLSizeMake(128,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
+    [enc setBuffer:arena offset:checkedOffset(arena,t->db1,_width) atIndex:1];
+    [enc dispatchThreads:MTLSizeMake(_width,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
     [enc endEncoding];
     [self encodePass:command forward:NO arena:arena input:t->x right:t->hidden result:t->dw1];
 }
 
 - (void)encodeOptimizer:(id<MTLCommandBuffer>)command arena:(id<MTLBuffer>)arena
                 tensors:(float *const *)p options:(MTAdamOptions)options invalid:(id<MTLBuffer>)invalid {
-    const NSUInteger sizes[] = {128*784,128,10*128,10,1,1};
+    const NSUInteger sizes[] = {_width*784,_width,10*_width,10,1,1};
     struct { uint32_t offset[33]; MTAdamOptions options; } args = {.options = options};
     for (int i=0; i<33; ++i) {
         int slot = i < 28 ? i%14 : i == 28 ? 4 : i-29;
@@ -273,7 +272,7 @@ static NSUInteger checkedOffset(id<MTLBuffer> buffer, const float *p, NSUInteger
     [encoder setBuffer:arena offset:0 atIndex:0];
     [encoder setBytes:&args length:sizeof(args) atIndex:1];
     [encoder setBuffer:invalid offset:0 atIndex:2];
-    [encoder dispatchThreads:MTLSizeMake(128*784+128+10*128+10,1,1)
+    [encoder dispatchThreads:MTLSizeMake(_width*784+_width+10*_width+10,1,1)
       threadsPerThreadgroup:MTLSizeMake(256,1,1)];
     [encoder endEncoding];
 }

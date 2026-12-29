@@ -175,9 +175,24 @@ int mt_storage_gemm4_available(int64_t m,int64_t k) {
     return m>=4 && k>=MT_GEMM_MIN_K;
 #endif
 }
+// TrainMNIST selects one specialization at startup, before preparing any
+// sessions or compiling the process-wide Metal pipelines.
+static int batch = 100, width = 128;
+int64_t mt_training_batch(void) { return batch; }
+int64_t mt_training_width(void) { return width; }
+int64_t mt_training_shape(int64_t b, int64_t h) {
+    static int configured;
+    if (configured || (b != 50 && b != 100 && b != 200) ||
+        (h != 128 && h != 256 && h != 512)) return 0;
+    batch = (int)b;
+    width = (int)h;
+    configured = 1;
+    return 1;
+}
+
 void mt_matmul13(float *out,const float *a,const float *b,int64_t m,int64_t k,int64_t n,int64_t ar,int64_t ac,int64_t br,int64_t bc) {
 #ifdef MT_TRAIN_METAL
-    if (m == 100 && k == 784 && n == 128 && ar == k && ac == 1 && br == 1 && bc == k) {
+    if (m == batch && k == 784 && n == width && ar == k && ac == 1 && br == 1 && bc == k) {
         const char *metal = getenv("MT_TRAIN_METAL"), *forward = getenv("MT_TRAIN_FORWARD");
         if (metal && !strcmp(metal, "1") && forward && !strcmp(forward, "1")) {
             mt_metal_mnist_forward(out, a, b);
@@ -347,8 +362,8 @@ int64_t mt_training_mlp_enabled(void) {
 // Match the CPU plan's expf, addition and division for both the activation
 // and the two intermediates consumed by the SiLU gradient.
 void mt_training_silu(float *h, const float *b1, float *e, float *d) {
-    for (int i = 0; i < 100*128; ++i) {
-        float z = h[i] + b1[i%128];
+    for (int i = 0; i < batch*width; ++i) {
+        float z = h[i] + b1[i%width];
         e[i] = expf(-z);
         d[i] = 1.0f + e[i];
         h[i] = z / d[i];
@@ -360,10 +375,10 @@ void mt_training_silu(float *h, const float *b1, float *e, float *d) {
 void mt_training_mlp(const float *x, const float *w1, const float *b1,
                      const float *w2, const float *b2, float *h, float *m,
                      float *e, float *d, float *y) {
-    mt_matmul13(h, x, w1, 100,784,128, 784,1,1,784);
+    mt_matmul13(h, x, w1, batch,784,width, 784,1,1,784);
     mt_training_silu(h, b1, e, d);
-    mt_matmul13(m, h, w2, 100,128,10, 128,1,1,128);
-    for (int i = 0; i < 100*10; ++i) y[i] = m[i] + b2[i%10];
+    mt_matmul13(m, h, w2, batch,width,10, width,1,1,width);
+    for (int i = 0; i < batch*10; ++i) y[i] = m[i] + b2[i%10];
 }
 #endif
 
@@ -384,7 +399,7 @@ void mt_training_backward(const float *x, const float *w2, const float *target,
                           const float *e, const float *den, float *h, float *y,
                           float *rows, float *loss, float *dw1, float *db1, float *dw2, float *db2) {
     float total = 0;
-    for (int r = 0; r < 100; ++r) {
+    for (int r = 0; r < batch; ++r) {
         float *z = y + r*10;
         const float *t = target + r*10;
         float mx = -INFINITY, sum = 0, ex[10], scale = 0, value = 0;
@@ -396,31 +411,31 @@ void mt_training_backward(const float *x, const float *w2, const float *target,
         }
         for (int j = 0; j < 10; ++j) {
             value += t[j] * (z[j] - logf(sum));
-            z[j] = (-1.0f/100.0f)*t[j];
+            z[j] = (-1.0f/(float)batch)*t[j];
             scale += -z[j];
         }
         for (int j = 0; j < 10; ++j) z[j] += (scale/sum)*ex[j];
         rows[r] = value;
         total += value;
     }
-    *loss = -(total/100.0f);
-    mt_matmul_strided(dw2,h,y,128,100,10,1,128,10,1);
+    *loss = -(total/(float)batch);
+    mt_matmul_strided(dw2,h,y,width,batch,10,1,width,10,1);
     for (int j = 0; j < 10; ++j) {
         float sum = 0;
-        for (int r = 0; r < 100; ++r) sum += y[r*10+j];
+        for (int r = 0; r < batch; ++r) sum += y[r*10+j];
         db2[j] = sum;
     }
-    for (int i = 0; i < 12800; ++i) {
+    for (int i = 0; i < batch*width; ++i) {
         float u = 0;
-        for (int j = 0; j < 10; ++j) u += y[i/128*10+j]*w2[j*128+i%128];
+        for (int j = 0; j < 10; ++j) u += y[i/width*10+j]*w2[j*width+i%width];
         h[i] = u/den[i] + (-((-(u*h[i]/den[i])) * e[i]));
     }
-    for (int j = 0; j < 128; ++j) {
+    for (int j = 0; j < width; ++j) {
         float sum = 0;
-        for (int r = 0; r < 100; ++r) sum += h[r*128+j];
+        for (int r = 0; r < batch; ++r) sum += h[r*width+j];
         db1[j] = sum;
     }
-    mt_matmul_strided(dw1,x,h,784,100,128,1,784,128,1);
+    mt_matmul_strided(dw1,x,h,784,batch,width,1,784,width,1);
 }
 #endif
 
@@ -433,7 +448,7 @@ int64_t mt_training_optimizer_enabled(void) {
 // The table contains two banks [weights, corrections, m, v], loss and
 // four physical gradients. Both matrix gradients are transposed views.
 int64_t mt_training_optimizer(float *const *p, float lr, float b1, float b2, float eps, float wd) {
-    const int size[] = {128*784,128,10*128,10}, cols[] = {784,128,128,10};
+    const int size[] = {width*784,width,10*width,10}, cols[] = {784,width,width,10};
     float *const *dst = p+14;
     float u1 = 1.0f-b1, u2 = 1.0f-b2;
     *dst[4] = b1 * *p[4] + u1;
