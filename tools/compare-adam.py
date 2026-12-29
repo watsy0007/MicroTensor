@@ -12,18 +12,30 @@ def invoke(cmd, *args):
     return subprocess.check_output(cmd + list(map(str, args)) + ["+RTS", "-H8M", "-RTS"], text=True)
 
 
-def compare(root, tmp, gemm):
+def compare(root, tmp, stage):
     native = ["build/train-mnist"]
-    reference = ["build/train-mnist-gemm-reference"] if gemm else native + ["--reference"]
-    stage = "backward" if gemm else "optimizer"
+    if stage == "backward":
+        reference = ["build/train-mnist-gemm-reference"]
+        title = "Backward GEMM"
+    elif stage == "output":
+        reference = native + ["--copy-outputs"]
+        title = "Direct outputs"
+    else:
+        reference = native + ["--reference"]
+        native = native + ["--copy-outputs"]
+        title = "Adam"
     for ref in (True, False):
         plan = invoke(reference if ref else native, "--inspect", "mlp")
         print("reference" if ref else "native")
         for line in plan.splitlines():
-            if line.startswith(("plan.optimizer.", "plan.arena_bytes")):
+            if line.startswith(("plan.optimizer.", "plan.arena_bytes", "plan.direct_output_bytes")):
                 print(line)
-        if f"plan.optimizer.specialized={0 if ref and not gemm else 12}\n" not in plan:
+        if f"plan.optimizer.specialized={0 if ref and stage == "optimizer" else 12}\n" not in plan:
             raise RuntimeError("unexpected dispatch")
+        if stage == "output":
+            info = dict(line.split("=") for line in plan.splitlines() if line.startswith("plan."))
+            if info["plan.direct_output_bytes"] != ("0" if ref else info["plan.output_bytes"]):
+                raise RuntimeError("unexpected direct output size")
     baseline = None
     for profile in (False, True):
         runs = {True: [], False: []}
@@ -45,15 +57,18 @@ def compare(root, tmp, gemm):
         a, b = (statistics.median(runs[k]) for k in (True, False))
         label = stage if profile else "full_step"
         print(f"{label} us/step reference={a:.2f} native={b:.2f} speedup={a/b:.3f}x", flush=True)
-    print("Backward GEMM" if gemm else "Adam", "100 steps 12 checkpoints BITWISE PASS")
+    print(title, "100 steps 12 checkpoints BITWISE PASS")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("directory", type=Path, nargs="?", default=Path("models/mnist"))
-    parser.add_argument("--backward-gemm", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--backward-gemm", dest="stage", action="store_const", const="backward")
+    mode.add_argument("--direct-outputs", dest="stage", action="store_const", const="output")
+    parser.set_defaults(stage="optimizer")
     args = parser.parse_args()
     directory = args.directory
     subprocess.run([sys.executable, "tools/prepare-mnist.py", str(directory)], check=True)
     with tempfile.TemporaryDirectory() as tmp:
-        compare(directory, Path(tmp), args.backward_gemm)
+        compare(directory, Path(tmp), args.stage)

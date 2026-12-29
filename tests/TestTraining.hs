@@ -26,7 +26,30 @@ loss get =
     let r = linear (get "w") (get "x") + get "b" - get "y"
     in meanAll (r*r)
 
+-- A bound root feeds a transposed view and a slice with a nonzero offset.
+-- Repeated results and the external input must still be copied in order.
+fixedOutputs = do
+    let plan = ok $ S.compileMany $ do
+            x <- T.external [2,2] 0
+            a <- T.add x x
+            b <- T.transpose a
+            c <- T.slice 0 1 1 a
+            d <- T.mul a a
+            return [x,a,b,c,d,d]
+        alloc 0 f = f []
+        alloc n f = S.withBuffer 4 $ \b -> alloc (n-1) (f . (b:))
+    unless (S.directOutputBytes plan == 16) (error "direct output selection")
+    S.withBuffer 4 $ \src -> alloc 6 $ \dst ->
+        S.withFixedOutputs (\_ _ _ _ -> return Nothing) True plan [(0,src)] dst $ \session -> do
+            S.writeBuffer src [1,2,3,4]
+            S.runFixed session
+            values <- sequence [S.readBuffer b n | (b,n) <- zip dst [4,4,4,2,4,4]]
+            unless (values == [[1,2,3,4],[2,4,6,8],[2,6,4,8],[6,8],[4,16,36,64],[4,16,36,64]])
+                (error (show values))
+    putStrLn "Fixed output bindings PASS"
+
 main = do
+    fixedOutputs
     let compile = compileSGD 0.25 weights inputs
         program = ok (compile loss)
     -- The duplicate is canonicalized to a producer from the first phase.
@@ -47,7 +70,7 @@ main = do
             _ -> error k
     unless (metric "parameters" == 2 && metric "slots" == 0 &&
             metric "forward.macs" == 2 && metric "backward.macs" == 2 &&
-            metric "output_bytes" == 12 && metric "peak_live_bytes" <= metric "arena_bytes")
+            metric "output_bytes" == 12 && metric "direct_output_bytes" == 8 && metric "peak_live_bytes" <= metric "arena_bytes")
         (error (show stats))
     putStrLn "Training plan PASS"
     reject (compile (\v -> v "x"))

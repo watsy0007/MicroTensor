@@ -1,6 +1,6 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
 -- | Manage CPU storage, bindings, persistent sessions and generated execution.
-module StorageCPU (withGeneratedBindings, compileGenerated, withGeneratedSession, Generated, runPersistentResult, nativeArgmax, nativeSample, compileMany, profilePersistentManyInto, runPersistentManyInto, runManyInto, outputShapes, withPersistentBindings, PersistentSession, runPersistentInto, runPersistent, forcePlan, Plan, Session, Buffer, capacity, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
+module StorageCPU (FixedSession, withFixedOutputs, runFixed, profileFixed, directOutputBytes, withGeneratedBindings, compileGenerated, withGeneratedSession, Generated, runPersistentResult, nativeArgmax, nativeSample, compileMany, profilePersistentManyInto, runPersistentManyInto, runManyInto, outputShapes, withPersistentBindings, PersistentSession, runPersistentInto, runPersistent, forcePlan, Plan, Session, Buffer, capacity, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
 import Tensor
 import NodeIndex (index, findIndex)
 import Runtime.Plan
@@ -96,15 +96,22 @@ withPersistentBindings = withGeneratedBindings (\_ _ _ _ -> return Nothing)
 withGeneratedBindings :: Generated -> Plan -> [(StorageId,Buffer)] -> (PersistentSession -> IO a) -> IO a
 withGeneratedBindings gen = withPrepared (preparePersistent gen)
 
-preparePersistent gen plan@(Plan _ ts _ _ _) bindings action = do
+inputPins (Plan _ ts _ _ _) bindings = do
     let keys = [(key,numel sh) | (Plain (Node _ sh (External key)),_) <- ts]
     unless (all ((==1) . length) (group (sort (map fst keys)))) (error "duplicate persistent external key")
     pins <- mapM (\(key,n) -> case lookup key bindings of
         Nothing -> error "missing persistent binding"
         Just b -> withPtr b n (\p -> return (b,n,p))) keys
+    return pins
+
+orderedPins pins = do
     -- Duplicate physical buffers would deadlock when pinning.
     unless (all ((==1) . length) (group (sort [p | (_,_,p) <- pins]))) (error "aliased persistent bindings")
-    sessionBindingsGenerated gen 2 plan bindings $ \session -> action (PersistentSession session (sortBy (\(_,_,a) (_,_,b) -> compare a b) pins))
+    return (sortBy (\(_,_,a) (_,_,b) -> compare a b) pins)
+
+preparePersistent gen plan bindings action = do
+    pins <- inputPins plan bindings >>= orderedPins
+    sessionBindingsGenerated gen 2 plan bindings $ \session -> action (PersistentSession session pins)
 
 withPins [] action = action
 withPins ((b,n,p):rest) action = withPtr b n $ \q ->
@@ -125,18 +132,69 @@ type Generated = [(NodeId,View)] -> Task -> Ptr Float -> Ptr (Ptr Float) -> IO (
 withGeneratedSession :: Generated -> Plan -> (Session -> IO a) -> IO a
 withGeneratedSession gen plan = sessionBindingsGenerated gen 0 plan []
 
-sessionBindingsGenerated gen mode plan@(Plan n ts env out _) bindings action = bracket (mallocArray (max 1 n)) free $ \arena ->
+sessionBindingsGenerated gen mode = prepareStorage [] gen mode
+
+-- Bind only unique, materialized roots. A view of such a root may still
+-- be read by another command, so redirect all its aliases in resolve.
+directRoots :: Plan -> [NodeId]
+directRoots (Plan _ ts env out _) =
+    [i | o <- out, let i = nodeId o, length (filter (==i) ids) == 1,
+         Just (View r _ s st) <- [lookup i env], r == i, st == strides s,
+         i `elem` produced]
+  where
+    ids = map nodeId out
+    produced = [tid t | (t,_) <- ts, case t of
+        Plain (Node _ _ (Input _)) -> False
+        Plain (Node _ _ (External _)) -> False
+        _ -> True]
+
+directOutputBytes :: Plan -> Integer
+directOutputBytes plan@(Plan _ _ _ out _) =
+    4 * sum [toInteger (numel (shape o)) | o <- out, nodeId o `elem` roots]
+  where roots = directRoots plan
+
+-- Keep the fixed destinations private. Every execution locks all buffers
+-- together in pointer order, including outputs that still need a copy.
+data FixedSession = FixedSession PersistentSession [Ptr Float]
+
+withFixedOutputs :: Generated -> Bool -> Plan -> [(StorageId,Buffer)] -> [Buffer] -> (FixedSession -> IO a) -> IO a
+withFixedOutputs gen direct plan@(Plan _ _ _ out _) bindings bs action = do
+    src <- inputPins plan bindings
+    unless (length out == length bs) (error "output count mismatch")
+    dst <- mapM (\(o,b) -> let n = numel (shape o) in withPtr b n (\p -> return (b,n,p))) (zip out bs)
+    pins <- orderedPins (src ++ dst)
+    let roots = if direct then directRoots plan else []
+        outputs = [(nodeId o,p) | (o,(_,_,p)) <- zip out dst]
+        bound = [(i,p) | (i,p) <- outputs, i `elem` roots]
+        copied = [p | (i,p) <- outputs, i `notElem` roots]
+    prepareStorage bound gen 2 plan bindings $ \session ->
+        action (FixedSession (PersistentSession session pins) copied)
+
+runFixedUsing run (FixedSession (PersistentSession session pins) dst) =
+    withPins pins $ withLive session $ \(_,commands,_,copies) ->
+        run commands (sequence_ (zipWith ($) copies dst))
+
+runFixed :: FixedSession -> IO ()
+runFixed = runFixedUsing (\commands output -> sequence_ commands >> output)
+
+profileFixed :: IO Int64 -> [Int] -> FixedSession -> IO [Int64]
+profileFixed now counts = runFixedUsing (timed now counts)
+
+prepareStorage bound gen mode plan@(Plan n ts env out _) bindings action = bracket (mallocArray (max 1 n)) free $ \arena ->
     bracket (mallocArray (maximum (map (numel . shape) out))) free $ \result ->
     inputs ts [] $ \roots ->
     let buffers = index (reverse roots)
         resolve (View r o _ _) = case findIndex r buffers of
             Just p -> advancePtr p o
-            Nothing -> advancePtr arena o
+            Nothing -> case lookup r bound of
+                Nothing -> advancePtr arena o
+                Just p -> let View _ base _ _ = at r views in advancePtr p (o-base)
         ptr a = resolve (at a views)
         count = 1 + maximum (map fst env)
         -- Keep original slot numbers, including gaps left by fusion.
         pointers = [maybe arena resolve (findIndex i views) | i <- [0..count-1]]
         copies [] acc k = k (reverse acc)
+        copies (o:rest) acc k | nodeId o `elem` map fst bound = copies rest acc k
         copies (o:rest) acc k = let View _ _ os ost = at (nodeId o) views in
             withInts os $ \ds -> withInts ost $ \ss ->
                 copies rest ((\dst -> cCopy dst (ptr (nodeId o)) (i64 (numel os)) (i64 (length os)) ds ss):acc) k
@@ -268,23 +326,24 @@ persistentUsing run (PersistentSession session pins) bs = do
 
 -- Time contiguous ranges without exposing borrowed command pointers.
 -- Pre-split the list spine before taking timestamps. The final interval
--- includes materializing all outputs into caller-owned buffers.
+-- covers any remaining output copies.
 profilePersistentManyInto :: IO Int64 -> [Int] -> PersistentSession -> [Buffer] -> IO [Int64]
-profilePersistentManyInto now counts = persistentUsing (runManyUsing timed)
-  where
-    timed cmds output = do
-        unless (all (>=0) counts && sum counts == length cmds) (error "profile range mismatch")
-        let groups [] _ = []
-            groups (n:ns) xs = let (front,rest) = splitAt n xs in front : groups ns rest
-            ranges = groups counts cmds
-        sum (map length ranges) `seq` return ()
-        start <- now
-        ends <- mapM (\cs -> sequence_ cs >> now) ranges
-        output
-        stop <- now
-        let times = zipWith (-) (ends ++ [stop]) (start:ends)
-        unless (start >= 0 && all (>=0) times) (error "profile clock failed")
-        return times
+profilePersistentManyInto now counts = persistentUsing (runManyUsing (timed now counts))
+
+timed :: IO Int64 -> [Int] -> [IO ()] -> IO () -> IO [Int64]
+timed now counts cmds output = do
+    unless (all (>=0) counts && sum counts == length cmds) (error "profile range mismatch")
+    let groups [] _ = []
+        groups (n:ns) xs = let (front,rest) = splitAt n xs in front : groups ns rest
+        ranges = groups counts cmds
+    sum (map length ranges) `seq` return ()
+    start <- now
+    ends <- mapM (\cs -> sequence_ cs >> now) ranges
+    output
+    stop <- now
+    let times = zipWith (-) (ends ++ [stop]) (start:ends)
+    unless (start >= 0 && all (>=0) times) (error "profile clock failed")
+    return times
 
 
 -- The result pointer is borrowed only during this callback, under session/input locks.

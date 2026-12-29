@@ -35,7 +35,7 @@ def inspect(model):
         if not nodes >= unique >= commands >= kernels > 0:
             raise ValueError(f"inconsistent counts for {stage}")
     if not (info["peak_live_bytes"] <= info["arena_bytes"] <= info["materialized_bytes"]
-            and info["output_bytes"] == info["bank_bytes"] + 4
+            and info["direct_output_bytes"] == info["output_bytes"] == info["bank_bytes"] + 4
             and sum(info[s + ".written_bytes"] for s in PHASES) == info["materialized_bytes"]):
         raise ValueError("inconsistent storage totals")
 

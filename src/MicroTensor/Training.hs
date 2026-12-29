@@ -1,7 +1,7 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
 -- | Fixed-shape FP32 training on the native CPU backend.
 module MicroTensor.Training
-    ( Schema, Values, Loss, Program, Session, Optimizer(..), compile, compileReference, compileSGD, withSession
+    ( Schema, Values, Loss, Program, Session, Optimizer(..), compile, compileCopied, compileReference, compileSGD, withSession
     , step, stepBuffers, profileBuffers, inspect, parameters, optimizerState, valueAndGrad
     , saveCheckpoint, restoreCheckpoint
     ) where
@@ -33,10 +33,12 @@ type Loss = (String -> Expr) -> Expr
 
 -- IDs are assigned by declaration order, independent of binding order or value.
 -- The first schema holds trainable parameters, the second holds batch inputs.
-data Program = Program Schema Schema Schema String S.Plan [(Int,Int,Int)] Bool
+data Program = Program Schema Schema Schema String S.Plan [(Int,Int,Int)] Bool Bool
 
-build :: Bool -> Maybe Optimizer -> Schema -> Schema -> Loss -> Either String Program
-build specialize opt ps inputs loss = do
+data Mode = Reference | Copied | Direct deriving (Eq)
+
+build :: Mode -> Maybe Optimizer -> Schema -> Schema -> Loss -> Either String Program
+build mode opt ps inputs loss = do
     aux <- case opt of
         Nothing -> return []
         Just rule -> slots rule ps
@@ -45,7 +47,7 @@ build specialize opt ps inputs loss = do
     unless (not (null ps)) (Left "training: no parameters")
     unless (all (\k -> not (null k) && length (filter (==k) names) == 1) names)
         (Left "training: empty or duplicate name")
-    let fast = specialize && case opt of
+    let fast = mode /= Reference && case opt of
             Just (Adam _ _ _ _) -> True
             Just (AdamW _ _ _ _ _) -> True
             _ -> False
@@ -69,19 +71,24 @@ build specialize opt ps inputs loss = do
     unless (S.outputShapes plan == ([]:map snd (ps ++ aux))) (Left "training: output shapes")
     -- Force counts here so the canonical ID table can be collected.
     sum [a+b+c | (a,b,c) <- phases] `seq` S.forcePlan plan `seq`
-        return (Program ps inputs aux (show (ps,inputs,aux,opt)) plan phases fast)
+        return (Program ps inputs aux (show (ps,inputs,aux,opt)) plan phases fast (mode == Direct))
 
 inspect :: Program -> [(String,Integer)]
-inspect (Program ps inputs aux _ plan phases fast) =
+inspect (Program ps inputs aux _ plan phases fast direct) =
+    ("direct_output_bytes",if direct then S.directOutputBytes plan else 0) :
     ("optimizer.specialized",if fast then Fast.matches plan phases else 0) :
     Stats.inspect (map snd ps) (map snd inputs) (map snd aux) plan phases
 
 compile :: Optimizer -> Schema -> Schema -> Loss -> Either String Program
-compile rule = build True (Just rule)
+compile rule = build Direct (Just rule)
+
+-- | Same optimizer kernels with explicit output copies for comparison.
+compileCopied :: Optimizer -> Schema -> Schema -> Loss -> Either String Program
+compileCopied rule = build Copied (Just rule)
 
 -- | Original graph depth and interpreter for differential testing.
 compileReference :: Optimizer -> Schema -> Schema -> Loss -> Either String Program
-compileReference rule = build False (Just rule)
+compileReference rule = build Reference (Just rule)
 
 compileSGD :: Float -> Schema -> Schema -> Loss -> Either String Program
 compileSGD = compile . SGD
@@ -115,7 +122,7 @@ execute session out dst = do
 valueAndGrad :: Schema -> Schema -> Loss -> Values -> Values -> IO (Either String (Float,Values))
 valueAndGrad ps inputs loss initial batch = case prepare of
     Left e -> return (Left e)
-    Right (Program _ _ _ _ plan _ _, xs) ->
+    Right (Program _ _ _ _ plan _ _ _, xs) ->
         buffers (ps ++ inputs) $ \src -> buffers ps $ \dst -> S.withBuffer 1 $ \out -> do
             zipWithM_ S.writeBuffer src xs
             S.withPersistentBindings plan (zip [0..] src) $ \session -> do
@@ -124,28 +131,27 @@ valueAndGrad ps inputs loss initial batch = case prepare of
                 return (Right (y,ds))
   where
     prepare = do
-        p <- build False Nothing ps inputs loss
+        p <- build Reference Nothing ps inputs loss
         ws <- bind ps initial
         bs <- bind inputs batch
         return (p,ws ++ bs)
 
 -- Each prepared session pins a fixed source bank. Write the complete next
 -- state into the other bank before switching. No weight lists on the hot path.
-data Bank = Bank [S.Buffer] S.PersistentSession [Int]
+data Bank = Bank [S.Buffer] S.FixedSession [Int]
 data State = State String Int64 Bank Bank
 data Session = Session Schema Schema Schema [S.Buffer] S.Buffer (MVar State)
 
 withSession :: Program -> Values -> (Session -> IO a) -> IO (Either String a)
-withSession (Program ps inputs aux spec plan phases fast) initial action = case bind ps initial of
+withSession (Program ps inputs aux spec plan phases fast direct) initial action = case bind ps initial of
     Left e -> return (Left e)
     Right ws -> buffers inputs $ \batch -> buffers layout $ \a -> buffers layout $ \b ->
         S.withBuffer 1 $ \out -> do
             -- withBuffer zeroes all slots, including bias corrections.
             zipWithM_ S.writeBuffer (take (length ps) a) ws
-            let bindPlan = if fast then S.withGeneratedBindings (Fast.prepare plan phases)
-                           else S.withPersistentBindings
-                prepare src = bindPlan plan (zip [0..] (src ++ batch))
-            prepare a $ \sa -> prepare b $ \sb -> do
+            let gen = if fast then Fast.prepare plan phases else \_ _ _ _ -> return Nothing
+                prepare src dst = S.withFixedOutputs gen direct plan (zip [0..] (src ++ batch)) (out:dst)
+            prepare a b $ \sa -> prepare b a $ \sb -> do
                 let counts = [n | (_,_,n) <- phases]
                 state <- newMVar (State spec 0 (Bank a sa counts) (Bank b sb counts))
                 fmap Right (action (Session ps inputs aux batch out state))
@@ -184,13 +190,14 @@ advance clock (Session ps _ aux _ out state) fill =
         (y,finish) <- case clock of
             Nothing -> do
                 fill
-                loss <- execute session out dst
-                return (loss,return [])
+                S.runFixed session
+                xs <- S.readBuffer out 1
+                return (head xs,return [])
             Just now -> do
                 start <- now
                 fill
                 bound <- now
-                times <- S.profilePersistentManyInto now counts session (out:dst)
+                times <- S.profileFixed now counts session
                 copied <- now
                 xs <- S.readBuffer out 1
                 let done = do

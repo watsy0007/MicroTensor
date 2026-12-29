@@ -218,7 +218,8 @@ inserted. Timing follows the final schedule.
   multiply-accumulates only.
 - `written_bytes` counts the FP32 results of a phase's kernels once.
   `materialized_bytes` sums the three phases. Neither measures DRAM traffic.
-  `output_bytes` describes the additional copies to loss and next-state buffers.
+  `output_bytes` counts the loss and next-state results. Subtract
+  `direct_output_bytes` to get the number of bytes copied after execution.
 - `peak_live_bytes` sums simultaneously live arena results at the busiest
   schedule position. Aliases extend their root's lifetime. Outputs survive
   until readback. `arena_bytes` is the actual first-fit allocation per plan.
@@ -237,7 +238,7 @@ Shares divide these medians by their sum. No warmup batches are discarded.
 
 Gather covers native batch conversion, bind copies it into the session,
 and forward, backward and optimizer time contiguous command groups. Output
-copies all results. Check reads the loss and scans proposed state for finite
+copies any remaining results. Check reads the loss and scans proposed state for finite
 values. Other covers the remaining time within the profiled storage call,
 including pinning, validation and command grouping. The sum excludes outer
 loop work, reporting, initialization, checkpoint I/O and evaluation.
@@ -267,7 +268,7 @@ four trainable tensors and twelve matches. Inspect the two plans separately:
 make compare-adam
 ```
 
-The benchmark runs the same first 100 batches in fresh processes alternating
+The Adam benchmark uses copied outputs on both sides. It runs the same first 100 batches in fresh processes alternating
 reference and native order across three pairs. It measures whole epoch
 segments without profiling, then repeats with profiling for optimizer time.
 Each row reports the median per-step duration. Speedup is reference divided
@@ -288,3 +289,20 @@ benchmark. Both executables enable native Adam. Only the reference session
 object disables the tile with `MT_DISABLE_BACKWARD_GEMM`. The paired protocol
 above measures full steps and the entire backward phase and compares all
 twelve checkpoints byte for byte.
+
+## M12.5.6 · Direct output binding
+
+Each training session prepares both directions between its two banks.
+By default, a unique contiguous output produced by a kernel writes directly
+to its final buffer. Later commands read that buffer, including through
+views with relative offsets. Inputs, views and repeated output IDs use
+the copy path. All destinations are pinned with the inputs during a step.
+The session switches banks only after checking the loss and proposed state.
+The arena layout and result scratch allocation are unchanged.
+
+Use `compileCopied` or the MNIST flag `--copy-outputs` to keep explicit
+copies with the same optimizer kernels. Run `make compare-direct-outputs`
+for paired MLP measurements of complete steps and the output interval.
+The benchmark checks all twelve checkpoints and verifies that all MNIST
+MLP results are bound directly in the optimized plan. When there are no
+copies, the output interval measures only dispatch and timing overhead.

@@ -60,3 +60,7 @@ compare-adam: build/train-mnist
 .PHONY: compare-backward-gemm
 compare-backward-gemm: build/train-mnist build/train-mnist-gemm-reference
 	$(PYTHON) tools/compare-adam.py "$(MNIST_DIR)" --backward-gemm
+
+.PHONY: compare-direct-outputs
+compare-direct-outputs: build/train-mnist
+	$(PYTHON) tools/compare-adam.py "$(MNIST_DIR)" --direct-outputs
