@@ -1,10 +1,15 @@
 services:
   dev:
+    security_opt:
+      - seccomp=unconfined
     build:
       context: .
       dockerfile: Dockerfile
     working_dir: /workspace
     environment:
+      HTTP_PROXY: "http://host.docker.internal:6789"
+      HTTPS_PROXY: "http://host.docker.internal:6789"
+      NO_PROXY: "localhost,127.0.0.1"
       HOME: /root
       CABALDIR: /root/.mcabal-user
       XDG_CONFIG_HOME: /root/.config
@@ -25,10 +30,19 @@ services:
       - global-nvim-data:/root/.local/share/nvim
       - global-nvim-cache:/root/.cache/nvim
       - global-nvim-state:/root/.local/state/nvim
+      - codex-data:/root/.codex
+      - rtk-data:/root/.local/share/rtk
+      - rtk-config:/root/.config/rtk
     stdin_open: true
     tty: true
     command: [nix, develop, '.#container', -c, zsh, -il]
 volumes:
+  codex-data:
+    external: true
+  rtk-data:
+    external: true
+  rtk-config:
+    external: true
   global-nix:
     external: true
     name: global-nix
