@@ -328,3 +328,31 @@ Use `compileSeparate` or `--separate-updates` to retain direct outputs
 and disable fusion. Run `make compare-multi-output` for paired MLP
 measurements of complete steps and optimizer time. Both runs bind all
 outputs directly and all twelve checkpoints must match byte for byte.
+
+### M12.5.7 CPU baseline
+
+The [summary](../benches/baseline/m1257/summary.json) and
+[benchmark log](../benches/baseline/m1257/benchmark.log) cover commit
+`a394204` on Linux AArch64 with GCC 16.2.0 and MicroHs 0.18.5.0.
+The table reports medians across three complete runs with batch size 100.
+All runs produced identical epoch losses and test accuracy for each model.
+
+| Model | Epochs | Train seconds | Images/s | Test accuracy |
+| --- | ---: | ---: | ---: | ---: |
+| Linear | 3 | 0.480 | 375,208 | 92.03% |
+| MLP | 5 | 3.585 | 83,681 | 97.75% |
+
+To reproduce, run the following from the project root without concurrent
+benchmarks. Compare throughput on the same host. Each paired benchmark
+uses its own reference configuration, so its speedup applies to that pair.
+
+```sh
+make test-training
+make compare-adam
+make compare-backward-gemm
+make compare-direct-outputs
+make compare-multi-output
+make profile-training
+make check-resume
+for run in 1 2 3; do make check-mnist || exit 1; done
+```

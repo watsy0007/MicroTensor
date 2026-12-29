@@ -1,0 +1,113 @@
+{
+  "commit": "a39420446fe090bde59b097c42c0423484a5700e",
+  "environment": {
+    "platform": "Linux aarch64",
+    "compiler": "GCC 16.2.0",
+    "kernel_flags": "-std=c99 -O3 -ffp-contract=off",
+    "microhs": "0.18.5.0",
+    "rts": "-H8M"
+  },
+  "dataset": "MNIST",
+  "batch_size": 100,
+  "training_runs": 3,
+  "profile_steps": 100,
+  "profile_trials": 3,
+  "models": {
+    "linear": {
+      "epochs": 3,
+      "correct_out_of_10000": 9203,
+      "final_loss": 0.3014174225678046,
+      "median_train_s": 0.479734,
+      "median_images_s": 375208.3,
+      "images_s": [
+        375725.7,
+        375208.3,
+        374961.5
+      ],
+      "profile_us_per_step": {
+        "gather": 32.04,
+        "bind": 7.99,
+        "forward": 45.36,
+        "backward": 82.62,
+        "optimizer": 29.95,
+        "output": 0.17,
+        "check": 5.09,
+        "other": 11.86
+      },
+      "resume_bitwise": true
+    },
+    "mlp": {
+      "epochs": 5,
+      "correct_out_of_10000": 9775,
+      "final_loss": 0.042289538512704894,
+      "median_train_s": 3.585038,
+      "median_images_s": 83681.1,
+      "images_s": [
+        83681.1,
+        83726.4,
+        81647.1
+      ],
+      "profile_us_per_step": {
+        "gather": 33.39,
+        "bind": 7.88,
+        "forward": 448.36,
+        "backward": 417.98,
+        "optimizer": 102.75,
+        "output": 0.2,
+        "check": 85.53,
+        "other": 38.68
+      },
+      "resume_bitwise": true
+    }
+  },
+  "paired_mlp": {
+    "compare-adam": {
+      "full_step": {
+        "reference_us": 3540.83,
+        "native_us": 1633.31,
+        "speedup": 2.168
+      },
+      "optimizer": {
+        "reference_us": 2125.97,
+        "native_us": 265.98,
+        "speedup": 7.993
+      }
+    },
+    "compare-backward-gemm": {
+      "full_step": {
+        "reference_us": 1864.0,
+        "native_us": 1212.34,
+        "speedup": 1.538
+      },
+      "backward": {
+        "reference_us": 1074.63,
+        "native_us": 418.04,
+        "speedup": 2.571
+      }
+    },
+    "compare-direct-outputs": {
+      "full_step": {
+        "reference_us": 1674.67,
+        "native_us": 1396.65,
+        "speedup": 1.199
+      },
+      "output": {
+        "reference_us": 304.59,
+        "native_us": 0.23,
+        "speedup": 1310.107
+      }
+    },
+    "compare-multi-output": {
+      "full_step": {
+        "reference_us": 1390.08,
+        "native_us": 1210.37,
+        "speedup": 1.148
+      },
+      "optimizer": {
+        "reference_us": 265.36,
+        "native_us": 103.47,
+        "speedup": 2.565
+      }
+    }
+  }
+}

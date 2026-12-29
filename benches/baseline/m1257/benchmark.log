@@ -1,0 +1,332 @@
+$ make compare-adam
+python3 tools/compare-adam.py "models/mnist"
+train-images-idx3-ubyte SHA256 PASS
+train-labels-idx1-ubyte SHA256 PASS
+t10k-images-idx3-ubyte SHA256 PASS
+t10k-labels-idx1-ubyte SHA256 PASS
+reference
+plan.direct_output_bytes=0
+plan.optimizer.multi_output=0
+plan.optimizer.specialized=0
+plan.arena_bytes=2289728
+plan.optimizer.nodes=88
+plan.optimizer.unique=88
+plan.optimizer.commands=46
+plan.optimizer.kernels=46
+plan.optimizer.matmuls=0
+plan.optimizer.macs=0
+plan.optimizer.fills=28
+plan.optimizer.fused=18
+plan.optimizer.written_bytes=1628440
+native
+plan.direct_output_bytes=0
+plan.optimizer.multi_output=0
+plan.optimizer.specialized=12
+plan.arena_bytes=1888320
+plan.optimizer.nodes=88
+plan.optimizer.unique=88
+plan.optimizer.commands=42
+plan.optimizer.kernels=42
+plan.optimizer.matmuls=0
+plan.optimizer.macs=0
+plan.optimizer.fills=28
+plan.optimizer.fused=14
+plan.optimizer.written_bytes=1221360
+full_step us/step reference=3540.83 native=1633.31 speedup=2.168x
+optimizer us/step reference=2125.97 native=265.98 speedup=7.993x
+Adam 100 steps 12 checkpoints BITWISE PASS
+
+$ make compare-backward-gemm
+python3 tools/compare-adam.py "models/mnist" --backward-gemm
+train-images-idx3-ubyte SHA256 PASS
+train-labels-idx1-ubyte SHA256 PASS
+t10k-images-idx3-ubyte SHA256 PASS
+t10k-labels-idx1-ubyte SHA256 PASS
+reference
+plan.direct_output_bytes=1221252
+plan.optimizer.multi_output=4
+plan.optimizer.specialized=12
+plan.arena_bytes=1888320
+plan.optimizer.nodes=88
+plan.optimizer.unique=88
+plan.optimizer.commands=42
+plan.optimizer.kernels=42
+plan.optimizer.matmuls=0
+plan.optimizer.macs=0
+plan.optimizer.fills=28
+plan.optimizer.fused=14
+plan.optimizer.written_bytes=1221360
+native
+plan.direct_output_bytes=1221252
+plan.optimizer.multi_output=4
+plan.optimizer.specialized=12
+plan.arena_bytes=1888320
+plan.optimizer.nodes=88
+plan.optimizer.unique=88
+plan.optimizer.commands=42
+plan.optimizer.kernels=42
+plan.optimizer.matmuls=0
+plan.optimizer.macs=0
+plan.optimizer.fills=28
+plan.optimizer.fused=14
+plan.optimizer.written_bytes=1221360
+full_step us/step reference=1864.00 native=1212.34 speedup=1.538x
+backward us/step reference=1074.63 native=418.04 speedup=2.571x
+Backward GEMM 100 steps 12 checkpoints BITWISE PASS
+
+$ make compare-direct-outputs
+python3 tools/compare-adam.py "models/mnist" --direct-outputs
+train-images-idx3-ubyte SHA256 PASS
+train-labels-idx1-ubyte SHA256 PASS
+t10k-images-idx3-ubyte SHA256 PASS
+t10k-labels-idx1-ubyte SHA256 PASS
+reference
+plan.direct_output_bytes=0
+plan.optimizer.multi_output=0
+plan.optimizer.specialized=12
+plan.arena_bytes=1888320
+plan.optimizer.nodes=88
+plan.optimizer.unique=88
+plan.optimizer.commands=42
+plan.optimizer.kernels=42
+plan.optimizer.matmuls=0
+plan.optimizer.macs=0
+plan.optimizer.fills=28
+plan.optimizer.fused=14
+plan.optimizer.written_bytes=1221360
+native
+plan.direct_output_bytes=1221252
+plan.optimizer.multi_output=0
+plan.optimizer.specialized=12
+plan.arena_bytes=1888320
+plan.optimizer.nodes=88
+plan.optimizer.unique=88
+plan.optimizer.commands=42
+plan.optimizer.kernels=42
+plan.optimizer.matmuls=0
+plan.optimizer.macs=0
+plan.optimizer.fills=28
+plan.optimizer.fused=14
+plan.optimizer.written_bytes=1221360
+full_step us/step reference=1674.67 native=1396.65 speedup=1.199x
+output us/step reference=304.59 native=0.23 speedup=1310.107x
+Direct outputs 100 steps 12 checkpoints BITWISE PASS
+
+$ make compare-multi-output
+python3 tools/compare-adam.py "models/mnist" --multi-output
+train-images-idx3-ubyte SHA256 PASS
+train-labels-idx1-ubyte SHA256 PASS
+t10k-images-idx3-ubyte SHA256 PASS
+t10k-labels-idx1-ubyte SHA256 PASS
+reference
+plan.direct_output_bytes=1221252
+plan.optimizer.multi_output=0
+plan.optimizer.specialized=12
+plan.arena_bytes=1888320
+plan.optimizer.nodes=88
+plan.optimizer.unique=88
+plan.optimizer.commands=42
+plan.optimizer.kernels=42
+plan.optimizer.matmuls=0
+plan.optimizer.macs=0
+plan.optimizer.fills=28
+plan.optimizer.fused=14
+plan.optimizer.written_bytes=1221360
+native
+plan.direct_output_bytes=1221252
+plan.optimizer.multi_output=4
+plan.optimizer.specialized=12
+plan.arena_bytes=1888320
+plan.optimizer.nodes=88
+plan.optimizer.unique=88
+plan.optimizer.commands=42
+plan.optimizer.kernels=42
+plan.optimizer.matmuls=0
+plan.optimizer.macs=0
+plan.optimizer.fills=28
+plan.optimizer.fused=14
+plan.optimizer.written_bytes=1221360
+full_step us/step reference=1390.08 native=1210.37 speedup=1.148x
+optimizer us/step reference=265.36 native=103.47 speedup=2.565x
+Multi-output Adam 100 steps 12 checkpoints BITWISE PASS
+
+$ make profile-training
+python3 tools/profile-training.py "models/mnist"
+train-images-idx3-ubyte SHA256 PASS
+train-labels-idx1-ubyte SHA256 PASS
+t10k-images-idx3-ubyte SHA256 PASS
+t10k-labels-idx1-ubyte SHA256 PASS
+model=linear batch=100
+plan.direct_output_bytes=31404
+plan.optimizer.multi_output=0
+plan.optimizer.specialized=0
+plan.parameters=7850
+plan.slots=0
+plan.bank_bytes=31400
+plan.batch_bytes=317600
+plan.arena_bytes=83128
+plan.peak_live_bytes=62768
+plan.materialized_bytes=97236
+plan.output_bytes=31404
+plan.session_payload_bytes=609380
+plan.forward.nodes=23
+plan.forward.unique=23
+plan.forward.commands=16
+plan.forward.kernels=12
+plan.forward.matmuls=1
+plan.forward.macs=784000
+plan.forward.fills=1
+plan.forward.fused=6
+plan.forward.written_bytes=21216
+plan.backward.nodes=24
+plan.backward.unique=24
+plan.backward.commands=11
+plan.backward.kernels=11
+plan.backward.matmuls=1
+plan.backward.macs=784000
+plan.backward.fills=1
+plan.backward.fused=6
+plan.backward.written_bytes=44612
+plan.optimizer.nodes=6
+plan.optimizer.unique=6
+plan.optimizer.commands=4
+plan.optimizer.kernels=4
+plan.optimizer.matmuls=0
+plan.optimizer.macs=0
+plan.optimizer.fills=2
+plan.optimizer.fused=2
+plan.optimizer.written_bytes=31408
+linear steps=100 trials=3 checkpoint BITWISE PASS
+stage         us/step    share
+gather          32.04   14.90%
+bind             7.99    3.71%
+forward         45.36   21.09%
+backward        82.62   38.41%
+optimizer       29.95   13.92%
+output           0.17    0.08%
+check            5.09    2.37%
+other           11.86    5.52%
+measured       215.08
+model=mlp batch=100
+plan.direct_output_bytes=1221252
+plan.optimizer.multi_output=4
+plan.optimizer.specialized=12
+plan.parameters=101770
+plan.slots=203542
+plan.bank_bytes=1221248
+plan.batch_bytes=317600
+plan.arena_bytes=1888320
+plan.peak_live_bytes=1221260
+plan.materialized_bytes=2072472
+plan.output_bytes=1221252
+plan.session_payload_bytes=7339556
+plan.forward.nodes=45
+plan.forward.unique=45
+plan.forward.commands=34
+plan.forward.kernels=18
+plan.forward.matmuls=2
+plan.forward.macs=10163200
+plan.forward.fills=2
+plan.forward.fused=10
+plan.forward.written_bytes=277220
+plan.backward.nodes=40
+plan.backward.unique=40
+plan.backward.commands=16
+plan.backward.kernels=16
+plan.backward.matmuls=3
+plan.backward.macs=10291200
+plan.backward.fills=1
+plan.backward.fused=8
+plan.backward.written_bytes=573892
+plan.optimizer.nodes=88
+plan.optimizer.unique=88
+plan.optimizer.commands=42
+plan.optimizer.kernels=42
+plan.optimizer.matmuls=0
+plan.optimizer.macs=0
+plan.optimizer.fills=28
+plan.optimizer.fused=14
+plan.optimizer.written_bytes=1221360
+mlp steps=100 trials=3 checkpoint BITWISE PASS
+stage         us/step    share
+gather          33.39    2.94%
+bind             7.88    0.69%
+forward        448.36   39.51%
+backward       417.98   36.83%
+optimizer      102.75    9.05%
+output           0.20    0.02%
+check           85.53    7.54%
+other           38.68    3.41%
+measured      1134.76
+
+$ make check-resume
+python3 tools/validate-resume.py "models/mnist"
+train-images-idx3-ubyte SHA256 PASS
+train-labels-idx1-ubyte SHA256 PASS
+t10k-images-idx3-ubyte SHA256 PASS
+t10k-labels-idx1-ubyte SHA256 PASS
+linear 137 -> 613 checkpoint BITWISE PASS (31547 bytes)
+mlp 137 -> 613 checkpoint BITWISE PASS (1221613 bytes)
+
+$ make check-mnist
+python3 tools/validate-mnist.py "models/mnist"
+train-images-idx3-ubyte SHA256 PASS
+train-labels-idx1-ubyte SHA256 PASS
+t10k-images-idx3-ubyte SHA256 PASS
+t10k-labels-idx1-ubyte SHA256 PASS
+model=linear batch=100 optimizer=SGD 0.25
+epoch=1 loss=0.4320270983626445 seconds=0.159592543 images_s=375957.4155040565 batches=600
+epoch=2 loss=0.31985186512271563 seconds=0.158270454 images_s=379097.920575877 batches=600
+epoch=3 loss=0.3014174225678046 seconds=0.161209871 images_s=372185.64612585044 batches=600
+correct=9203/10000 accuracy_pct=92.03 peak_rss_bytes=190246912
+linear PASS train_s=0.479 images_s=375725.7
+model=mlp batch=100 optimizer=Adam 2.0e-3 0.9 0.999 1.0e-8
+epoch=1 loss=0.28083856370300053 seconds=0.716503092 images_s=83740.04337164815 batches=600
+epoch=2 loss=0.1147230844044437 seconds=0.718007367 images_s=83564.602199966 batches=600
+epoch=3 loss=7.56847554910928e-2 seconds=0.715618475 images_s=83843.55923734362 batches=600
+epoch=4 loss=5.578282854830225e-2 seconds=0.722647934 images_s=83027.98247535016 batches=600
+epoch=5 loss=4.2289538512704894e-2 seconds=0.712261162 images_s=84238.76409535299 batches=600
+correct=9775/10000 accuracy_pct=97.75 peak_rss_bytes=191025152
+mlp PASS train_s=3.585 images_s=83681.1
+
+$ make check-mnist
+python3 tools/validate-mnist.py "models/mnist"
+train-images-idx3-ubyte SHA256 PASS
+train-labels-idx1-ubyte SHA256 PASS
+t10k-images-idx3-ubyte SHA256 PASS
+t10k-labels-idx1-ubyte SHA256 PASS
+model=linear batch=100 optimizer=SGD 0.25
+epoch=1 loss=0.4320270983626445 seconds=0.159731272 images_s=375630.8908627485 batches=600
+epoch=2 loss=0.31985186512271563 seconds=0.158542729 images_s=378446.87283009995 batches=600
+epoch=3 loss=0.3014174225678046 seconds=0.161459523 images_s=371610.16510621057 batches=600
+correct=9203/10000 accuracy_pct=92.03 peak_rss_bytes=190246912
+linear PASS train_s=0.480 images_s=375208.3
+model=mlp batch=100 optimizer=Adam 2.0e-3 0.9 0.999 1.0e-8
+epoch=1 loss=0.28083856370300053 seconds=0.715084856 images_s=83906.12596052515 batches=600
+epoch=2 loss=0.1147230844044437 seconds=0.71852269 images_s=83504.6698386101 batches=600
+epoch=3 loss=7.56847554910928e-2 seconds=0.714172473 images_s=84013.31928681044 batches=600
+epoch=4 loss=5.578282854830225e-2 seconds=0.717784475 images_s=83590.55132809887 batches=600
+epoch=5 loss=4.2289538512704894e-2 seconds=0.717533182 images_s=83619.82623961772 batches=600
+correct=9775/10000 accuracy_pct=97.75 peak_rss_bytes=191025152
+mlp PASS train_s=3.583 images_s=83726.4
+
+$ make check-mnist
+python3 tools/validate-mnist.py "models/mnist"
+train-images-idx3-ubyte SHA256 PASS
+train-labels-idx1-ubyte SHA256 PASS
+t10k-images-idx3-ubyte SHA256 PASS
+t10k-labels-idx1-ubyte SHA256 PASS
+model=linear batch=100 optimizer=SGD 0.25
+epoch=1 loss=0.4320270983626445 seconds=0.159879059 images_s=375283.6698895007 batches=600
+epoch=2 loss=0.31985186512271563 seconds=0.158738599 images_s=377979.90141011635 batches=600
+epoch=3 loss=0.3014174225678046 seconds=0.161431686 images_s=371674.2449186835 batches=600
+correct=9203/10000 accuracy_pct=92.03 peak_rss_bytes=190246912
+linear PASS train_s=0.480 images_s=374961.5
+model=mlp batch=100 optimizer=Adam 2.0e-3 0.9 0.999 1.0e-8
+epoch=1 loss=0.28083856370300053 seconds=0.752510893 images_s=79733.06507338493 batches=600
+epoch=2 loss=0.1147230844044437 seconds=0.721416057 images_s=83169.75955526867 batches=600
+epoch=3 loss=7.56847554910928e-2 seconds=0.715690173 images_s=83835.15977101449 batches=600
+epoch=4 loss=5.578282854830225e-2 seconds=0.717671258 images_s=83603.73824529002 batches=600
+epoch=5 loss=4.2289538512704894e-2 seconds=0.767060577 images_s=78220.68008587019 batches=600
+correct=9775/10000 accuracy_pct=97.75 peak_rss_bytes=191025152
+mlp PASS train_s=3.674 images_s=81647.1
