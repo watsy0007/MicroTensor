@@ -37,7 +37,7 @@ type Loss = (String -> Expr) -> Expr
 
 -- IDs are assigned by declaration order, independent of binding order or value.
 -- The first schema holds trainable parameters, the second holds batch inputs.
-data Program = Program Schema Schema Schema String S.Plan [(Int,Int,Int)] Bool Mode
+data Program = Program Schema Schema Schema String S.Plan [(Int,Int,Int)] (Maybe Optimizer) Mode
 
 data Mode = Reference | Copied | Separate | Direct deriving (Eq)
 
@@ -75,13 +75,13 @@ build mode opt ps inputs loss = do
     unless (S.outputShapes plan == ([]:map snd (ps ++ aux))) (Left "training: output shapes")
     -- Force counts here so the canonical ID table can be collected.
     sum [a+b+c | (a,b,c) <- phases] `seq` S.forcePlan plan `seq`
-        return (Program ps inputs aux (show (ps,inputs,aux,opt)) plan phases fast mode)
+        return (Program ps inputs aux (show (ps,inputs,aux,opt)) plan phases (if fast then opt else Nothing) mode)
 
 inspect :: Program -> [(String,Integer)]
-inspect (Program ps inputs aux _ plan phases fast mode) =
+inspect (Program ps inputs aux _ plan phases adaptive mode) =
     ("direct_output_bytes",if mode == Direct || mode == Separate then S.directOutputBytes plan else 0) :
-    ("optimizer.multi_output",if fast && mode == Direct then Fast.multiCount plan phases else 0) :
-    ("optimizer.specialized",if fast then Fast.matches plan phases else 0) :
+    ("optimizer.multi_output",if adaptive /= Nothing && mode == Direct then Fast.multiCount plan phases else 0) :
+    ("optimizer.specialized",if adaptive /= Nothing then Fast.matches plan phases else 0) :
     Stats.inspect (map snd ps) (map snd inputs) (map snd aux) plan phases
 
 compile :: Optimizer -> Schema -> Schema -> Loss -> Either String Program
@@ -147,7 +147,7 @@ valueAndGrad ps inputs loss initial batch = case prepare of
 
 -- Each prepared session pins a fixed source bank. Write the complete next
 -- state into the other bank before switching. No weight lists on the hot path.
-data Bank = Bank [S.Buffer] S.FixedSession [Int]
+data Bank = Bank [S.Buffer] S.FixedSession [Int] (IO Bool)
 data State = State String Int64 Bank Bank
 data Session = Session Schema Schema Schema [S.Buffer] S.Buffer (MVar State)
 
@@ -179,7 +179,7 @@ sessionBuffers enabled inputs layout plan action =
         slices (advancePtr p (fromInteger (padded n))) ns (f . (b:))
 
 withSession :: Program -> Values -> (Session -> IO a) -> IO (Either String a)
-withSession (Program ps inputs aux spec original phases fast mode) initial action = case bind ps initial of
+withSession (Program ps inputs aux spec original phases adaptive mode) initial action = case bind ps initial of
     Left e -> return (Left e)
     Right ws -> do
         enabled <- arenaEnabled
@@ -187,15 +187,20 @@ withSession (Program ps inputs aux spec original phases fast mode) initial actio
         sessionBuffers enabled inputs layout plan $ \batch a b out wa wb -> do
             -- Both allocators zero all slots, including bias corrections.
             zipWithM_ S.writeBuffer (take (length ps) a) ws
-            let direct = mode == Direct || mode == Separate
+            let fast = adaptive /= Nothing
+                direct = mode == Direct || mode == Separate
                 gen | fast && mode == Direct = Fast.prepareMulti plan phases
                     | fast = Fast.prepare plan phases
                     | otherwise = \_ _ _ _ -> return Nothing
-            dispatch <- if enabled == 0 then return gen else Metal.prepare plan gen
+            (dispatch,checked) <- if enabled == 0 then return (gen,Nothing)
+                else Metal.prepare plan phases (if mode == Direct then adaptive else Nothing) gen
             let prepare workspace src dst = S.withFixedOutputsIn workspace dispatch direct plan (zip [0..] (src ++ batch)) (out:dst)
             prepare wa a b $ \sa -> prepare wb b a $ \sb -> do
                 let counts = [n | (_,_,n) <- phases]
-                state <- newMVar (State spec 0 (Bank a sa counts) (Bank b sb counts))
+                    valid dst = case checked of
+                        Just result -> result
+                        Nothing -> fmap and (zipWithM finite layout dst)
+                state <- newMVar (State spec 0 (Bank a sa counts (valid b)) (Bank b sb counts (valid a)))
                 fmap Right (action (Session ps inputs aux batch out state))
   where layout = ps ++ aux
 
@@ -227,8 +232,8 @@ bufferStep clock s@(Session _ inputs _ batch _ _) values =
         _ -> return (Left "training: invalid buffer bindings")
 
 advance :: Maybe (IO Int64) -> Session -> IO () -> IO (Either String (Float,[(String,Int64)]))
-advance clock (Session ps _ aux _ out state) fill =
-    modifyMVar state $ \old@(State spec n current@(Bank _ session counts) next@(Bank dst _ _)) -> do
+advance clock (Session _ _ _ _ out state) fill =
+    modifyMVar state $ \old@(State spec n current@(Bank _ session counts check) next) -> do
         (y,finish) <- case clock of
             Nothing -> do
                 fill
@@ -250,8 +255,8 @@ advance clock (Session ps _ aux _ out state) fill =
                             (error "invalid training clock")
                         return (zip names ([bound-start] ++ times ++ [end-copied,other]))
                 return (head xs,done)
-        valid <- zipWithM finite (ps ++ aux) dst
-        let good = not (isNaN y || isInfinite y) && and valid
+        valid <- check
+        let good = not (isNaN y || isInfinite y) && valid
         stats <- good `seq` finish
         if not good
             then return (old,Left "training: non-finite loss or update")
@@ -259,12 +264,12 @@ advance clock (Session ps _ aux _ out state) fill =
             else let nextStep = n+1 in nextStep `seq` return (State spec nextStep next current,Right (y,stats))
 
 parameters :: Session -> IO Values
-parameters (Session ps _ _ _ _ state) = withMVar state $ \(State _ _ (Bank src _ _) _) ->
+parameters (Session ps _ _ _ _ state) = withMVar state $ \(State _ _ (Bank src _ _ _) _) ->
     readValues ps (take (length ps) src)
 
 -- | Explicit diagnostic snapshot. No state is copied out during training.
 optimizerState :: Session -> IO Values
-optimizerState (Session ps _ aux _ _ state) = withMVar state $ \(State _ _ (Bank src _ _) _) ->
+optimizerState (Session ps _ aux _ _ state) = withMVar state $ \(State _ _ (Bank src _ _ _) _) ->
     readValues aux (drop (length ps) src)
 
 foreign import ccall "mt_training_io" checkpointIO
@@ -273,7 +278,7 @@ foreign import ccall "mt_training_io" checkpointIO
 -- Pin all buffers for the duration of the native transfer. The application
 -- tag identifies model/loss semantics and the deterministic data schedule.
 transfer :: FilePath -> String -> String -> Int64 -> Bank -> IO (Either String Int64)
-transfer path tag spec n (Bank bs _ _)
+transfer path tag spec n (Bank bs _ _ _)
     | null tag || null path || '\0' `elem` path = return (Left "invalid checkpoint path or tag")
     | otherwise = withCString path $ \file -> withCString (show tag ++ spec) $ \meta ->
         pin bs [] $ \ptrs -> withArray ptrs $ \dataPtr ->

@@ -28,7 +28,7 @@ static id<MTLComputePipelineState> pipeline(id<MTLLibrary> library, NSString *na
 @implementation MTTrainingRuntime {
     id<MTLCommandQueue> _queue;
     id<MTLComputePipelineState> _forward, _dw, _silu, _logits, _calibrated;
-    id<MTLComputePipelineState> _ce, _outputGrad, _hiddenGrad, _hiddenBias, _logScan;
+    id<MTLComputePipelineState> _ce, _outputGrad, _hiddenGrad, _hiddenBias, _logScan, _adam;
     id<MTLBuffer> _arena, _table, _logTable;
     NSUInteger _offset[MTTrainCount];
 }
@@ -60,6 +60,7 @@ static id<MTLComputePipelineState> pipeline(id<MTLLibrary> library, NSString *na
     _outputGrad = pipeline(library, @"mnist_output_grad");
     _hiddenGrad = pipeline(library, @"mnist_hidden_grad");
     _hiddenBias = pipeline(library, @"mnist_hidden_bias");
+    _adam = pipeline(library, @"mnist_adam");
     _logScan = pipeline(library, @"mnist_log_scan");
     return self;
 }
@@ -254,9 +255,33 @@ static NSUInteger checkedOffset(id<MTLBuffer> buffer, const float *p, NSUInteger
     [self encodePass:command forward:NO arena:arena input:t->x right:t->hidden result:t->dw1];
 }
 
+- (void)encodeOptimizer:(id<MTLCommandBuffer>)command arena:(id<MTLBuffer>)arena
+                tensors:(float *const *)p options:(MTAdamOptions)options invalid:(id<MTLBuffer>)invalid {
+    const NSUInteger sizes[] = {128*784,128,10*128,10,1,1};
+    struct { uint32_t offset[33]; MTAdamOptions options; } args = {.options = options};
+    for (int i=0; i<33; ++i) {
+        int slot = i < 28 ? i%14 : i == 28 ? 4 : i-29;
+        NSUInteger count = sizes[slot < 6 ? slot : (slot-6)%4];
+        NSUInteger offset = checkedOffset(arena,p[i],count) / sizeof(float);
+        if (offset > UINT32_MAX-count) fail(@"optimizer offset", nil);
+        args.offset[i] = (uint32_t)offset;
+    }
+    id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
+    if (!encoder || invalid.length < sizeof(uint32_t)) fail(@"optimizer encoder", nil);
+    *(uint32_t *)invalid.contents = 0;
+    [encoder setComputePipelineState:_adam];
+    [encoder setBuffer:arena offset:0 atIndex:0];
+    [encoder setBytes:&args length:sizeof(args) atIndex:1];
+    [encoder setBuffer:invalid offset:0 atIndex:2];
+    [encoder dispatchThreads:MTLSizeMake(128*784+128+10*128+10,1,1)
+      threadsPerThreadgroup:MTLSizeMake(256,1,1)];
+    [encoder endEncoding];
+}
+
 - (void)finish:(id<MTLCommandBuffer>)command {
     [command commit];
     [command waitUntilCompleted];
     if (command.status != MTLCommandBufferStatusCompleted) fail(@"dispatch", command.error);
+    ++_completedCommands;
 }
 @end

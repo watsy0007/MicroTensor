@@ -754,3 +754,107 @@ parameter gradients bitwise, including ties and dense targets.
 
 On Linux, setting `MT_TRAIN_ARENA=1 MT_TRAIN_FULL_FORWARD=1 MT_TRAIN_BACKWARD=1`
 exercises the same prepared schedule with native CPU arithmetic.
+
+On M5 the M13.4 comparison passed bitwise at steps 1, 613 and 3000,
+including resume from 137 to 613. Median epoch times over epochs 2–5
+were 0.519365 s on CPU, 0.395455 s with indexed forward and 0.409048 s
+with GPU loss and backward. The last path used 1.104203 process CPU
+seconds versus 1.246662 for indexed forward over the five epochs.
+
+### M13.5 GPU Adam, AdamW and finite checks
+
+After Linux `make metal-export`, run on macOS
+
+```sh
+(set -o pipefail; (
+  make metal-training-check &&
+  make metal-training &&
+  python3 -u tools/compare-metal-training.py --optimizer
+) 2>&1 | tee build/metal-training-m135.log)
+```
+
+Add `MT_TRAIN_OPTIMIZER=1` to the M13.4 environment for the direct
+four-parameter MLP. The kernel reads the current bank and physical
+gradients, then writes the four parameters, two bias corrections and
+eight moments into the spare bank. A shared error flag covers loss and
+all outputs. The session checks the flag before switching banks.
+CPU and hybrid modes keep their original state checks. Linux uses the
+same pointer table with the native CPU optimizer as an oracle.
+
+The standalone test checks both update rules, overflow, non-finite loss
+and correction, and recovery. The comparison checks AdamW (`mlp-adamw`,
+weight decay 0.01) at steps 1 and 613 and across resume, then benchmarks
+the original Adam MLP on CPU, M13.4 and M13.5. This stage uses a third
+synchronous command buffer. Compare optimizer and check time together.
+
+Long runs can decay first moments below the smallest normal FP32 value.
+For example, checkpoint slot 102387 is element 615 of the first weight
+matrix's first moment. For tiny moments and gradients, the kernel lifts
+the operands by 2^64, rounds products and quotients at the original
+subnormal spacing, and packs the moment bits explicitly. This preserves
+gradual underflow when the GPU flushes subnormal arithmetic to zero.
+The standalone optimizer test covers both signs, the normal boundary
+and a product that would otherwise round twice.
+
+M5 passed M13.5 after the subnormal fix, including three 3000-step
+Adam comparisons and AdamW resume from 137 to 613. Epoch medians were
+0.517276 s for CPU, 0.417328 s for M13.4 and 0.525880 s for M13.5.
+The optimizer GPU time was about 17 µs per step and the corresponding
+host commit and wait took about 250 µs, including GPU execution.
+
+### M13.6 One command buffer per training step
+
+After Linux `make metal-export`, run on macOS
+
+```sh
+(set -o pipefail; (
+  make metal-training-check &&
+  make metal-training &&
+  python3 -u tools/compare-metal-training.py --single
+) 2>&1 | tee build/metal-training-m136.log)
+```
+
+Add `MT_TRAIN_SINGLE=1` to the M13.5 environment to combine the matched
+direct MLP passes. The first forward task submits the whole step.
+The tracked arena carries intermediate results across encoders. The
+host waits once before reading loss and validity and swapping banks.
+Other schedules keep their existing dispatches.
+
+The comparison rotates CPU, hybrid backward, separate GPU updates and
+single-command execution through four trials. It checks the completed
+command count against steps executed in each process, including resume.
+The single path reports `dispatch.step`. Its phase profiler charges the
+combined GPU work to forward, so compare the combined times and epoch
+medians across modes.
+
+On M5 all four M13.6 trials passed bitwise at step 3000 with exactly
+3000 completed commands per run. Epoch medians were 0.517375 s on CPU,
+0.413322 s with Metal backward, 0.522325 s with separate GPU updates and
+0.248854 s with one command per step. Single-command throughput was
+2.079 times CPU and 1.661 times the hybrid backward path.
+
+### M13.7 Checkpoint interchange and sustained throughput
+
+With the M13.6 Mac binaries already built, run
+
+```sh
+(set -o pipefail; python3 -u tools/compare-metal-training.py --accept-single models/checkpoints 2>&1 | tee build/metal-training-m137.log)
+```
+
+The tool verifies step 3000 on CPU and single-command Metal, then rotates
+CPU, hybrid backward and single-command Metal through three serial trials
+of ten epochs each. It checks the complete checkpoint, each reported
+epoch loss and the test-set correct count. It also resumes from 3000 to
+6000 on the same Mac in three combinations, CPU to Metal, Metal to CPU
+and Metal to Metal. Only the last five losses are compared on resume.
+The single-command counter must cover exactly the steps executed.
+
+The report gives the median of each trial's epoch 2–10 median, images
+per second, speed ratios, median sum of all ten epoch timers and median
+process CPU time. Epoch timers exclude calibration, checkpoint writes
+and test-set evaluation. Process CPU time includes evaluation.
+
+After all checks pass, a fresh `mnist-single-*` directory contains
+`epoch-05.bin`, `epoch-10.bin` and `summary.json` with timings, losses,
+test results and SHA-256 checksums. The earlier `--keep-checkpoints`
+command still targets the original hybrid backend.

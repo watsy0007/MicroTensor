@@ -201,7 +201,7 @@ kernel void mnist_log_scan(device float *out [[buffer(0)]],
 }
 
 // Refine the quotient and check rounding against the adjacent FP32 value.
-// All denominators in this schedule are positive and at least one.
+// The loss and optimizer use positive denominators.
 inline float training_div(float a, float b) {
     float q = a / b;
     if (q == 0.0f || !isfinite(q)) return q;
@@ -283,4 +283,104 @@ kernel void mnist_hidden_bias(device const float *dh [[buffer(0)]],
     float sum = 0.0f;
     for (uint r = 0; r < 100; ++r) sum += dh[r*128+i];
     db[i] = sum;
+}
+
+// Compare x with (q +/- step/2)^2. At equality with q*step the
+// remaining quarter-step squared puts the exact root on the lower side.
+inline float training_sqrt(float x) {
+    float q = sqrt(x);
+    if (q == 0.0f || !isfinite(q)) return q;
+    float r = fma(-q, q, x);
+    if (r == 0.0f) return q;
+    uint bits = as_type<uint>(q);
+    float other = as_type<float>(r > 0.0f ? bits+1u : bits-1u);
+    float threshold = q * fabs(other-q);
+    return (r > threshold || r <= -threshold) ? other : q;
+}
+
+// Metal may flush subnormal FP32 arithmetic to zero. For very small first
+// moments, work at 2^64 scale, where one subnormal unit is 2^-85. Decode
+// and encode the subnormal range using bits, without arithmetic on it.
+inline float adam_lift(uint bits) {
+    uint mag = bits & 0x7fffffffu;
+    if (mag >= 0x00800000u) return as_type<float>(bits + (64u << 23));
+    float x = float(mag) * 0x1p-85f;
+    return bits >> 31 ? -x : x;
+}
+
+inline uint adam_pack(float x) {
+    if (!isfinite(x) || fabs(x) >= 0x1p-62f) return as_type<uint>(x * 0x1p-64f);
+    return (as_type<uint>(x) & 0x80000000u) | uint(fabs(x) * 0x1p85f);
+}
+
+// Round after each CPU operation. When the scaled FP32 result lands
+// exactly halfway between units, the FMA residual breaks a false tie.
+inline float adam_round(float x, float residual) {
+    if (fabs(x) >= 0x1p-62f) return x;
+    float units = x * 0x1p85f;
+    float n = rint(units);
+    if (fabs(units-n) == 0.5f && residual != 0.0f)
+        n = residual > 0.0f ? ceil(units) : floor(units);
+    return copysign(fabs(n) * 0x1p-85f, x);
+}
+
+inline float adam_product(float a, float b) {
+    float p = a*b;
+    return adam_round(p, fma(a,b,-p));
+}
+
+inline float adam_quotient(float a, float b) {
+    float q = training_div(a,b);
+    return adam_round(q, fma(-q,b,a));
+}
+
+// Two banks of [w0..3, c1, c2, m0..3, v0..3], loss and dW/db pairs.
+// No thread reads the new bank. Compute shared corrections locally and
+// have just one thread persist them, avoiding a grid-wide barrier.
+struct AdamArgs {
+    uint offset[33];
+    float lr, b1, b2, eps, wd;
+};
+
+kernel void mnist_adam(device float *arena [[buffer(0)]],
+                        constant AdamArgs &a [[buffer(1)]],
+                        device atomic_uint *invalid [[buffer(2)]],
+                        uint i [[thread_position_in_grid]]) {
+    uint k = i < 100352u ? 0u : i < 100480u ? 1u : i < 101760u ? 2u : 3u;
+    uint j = i - (k == 0 ? 0u : k == 1 ? 100352u : k == 2 ? 100480u : 101760u);
+    uint g = k == 0 ? (j % 784u)*128u + j/784u :
+             k == 2 ? (j % 128u)*10u + j/128u : j;
+    float x = arena[a.offset[29+k]+g];
+    float u1 = 1.0f-a.b1, u2 = 1.0f-a.b2;
+    float ca = a.b1 * arena[a.offset[4]] + u1;
+    float cb = a.b2 * arena[a.offset[5]] + u2;
+    float old = arena[a.offset[6+k]+j];
+    float v = a.b2 * arena[a.offset[10+k]+j] + u2*(x*x);
+    float denom = training_sqrt(training_div(v,cb)) + a.eps;
+    uint mb = as_type<uint>(old), xb = as_type<uint>(x);
+    uint magnitude = (mb | xb) & 0x7fffffffu;
+    float m, direction;
+    if (magnitude != 0u && (mb & 0x7fffffffu) < as_type<uint>(0x1p-80f)
+                        && (xb & 0x7fffffffu) < as_type<uint>(0x1p-80f)) {
+        float lifted = adam_product(a.b1,adam_lift(mb)) + adam_product(u1,adam_lift(xb));
+        m = as_type<float>(adam_pack(lifted));
+        float corrected = adam_quotient(lifted,ca);
+        direction = as_type<float>(adam_pack(adam_quotient(corrected,denom)));
+    } else {
+        m = a.b1 * old + u1*x;
+        direction = training_div(training_div(m,ca),denom);
+    }
+    float w = arena[a.offset[k]+j];
+    if (a.wd != 0.0f) w *= 1.0f - a.lr*a.wd;
+    w -= a.lr*direction;
+    arena[a.offset[14+k]+j] = w;
+    arena[a.offset[20+k]+j] = m;
+    arena[a.offset[24+k]+j] = v;
+    bool bad = !isfinite(w) || !isfinite(m) || !isfinite(v);
+    if (i == 0) {
+        arena[a.offset[18]] = ca;
+        arena[a.offset[19]] = cb;
+        bad = bad || !isfinite(ca) || !isfinite(cb) || !isfinite(arena[a.offset[28]]);
+    }
+    if (bad) atomic_store_explicit(invalid, 1u, memory_order_relaxed);
 }

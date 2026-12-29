@@ -24,12 +24,17 @@ typedef struct {
     float *hidden, *logits, *rows, *loss, *dw1, *db1, *dw2, *db2;
 } MTTrainingBackward;
 
+typedef struct {
+    float lr, b1, b2, eps, wd;
+} MTAdamOptions;
+
 // One owner per runtime. CPU views remain valid until the runtime is released.
 // Finish outstanding GPU work before accessing them from the CPU.
 @interface MTTrainingRuntime : NSObject
 - (instancetype)init NS_UNAVAILABLE;
 - (instancetype)initWithForwardTile:(int)forwardTile backwardTile:(int)backwardTile;
 @property(nonatomic, readonly) int forwardTile, backwardTile;
+@property(nonatomic, readonly) uint64_t completedCommands;
 - (float *)contents:(MTTrainTensor)tensor;
 - (NSUInteger)lengthInBytes:(MTTrainTensor)tensor;
 - (id<MTLCommandBuffer>)commandBuffer;
@@ -51,6 +56,8 @@ typedef struct {
 - (void)scanLog:(id<MTLBuffer>)out base:(uint32_t)base count:(NSUInteger)n;
 - (void)encodeBackward:(id<MTLCommandBuffer>)command arena:(id<MTLBuffer>)arena
                tensors:(const MTTrainingBackward *)t;
+- (void)encodeOptimizer:(id<MTLCommandBuffer>)command arena:(id<MTLBuffer>)arena
+                tensors:(float *const *)p options:(MTAdamOptions)options invalid:(id<MTLBuffer>)invalid;
 - (void)finish:(id<MTLCommandBuffer>)command;
 @end
 #endif

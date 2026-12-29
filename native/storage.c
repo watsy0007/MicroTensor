@@ -423,3 +423,45 @@ void mt_training_backward(const float *x, const float *w2, const float *target,
     mt_matmul_strided(dw1,x,h,784,100,128,1,784,128,1);
 }
 #endif
+
+int64_t mt_training_optimizer_enabled(void) {
+    const char *mode = getenv("MT_TRAIN_OPTIMIZER");
+    return mode && !strcmp(mode, "1");
+}
+
+#ifndef MT_TRAIN_METAL
+// The table contains two banks [weights, corrections, m, v], loss and
+// four physical gradients. Both matrix gradients are transposed views.
+int64_t mt_training_optimizer(float *const *p, float lr, float b1, float b2, float eps, float wd) {
+    const int size[] = {128*784,128,10*128,10}, cols[] = {784,128,128,10};
+    float *const *dst = p+14;
+    float u1 = 1.0f-b1, u2 = 1.0f-b2;
+    *dst[4] = b1 * *p[4] + u1;
+    *dst[5] = b2 * *p[5] + u2;
+    int valid = isfinite(*p[28]) && isfinite(*dst[4]) && isfinite(*dst[5]);
+    for (int i=0; i<4; ++i) {
+        int rows = size[i]/cols[i];
+        mt_adam_step(dst[i],dst[6+i],dst[10+i],p[i],p[6+i],p[10+i],p[29+i],
+                     dst[4],dst[5],size[i],cols[i],1,rows,b1,u1,b2,u2,lr,eps,wd);
+        valid &= mt_all_finite(dst[i],size[i]) && mt_all_finite(dst[6+i],size[i])
+                 && mt_all_finite(dst[10+i],size[i]);
+    }
+    return valid;
+}
+#endif
+
+int64_t mt_training_single_enabled(void) {
+    const char *mode = getenv("MT_TRAIN_SINGLE");
+    return mode && !strcmp(mode, "1");
+}
+
+#ifndef MT_TRAIN_METAL
+// The single-step table extends the optimizer table with
+// input, target, hidden, projection, exponential, denominator and logits.
+int64_t mt_training_step(float *const *p, float lr, float b1, float b2, float eps, float wd) {
+    mt_training_mlp(p[33],p[0],p[1],p[2],p[3],p[35],p[36],p[37],p[38],p[39]);
+    mt_training_backward(p[33],p[2],p[34],p[37],p[38],p[35],p[39],p[36],
+                         p[28],p[29],p[30],p[31],p[32]);
+    return mt_training_optimizer(p,lr,b1,b2,eps,wd);
+}
+#endif

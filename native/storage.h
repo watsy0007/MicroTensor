@@ -19,3 +19,7 @@ int64_t mt_training_backward_enabled(void);
 void mt_training_backward(const float *x, const float *w2, const float *target,
                           const float *e, const float *den, float *hidden, float *logits,
                           float *rows, float *loss, float *dw1, float *db1, float *dw2, float *db2);
+int64_t mt_training_optimizer_enabled(void);
+int64_t mt_training_optimizer(float *const *, float, float, float, float, float);
+int64_t mt_training_single_enabled(void);
+int64_t mt_training_step(float *const *, float, float, float, float, float);

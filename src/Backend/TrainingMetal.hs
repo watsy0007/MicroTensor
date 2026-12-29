@@ -3,6 +3,10 @@
 module Backend.TrainingMetal (prepare) where
 
 import qualified StorageCPU as S
+import qualified Backend.OptimizerCPU as Fast
+import Optimizer (Optimizer(..))
+import Data.IORef
+import Foreign.Marshal.Array (withArray)
 import Runtime.Plan
 import Compiler.Plan (deps)
 import Tensor
@@ -113,14 +117,64 @@ gradient (Plan _ tasks env outputs _) [x,_,_,v,_,h,m,e,d,y] =
         _ -> False
 gradient _ _ = Nothing
 
-prepare :: Plan -> S.Generated -> IO S.Generated
-prepare plan fallback = do
+foreign import ccall "mt_training_optimizer_enabled" wantOptimizer :: IO Int64
+foreign import ccall "mt_training_single_enabled" wantSingle :: IO Int64
+foreign import ccall "mt_training_step" fullStep ::
+    Ptr P -> Float -> Float -> Float -> Float -> Float -> IO Int64
+foreign import ccall "mt_training_optimizer" optimizer ::
+    Ptr P -> Float -> Float -> Float -> Float -> Float -> IO Int64
+
+-- Only the direct Adam plan has these two complete banks. Capture all
+-- gradients before any optimizer temporaries can reuse their slots.
+updateBlock plan@(Plan _ tasks env outputs _) phases rule [_,w,b,v,bias,_,_,_,_,_] ptrs
+    | map shape outputs == []:layout
+    , all (`elem` S.directRoots plan) dst
+    , Fast.multiCount plan phases == 4
+    , Just src <- mapM (\i -> lookup i external) [0..13]
+    , mapM root [w,b,v,bias] == Just (take 4 src)
+    , [(_,_,f),(_,_,g),(_,_,n)] <- phases
+    , ts@(_:_) <- drop (f+g) (map fst tasks), length ts == n
+    , Just (lr,b1,b2,eps,wd) <- hyper rule =
+        Just (map tid ts, \table ref extra -> do
+            ps <- mapM (peekElemOff table) (src ++ dst ++ drop 8 ptrs ++ extra)
+            return (withArray ps $ \p -> do
+                ok <- (if null extra then optimizer else fullStep) p lr b1 b2 eps wd
+                writeIORef ref (ok == 1)))
+  where
+    sizes = [[128,784],[128],[10,128],[10]]
+    layout = sizes ++ [[],[]] ++ sizes ++ sizes
+    dst = map nodeId (tail outputs)
+    external = [(k,i) | (Plain (Node i _ (External k)),_) <- tasks]
+    root i = case lookup i env of Just (View r _ _ _) -> Just r; _ -> Nothing
+    hyper (Just (Adam lr a b e)) = Just (lr,a,b,e,0)
+    hyper (Just (AdamW lr a b e wd)) = Just (lr,a,b,e,wd)
+    hyper _ = Nothing
+updateBlock _ _ _ _ _ = Nothing
+
+prepare :: Plan -> [(Int,Int,Int)] -> Maybe Optimizer -> S.Generated -> IO (S.Generated,Maybe (IO Bool))
+prepare plan phases rule fallback = do
     use <- enabled
     grad <- wantBackward
-    if use == 0 then return fallback else case match plan of
+    opt <- wantOptimizer
+    single <- wantSingle
+    if use == 0 then return (fallback,Nothing) else case match plan of
         Just (first:rest,ids) -> do
+            ref <- newIORef False
             let block = if grad == 0 then Nothing else gradient plan ids
-                select env t out table
+                updates = case block of
+                    Just (_,_,ptrs) | opt /= 0 -> updateBlock plan phases rule ids ptrs
+                    _ -> Nothing
+                -- All forward/backward temporaries stay in the same arena.
+                -- Submit at the first forward task and preserve phase indices.
+                combined = case (block,updates) of
+                    (Just (_,skip,[x,_,target,e,d,h,y,m,_,_,_,_,_]),Just (us,run))
+                        | single /= 0 -> Just (rest ++ skip ++ us,run,[x,target,h,m,e,d,y])
+                    _ -> Nothing
+                select env t out table = case combined of
+                    Just (_,run,extra) | tid t == first -> fmap Just (run table ref extra)
+                    Just (skip,_,_) | tid t `elem` skip -> return (Just (return ()))
+                    _ -> separate env t out table
+                separate env t out table
                     | tid t == first = do
                         [x,w,b,v,bias,h,m,e,d,y] <- mapM (peekElemOff table) ids
                         return (Just (forward x w b v bias h m e d y))
@@ -130,6 +184,9 @@ prepare plan fallback = do
                             [x,v,tgt,e,d,h,y,m,l,w1,b1,w2,b2] <- mapM (peekElemOff table) ptrs
                             return (Just (backward x v tgt e d h y m l w1 b1 w2 b2))
                         Just (_,skip,_) | tid t `elem` skip -> return (Just (return ()))
-                        _ -> fallback env t out table
-            return select
-        _ -> return fallback
+                        _ -> case updates of
+                            Just (start:_,run) | tid t == start -> fmap Just (run table ref [])
+                            Just (skip,_) | tid t `elem` skip -> return (Just (return ()))
+                            _ -> fallback env t out table
+            return (select,case updates of Just _ -> Just (readIORef ref); _ -> Nothing)
+        _ -> return (fallback,Nothing)

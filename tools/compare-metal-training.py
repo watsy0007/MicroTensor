@@ -1,5 +1,7 @@
 """Serial MNIST MLP comparison on the same Mac, including full optimizer state."""
 import argparse
+import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -11,7 +13,7 @@ import tempfile
 from time import perf_counter
 
 
-def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resume_step=137, losses=None):
+def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resume_step=137, losses=None, model="mlp", metrics=None):
     tile, forward_tile, suffix = {
         "cpu": (0, 0, ""),
         "scalar": (1, 0, ""),
@@ -22,25 +24,29 @@ def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resum
         "calibrated": (4, 1, ""),
         "indexed": (4, 1, ""),
         "backward": (4, 1, ""),
+        "optimizer": (4, 1, ""),
+        "single": (4, 1, ""),
         "strict": (4, 1, ""),
         "both2": (4, 2, ""),
         "scalar_check": (4, 1, "-scalar-check"),
         "gather": (4, 1, "-gather"),
         "postfix": (4, 1, "-postfix"),
     }[mode]
-    backward = mode == "backward"
+    single = mode == "single"
+    optimizer = mode == "optimizer" or single
+    backward = mode == "backward" or optimizer
     lookup = "indexed" if backward else mode
     table = {"calibrated": "silu.bin", "indexed": "silu-index.bin"}.get(lookup)
     mlp = "1" if table or mode == "full" else "strict" if mode == "strict" else "0"
     arena = mode == "arena" or mlp != "0"
     exe = "build/macos/train-mnist" + suffix
-    cmd = [exe, str(root), "mlp", str(epochs), "--save", str(dest)]
+    cmd = [exe, str(root), model, str(epochs), "--save", str(dest)]
     if stop:
         cmd += ["--stop-step", str(stop)]
     if resume:
         cmd += ["--resume", str(resume)]
     if profile:
-        cmd = [exe, "--profile-warm", str(root), "mlp", "600", str(dest)]
+        cmd = [exe, "--profile-warm", str(root), model, "600", str(dest)]
     target = 600 if profile else stop or epochs * 600
     print(f"mode={mode} step={target}", flush=True)
     before = resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -49,6 +55,8 @@ def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resum
                                    MT_TRAIN_ARENA="1" if arena else "0",
                                    MT_TRAIN_FULL_FORWARD=mlp,
                                    MT_TRAIN_SILU_TABLE=str(dest.parent / table) if table else "",
+                                   MT_TRAIN_SINGLE="1" if single else "0",
+                                   MT_TRAIN_OPTIMIZER="1" if optimizer else "0",
                                    MT_TRAIN_BACKWARD="1" if backward else "0",
                                    MT_TRAIN_LOG_TABLE=str(dest.parent / "log.bin") if backward else "",
                                    MT_TRAIN_TILE=str(tile),
@@ -64,17 +72,32 @@ def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resum
     proc.check_returncode()
     gradient = "backward" if backward else "dw1"
     dispatch = re.findall(r"metal\.(dw1|backward)=completed tile=(\d+)", out)
-    if dispatch != ([(gradient, str(tile))] if tile else []):
+    if dispatch != ([(gradient, str(tile))] if tile and not single else []):
         raise RuntimeError("unexpected GPU dispatch status")
-    forward = re.findall(r"metal.forward=completed tile=(\d+)", out)
-    if forward != ([str(forward_tile)] if forward_tile else []):
+    # The runtime reports only the first standalone forward per process.
+    # In single mode this is the test-set pass after the training arena closes.
+    forward = re.findall(r"metal\.forward=completed tile=(\d+)", out)
+    evaluates = not profile and target == epochs * 600
+    expected_forward = forward_tile and (not single or evaluates)
+    if forward != ([str(forward_tile)] if expected_forward else []):
         raise RuntimeError("unexpected forward dispatch status")
+    if single and evaluates:
+        _, _, after_training = out.partition("metal.step steps=")
+        evaluation, accuracy, _ = after_training.partition("correct=")
+        if not accuracy or "metal.forward=completed" not in evaluation:
+            raise RuntimeError("expected standalone forward only during test-set evaluation")
     direct = re.findall(r"^metal\.arena bytes=([1-9]\d*) direct_forward=(\d+) direct_dw1=(\d+)$", out, re.M)
     steps = str(target - (resume_step if resume else 0))
     full = re.findall(r"^metal\.mlp steps=(\d+) silu=(cpu|metal|calibrated|indexed)$", out, re.M)
     gradients = re.findall(r"^metal\.backward steps=(\d+)$", out, re.M)
     if gradients != ([steps] if backward else []):
         raise RuntimeError("unexpected Metal loss/backward count")
+    updates = re.findall(r"^metal\.optimizer steps=(\d+)$", out, re.M)
+    if updates != ([steps] if optimizer else []):
+        raise RuntimeError("unexpected Metal optimizer count")
+    combined = re.findall(r"^metal\.step steps=(\d+) commands=(\d+)$", out, re.M)
+    if combined != ([(steps, steps)] if single else []):
+        raise RuntimeError("unexpected single-step or command buffer count")
     activation = lookup if table else {"full": "metal", "strict": "cpu"}.get(mode)
     if full != ([(steps, activation)] if activation else []):
         raise RuntimeError("unexpected MLP forward count or SiLU backend")
@@ -87,7 +110,12 @@ def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resum
         if "profile.steps=580\n" not in out:
             raise RuntimeError("unexpected profile sample count")
         passes = sorted(re.findall(r"^dispatch\.(\w+) samples=580 ", out, re.M))
-        if passes != ([gradient, "forward"] if tile else []):
+        expected = [gradient, "forward"] if tile else []
+        if single:
+            expected = ["step"]
+        elif optimizer:
+            expected.append("optimizer")
+        if passes != expected:
             raise RuntimeError("missing dispatch samples")
         return {k: int(v) / 580000 for k, v in re.findall(r"^profile\.(\w+)_ns=(\d+)$", out, re.M)}
     if not re.search(rf"^saved_step={target}$", out, re.M):
@@ -97,13 +125,19 @@ def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resum
         raise RuntimeError("restore failed")
     if losses is not None:
         losses.extend(re.findall(r"^epoch=(\d+) loss=(\S+)", out, re.M))
-        if len(losses) != (target+599)//600:
+        first = resume_step // 600 if resume else 0
+        if [int(i) for i, _ in losses] != list(range(first+1, (target+599)//600+1)):
             raise RuntimeError("missing epoch losses")
     if not stop:
         durations = [float(t) for t in re.findall(r" seconds=(\S+)", out)]
         expected = epochs - (resume_step // 600 if resume else 0)
         if len(durations) != expected or "accuracy_pct=" not in out:
             raise RuntimeError("incomplete training")
+        if metrics is not None:
+            correct = re.findall(r"^correct=(\d+)/10000 ", out, re.M)
+            if len(correct) != 1 or not all(t > 0 for t in durations):
+                raise RuntimeError("missing accuracy or invalid epoch time")
+            metrics.update(correct=int(correct[0]), total=sum(durations))
         return median(durations[1:]), cpu_seconds
 
 
@@ -144,19 +178,96 @@ def train_and_keep(root, tmp, parent):
     print(f"verified_checkpoints={first} {final}", flush=True)
 
 
+def accept_single(root, tmp, parent):
+    """Verify long runs and both directions of checkpoint interchange."""
+    def train(mode, dest, epochs, source=None):
+        losses, metrics = [], {}
+        seconds, cpu = run(root, dest, mode, epochs=epochs, resume=source,
+                           resume_step=3000, losses=losses, metrics=metrics)
+        return (losses, metrics["correct"]), (seconds, metrics["total"], cpu)
+
+    def verify(label, expected_path, actual_path, expected, actual):
+        compare(expected_path, actual_path, label)
+        if actual != expected:
+            raise RuntimeError(f"{label} loss history or test accuracy mismatch")
+
+    cpu5, single5 = tmp / "cpu5", tmp / "single5"
+    reference5, _ = train("cpu", cpu5, 5)
+    result5, _ = train("single", single5, 5)
+    verify("step 3000", cpu5, single5, reference5, result5)
+
+    modes = ("cpu", "backward", "single")
+    times = {mode: [] for mode in modes}
+    ref = tmp / "cpu10"
+    for trial in range(len(modes)):
+        for mode in modes[trial:] + modes[:trial]:
+            path = tmp / f"{mode}-{trial}"
+            result, timing = train(mode, path, 10)
+            times[mode].append(timing)
+            if trial == 0 and mode == "cpu":
+                reference = result
+                path.rename(ref)
+                if reference[0][:5] != reference5[0]:
+                    raise RuntimeError("uninterrupted CPU loss history changed")
+            else:
+                verify(f"step 6000 trial={trial+1} mode={mode}", ref, path, reference, result)
+
+    tail = reference[0][5:], reference[1]
+    for origin, source, mode in (("cpu", cpu5, "single"), ("single", single5, "cpu"),
+                                 ("single", single5, "single")):
+        resumed = tmp / f"resume-{origin}-{mode}"
+        result, _ = train(mode, resumed, 10, source)
+        verify(f"resume 3000 -> 6000 {origin} -> {mode}", ref, resumed, tail, result)
+
+    summary = {
+        "model": "MNIST MLP", "batch_size": 100, "trials": len(modes),
+        "correct": {"3000": reference5[1], "6000": reference[1]},
+        "epoch_losses": [float(loss) for _, loss in reference[0]],
+        "checkpoints": {},
+    }
+    for i, label in enumerate(("epochs 2-10 median seconds", "10 epoch total seconds", "process CPU seconds")):
+        values = {m: median(t[i] for t in times[m]) for m in modes}
+        summary[label] = values
+        print(label, *(f"{m}={v:.6f}" for m, v in values.items()))
+        if i == 0:
+            print("images/s", *(f"{m}={60000/v:.0f}" for m, v in values.items()))
+            for m in modes[:-1]:
+                print(f"{m}/single={values[m]/values['single']:.3f}x")
+
+    # Keep calibration data temporary. Only publish verified Metal files.
+    parent.mkdir(parents=True, exist_ok=True)
+    run_dir = Path(tempfile.mkdtemp(prefix="mnist-single-", dir=parent))
+    first, final = run_dir / "epoch-05.bin", run_dir / "epoch-10.bin"
+    for dest, src in ((first, single5), (final, tmp / "resume-single-single")):
+        data = src.read_bytes()
+        dest.write_bytes(data)
+        compare(src, dest, f"published {dest.name}")
+        summary["checkpoints"][dest.name] = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    (run_dir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    print(f"verified_checkpoints={first} {final}", flush=True)
+
+
 def profile_training(root, tmp, modes=("cpu", "both", "both2")):
     ref, timed = tmp / "reference", tmp / "timed"
     run(root, ref, "cpu", 600)
     samples = {mode: [] for mode in modes}
-    for trial in range(3):
+    for trial in range(max(3, len(modes))):
         for mode in modes[trial:] + modes[:trial]:
             row = run(root, timed, mode, profile=True)
             compare(ref, timed, f"profile trial={trial+1} mode={mode}")
             timed.unlink()
             samples[mode].append(row)
-    if "backward" in modes:
+    if "single" in modes:
+        print("Single mode charges all GPU work to forward. Compare combined time.")
+        phases = ("forward", "backward", "optimizer", "check")
+        print("forward through check (excluding output) us/step",
+              *(round(median(sum(row[k] for k in phases) for row in samples[m]), 2) for m in modes))
+    elif "backward" in modes:
         print("The backward mode accounts for loss in backward. Compare combined times.")
         print("forward+backward us/step", *(round(median(row["forward"] + row["backward"]
+              for row in samples[m]), 2) for m in modes))
+    if "optimizer" in modes and "single" not in modes:
+        print("optimizer+check us/step", *(round(median(row["optimizer"] + row["check"]
               for row in samples[m]), 2) for m in modes))
     print("median us/step", *modes)
     for phase in ("gather", "bind", "forward", "backward", "optimizer", "output", "check", "other"):
@@ -166,6 +277,17 @@ def profile_training(root, tmp, modes=("cpu", "both", "both2")):
 def main(root, tmp, modes):
     cpu, gpu, split = (tmp / name for name in ("cpu", "gpu", "split"))
     candidate = modes[-1]
+    if candidate in ("optimizer", "single"):
+        for step in (1, 613):
+            reference, actual = [], []
+            run(root, cpu, "cpu", step, losses=reference, model="mlp-adamw")
+            run(root, gpu, candidate, step, losses=actual, model="mlp-adamw")
+            if actual != reference:
+                raise RuntimeError(f"AdamW step {step} reported losses differ")
+            compare(cpu, gpu, f"AdamW step {step}")
+        run(root, split, candidate, 137, model="mlp-adamw")
+        run(root, split, candidate, 613, split, model="mlp-adamw")
+        compare(gpu, split, "AdamW resume 137 -> 613")
     for step in (1, 613):
         reference, actual = [], []
         run(root, cpu, "cpu", step, losses=reference)
@@ -185,7 +307,7 @@ def main(root, tmp, modes):
     compare(gpu, split, "Metal resume 137 -> 613")
     # Rotate order to distribute warm-up and thermal effects across paths.
     times = {mode: [] for mode in modes}
-    for trial in range(3):
+    for trial in range(max(3, len(modes))):
         for mode in modes[trial:] + modes[:trial]:
             path = cpu if trial == 0 and mode == "cpu" else gpu
             actual = []
@@ -207,6 +329,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("root", nargs="?", type=Path, default=Path("models/mnist"))
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--single", dest="modes", action="store_const",
+                       const=("cpu", "backward", "optimizer", "single"),
+                       help="compare CPU, hybrid, three commands and one command per training step")
+    group.add_argument("--optimizer", dest="modes", action="store_const", const=("cpu", "backward", "optimizer"),
+                       help="verify AdamW and compare CPU, Metal backward and GPU Adam with state checks")
     group.add_argument("--backward", dest="modes", action="store_const", const=("cpu", "indexed", "backward"),
                        help="compare CPU, indexed Metal forward and Metal loss plus full backward")
     group.add_argument("--indexed-forward", dest="modes", action="store_const", const=("cpu", "calibrated", "indexed"),
@@ -229,26 +356,32 @@ if __name__ == "__main__":
                        help="compare Adam gradient gathers and register transposes, then profile both")
     group.add_argument("--fusion", dest="modes", action="store_const", const=("cpu", "postfix", "both"),
                        help="compare interpreted and specialized training expressions, then profile both")
+    group.add_argument("--accept-single", type=Path, metavar="DIR",
+                       help="verify 10 epochs and CPU/Metal resume, benchmark and keep verified checkpoints")
     group.add_argument("--keep-checkpoints", type=Path, metavar="DIR",
                        help="verify 5 and 10 epochs and keep both checkpoints in a new directory")
     group.add_argument("--profile", action="store_true", help="profile 580 steps after 20 warmup steps")
     parser.set_defaults(modes=("cpu", "scalar", "tiled"))
     args = parser.parse_args()
+    if args.accept_single:
+        args.modes = ("cpu", "backward", "single")
     with tempfile.TemporaryDirectory() as directory:
-        if "calibrated" in args.modes or "indexed" in args.modes:
+        if any(m in args.modes for m in ("calibrated", "indexed", "backward")):
             start = perf_counter()
             paths = [Path(directory) / "silu.bin"]
-            if "indexed" in args.modes:
+            if "indexed" in args.modes or "backward" in args.modes:
                 paths.append(Path(directory) / "silu-index.bin")
             if "backward" in args.modes:
                 paths.append(Path(directory) / "log.bin")
             subprocess.run(["build/obj/metal/metal-training-test", "--calibrate", *paths], check=True)
             print(f"calibration_and_verification_seconds={perf_counter()-start:.3f}", flush=True)
-        if args.keep_checkpoints:
+        if args.accept_single:
+            accept_single(args.root, Path(directory), args.accept_single)
+        elif args.keep_checkpoints:
             train_and_keep(args.root, Path(directory), args.keep_checkpoints)
         elif args.profile:
             profile_training(args.root, Path(directory))
         else:
             main(args.root, Path(directory), args.modes)
-            if args.modes[1] in ("scalar_check", "gather", "postfix") or args.modes[-1] in ("arena", "full", "strict", "calibrated", "indexed", "backward"):
+            if args.modes[1] in ("scalar_check", "gather", "postfix") or args.modes[-1] in ("arena", "full", "strict", "calibrated", "indexed", "backward", "optimizer", "single"):
                 profile_training(args.root, Path(directory), args.modes)

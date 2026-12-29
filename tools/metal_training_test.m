@@ -96,6 +96,59 @@ static void checkMLP(MTTrainingRuntime *rt, BOOL calibrated) {
     printf("MLP Metal projections + CPU SiLU bitwise PASS\n");
 }
 
+static void checkOptimizer(MTTrainingRuntime *rt) {
+    const int sizes[] = {128*784,128,10*128,10,1,1,128*784,128,10*128,10,128*784,128,10*128,10};
+    NSUInteger offsets[33], total = 0;
+    for (int i=0; i<33; ++i) {
+        offsets[i] = total;
+        total += (sizes[i<28 ? i%14 : i==28 ? 4 : i-29]+63)&~63;
+    }
+    __attribute__((objc_precise_lifetime)) id<MTLBuffer> arena = [rt newArenaWithLength:total*sizeof(float)];
+    id<MTLBuffer> invalid = [rt newArenaWithLength:sizeof(uint32_t)];
+    float *cpu = calloc(total,sizeof(float)), *p[33], *ref[33];
+    if (!cpu) exit(EXIT_FAILURE);
+    for (int i=0; i<33; ++i) {
+        p[i] = (float *)arena.contents+offsets[i];
+        ref[i] = cpu+offsets[i];
+    }
+    fill(cpu,total,53);
+    *ref[4] = *ref[5] = 0;
+    for (int i=10; i<14; ++i)
+        for (int j=0; j<sizes[i]; ++j) ref[i][j] = fabsf(ref[i][j]);
+    // Zero gradients let m decay across the normal/subnormal boundary.
+    // The product 5000003 * 0.9f also exposes double rounding at half a unit.
+    const uint32_t tiny[] = {1u,0x80000001u,5000003u,0x807fffffu,0x00800000u,0x80800001u};
+    memcpy(ref[6],tiny,sizeof(tiny));
+    for (size_t j=0; j<sizeof(tiny)/sizeof(*tiny); ++j) {
+        ref[29][j*128] = 0;
+        ref[10][j] = 0;
+        if (j >= 2) ref[0][j] = 0; // also expose the bias-corrected direction
+    }
+    for (int trial=0; trial<6; ++trial) {
+        MTAdamOptions opt = {0.002f,0.9f,0.999f,1e-8f,trial ? 0.01f : 0};
+        memcpy(arena.contents,cpu,total*sizeof(float));
+        if (trial == 2) *p[28] = NAN;
+        if (trial == 3) p[32][9] = 1e30f; // finite gradient overflows v
+        if (trial == 4) *p[4] = INFINITY;
+        if (trial == 4) *ref[4] = INFINITY;
+        id<MTLCommandBuffer> command = [rt commandBuffer];
+        [rt encodeOptimizer:command arena:arena tensors:p options:opt invalid:invalid];
+        [rt finish:command];
+        BOOL rejected = *(uint32_t *)invalid.contents != 0;
+        if (rejected != (trial >= 2 && trial <= 4)) {
+            fprintf(stderr,"invalid optimizer status on trial %d\n",trial);
+            exit(EXIT_FAILURE);
+        }
+        check("source bank",p[0],cpu,offsets[14]);
+        if (trial == 4) *ref[4] = 0;
+        if (rejected) continue;
+        if (!mt_training_optimizer(ref,opt.lr,opt.b1,opt.b2,opt.eps,opt.wd)) exit(EXIT_FAILURE);
+        for (int i=0; i<14; ++i) check("Adam state",p[i+14],ref[i+14],sizes[i]);
+    }
+    free(cpu);
+    printf("Metal Adam/AdamW state, rejection and recovery bitwise PASS\n");
+}
+
 static void run(int ft, int bt) {
     MTTrainingRuntime *rt = [[MTTrainingRuntime alloc] initWithForwardTile:ft backwardTile:bt];
     static float y[100*128], dw[784*128];
@@ -116,6 +169,7 @@ static void run(int ft, int bt) {
     }
     printf("Metal first layer forward=%d dw=%d bitwise PASS\n", ft, bt);
     checkMLP(rt, NO);
+    if (ft == 1) checkOptimizer(rt);
 }
 
 static uint32_t bits(float f) {

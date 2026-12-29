@@ -82,9 +82,38 @@ static void check_training_backward(void) {
     for (int i = 0; i < 1280; ++i) assert(dw2[i] == 0);
 }
 
+static void check_training_optimizer(void) {
+    static float banks[2][3*101770+2], grad[101770];
+    const int sizes[] = {128*784,128,10*128,10,1,1,128*784,128,10*128,10,128*784,128,10*128,10};
+    float loss = 1, *p[33];
+    int offset = 0;
+    for (int i=0; i<14; ++i) {
+        p[i] = banks[0]+offset;
+        p[i+14] = banks[1]+offset;
+        if (i < 4) p[29+i] = grad+offset;
+        offset += sizes[i];
+    }
+    p[28] = &loss;
+    p[0][7*784+3] = 1;
+    p[29][3*128+7] = 2;
+    assert(mt_training_optimizer(p,0.125f,0.5f,0.75f,0.5f,0.25f));
+    assert(*p[18] == 0.5f && *p[19] == 0.25f);
+    assert(p[20][7*784+3] == 1 && p[24][7*784+3] == 1);
+    assert(p[14][7*784+3] == (1-0.125f*0.25f)-0.125f*(2/2.5f));
+    p[32][9] = 1e30f;
+    assert(!mt_training_optimizer(p,0.125f,0.5f,0.75f,0.5f,0));
+    p[32][9] = 0;
+    loss = NAN;
+    assert(!mt_training_optimizer(p,0.125f,0.5f,0.75f,0.5f,0));
+    loss = 1;
+    assert(mt_training_optimizer(p,0.125f,0.5f,0.75f,0.5f,0));
+    assert(p[0][7*784+3] == 1 && *p[4] == 0 && *p[5] == 0);
+}
+
 int main(void) {
  check_finite();
  check_training_backward();
+ check_training_optimizer();
  check_silu_index();
  for (int cols = 1; cols <= 9; ++cols) {
      check_adam(3,cols,cols,1,0);

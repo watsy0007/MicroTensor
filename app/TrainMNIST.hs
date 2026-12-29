@@ -43,6 +43,7 @@ model "linear" v = linear (v "w") (v "x") + v "b"
 model "mlp" v =
     let h = silu (linear (v "w1") (v "x") + v "b1")
     in linear (v "w2") h + v "b2"
+model "mlp-adamw" v = model "mlp" v
 model _ _ = error "invalid model"
 
 -- Deterministic Xavier uniform initialization, generated only at startup.
@@ -59,7 +60,9 @@ config "mlp" = (Adam 0.002 0.9 0.999 1e-8,
     [("w1",[128,784]),("b1",[128]),("w2",[10,128]),("b2",[10])],
     [("w1",matrix 23 128 784),("b1",replicate 128 0),
      ("w2",matrix 47 10 128),("b2",replicate 10 0)])
-config _ = error "expected linear or mlp"
+config "mlp-adamw" = let (_,ps,ws) = config "mlp"
+                     in (AdamW 0.002 0.9 0.999 1e-8 0.01,ps,ws)
+config _ = error "expected linear, mlp or mlp-adamw"
 
 require (Left e) = error e
 require (Right x) = x
@@ -222,4 +225,4 @@ main = do
             [(epochs,"")] | epochs > 0 && epochs <= maxBound `div` batches ->
                 run compiler root name epochs (options (Options Nothing Nothing Nothing) xs)
             _ -> error "invalid epoch count"
-        _ -> error "usage: train-mnist [--reference|--copy-outputs|--separate-updates] DIR linear|mlp EPOCHS [--resume FILE] [--save FILE] [--stop-step N]"
+        _ -> error "usage: train-mnist [--reference|--copy-outputs|--separate-updates] DIR linear|mlp|mlp-adamw EPOCHS [--resume FILE] [--save FILE] [--stop-step N]"

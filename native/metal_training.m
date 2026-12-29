@@ -14,18 +14,18 @@ typedef struct {
     double gpu;
 } DispatchTimes;
 
-static DispatchTimes timesByPass[2];
+static DispatchTimes timesByPass[4];
 static const char *gradientPass = "dw1";
 
 static void reportTimes(void) {
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 4; ++i) {
         DispatchTimes t = timesByPass[i];
         int n = t.calls - 20;
         if (n <= 0) continue;
         double scale = 1.0 / (1000.0 * n);
         fprintf(stderr, "dispatch.%s samples=%d input_us=%.3f encode_us=%.3f "
                 "commit_wait_us=%.3f output_us=%.3f gpu_us=%.3f host_silu_us=%.3f\n",
-                i ? "forward" : gradientPass, n, t.input*scale, t.encode*scale,
+                i == 3 ? "step" : i == 2 ? "optimizer" : i ? "forward" : gradientPass, n, t.input*scale, t.encode*scale,
                 t.wait*scale, t.output*scale, t.gpu*1e6/n, t.hostSiLU*scale);
     }
 }
@@ -33,8 +33,8 @@ static void reportTimes(void) {
 // All registry operations and synchronous dispatches share the class lock.
 // A session owns its buffer until MicroHs closes all borrowed handles.
 @interface MTSessionArena : NSObject
-@property(nonatomic, strong) id<MTLBuffer> buffer;
-@property(nonatomic) uint64_t forwards, gradients, fullForwards, backwards;
+@property(nonatomic, strong) id<MTLBuffer> buffer, invalid;
+@property(nonatomic) uint64_t forwards, gradients, fullForwards, backwards, updates, steps, commands;
 @end
 @implementation MTSessionArena
 @end
@@ -95,6 +95,11 @@ void mt_training_arena_free(float *p) {
                             (unsigned long long)session.fullForwards, hostSiLU ? "cpu" : activation);
                 if (session.backwards)
                     fprintf(stderr, "metal.backward steps=%llu\n", (unsigned long long)session.backwards);
+                if (session.updates)
+                    fprintf(stderr, "metal.optimizer steps=%llu\n", (unsigned long long)session.updates);
+                if (session.steps)
+                    fprintf(stderr, "metal.step steps=%llu commands=%llu\n",
+                            (unsigned long long)session.steps, (unsigned long long)session.commands);
                 [sessions removeObjectAtIndex:i];
                 return;
             }
@@ -121,6 +126,7 @@ static void dispatch(float *out, const float *x, const float *rhs, int forward,
                 fprintf(stderr, "Metal MLP requires a live shared arena\n");
                 abort();
             }
+            uint64_t before = runtime.completedCommands;
             MTTrainTensor right = forward ? MTTrainW : MTTrainDY;
             MTTrainTensor result = forward ? MTTrainY : MTTrainDW;
             DispatchTimes *times = &timesByPass[forward];
@@ -163,6 +169,7 @@ static void dispatch(float *out, const float *x, const float *rhs, int forward,
                 }
             }
             if (session) {
+                session.commands += runtime.completedCommands-before;
                 if (mlp) session.fullForwards++;
                 if (forward) session.forwards++;
                 else session.gradients++;
@@ -205,4 +212,54 @@ void mt_training_backward(const float *x, const float *w2, const float *target,
                           float *rows, float *loss, float *dw1, float *db1, float *dw2, float *db2) {
     MTTrainingBackward t = {x,w2,target,e,den,h,y,rows,loss,dw1,db1,dw2,db2};
     dispatch(dw1, x, h, 0, NULL, &t);
+}
+
+static int64_t update(float *const *p, MTAdamOptions options, BOOL single) {
+    @autoreleasepool {
+        @synchronized ([MTTrainingRuntime class]) {
+            MTSessionArena *session = owner(p[0]);
+            if (!session) abort();
+            if (!session.invalid) session.invalid = [runtime newArenaWithLength:sizeof(uint32_t)];
+            uint64_t before = runtime.completedCommands;
+            DispatchTimes *times = &timesByPass[single ? 3 : 2];
+            int measure = profile && ++times->calls > 20;
+            int64_t start = measure ? mt455_now_ns() : 0;
+            id<MTLCommandBuffer> command = [runtime commandBuffer];
+            if (single) {
+                // Separate encoders share one tracked arena. No host reads or
+                // intermediate waits between the forward, AD and Adam passes.
+                MTTrainingMLP mlp = {p[33],p[0],p[1],p[2],p[3],p[35],p[36],p[37],p[38],p[39]};
+                MTTrainingBackward grad = {p[33],p[2],p[34],p[37],p[38],p[35],p[39],p[36],
+                                           p[28],p[29],p[30],p[31],p[32]};
+                [runtime encodeMLP:command arena:session.buffer tensors:&mlp];
+                [runtime encodeBackward:command arena:session.buffer tensors:&grad];
+            }
+            [runtime encodeOptimizer:command arena:session.buffer tensors:p options:options invalid:session.invalid];
+            int64_t encoded = measure ? mt455_now_ns() : 0;
+            [runtime finish:command];
+            session.commands += runtime.completedCommands-before;
+            if (single) {
+                session.steps++;
+                session.forwards++;
+                session.gradients++;
+                session.fullForwards++;
+                session.backwards++;
+            }
+            session.updates++;
+            if (measure) {
+                times->encode += encoded-start;
+                times->wait += mt455_now_ns()-encoded;
+                times->gpu += command.GPUEndTime-command.GPUStartTime;
+            }
+            return *(uint32_t *)session.invalid.contents == 0;
+        }
+    }
+}
+
+int64_t mt_training_optimizer(float *const *p, float lr, float b1, float b2, float eps, float wd) {
+    return update(p,(MTAdamOptions){lr,b1,b2,eps,wd},NO);
+}
+
+int64_t mt_training_step(float *const *p, float lr, float b1, float b2, float eps, float wd) {
+    return update(p,(MTAdamOptions){lr,b1,b2,eps,wd},YES);
 }
