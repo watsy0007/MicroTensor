@@ -211,6 +211,7 @@ main = do
     let (compiler,args) = case argv of
             "--reference":rest -> (compileReference,rest)
             "--copy-outputs":rest -> (compileCopied,rest)
+            "--separate-updates":rest -> (compileSeparate,rest)
             _ -> (compile,argv)
     case args of
         ["--inspect",name] -> describe compiler name
@@ -219,4 +220,4 @@ main = do
             [(epochs,"")] | epochs > 0 && epochs <= maxBound `div` batches ->
                 run compiler root name epochs (options (Options Nothing Nothing Nothing) xs)
             _ -> error "invalid epoch count"
-        _ -> error "usage: train-mnist [--reference|--copy-outputs] DIR linear|mlp EPOCHS [--resume FILE] [--save FILE] [--stop-step N]"
+        _ -> error "usage: train-mnist [--reference|--copy-outputs|--separate-updates] DIR linear|mlp EPOCHS [--resume FILE] [--save FILE] [--stop-step N]"

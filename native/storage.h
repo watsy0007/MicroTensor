@@ -7,3 +7,6 @@ int mt_storage_gemm4_available(int64_t m,int64_t k);
 int64_t mt_all_finite(const float *, int64_t);
 void mt_moment(float *,int64_t,const float *,const float *,const float *,const float *,int64_t,int64_t,int64_t,int64_t);
 void mt_adaptive(float *,int64_t,const float *,const float *,const float *,const float *,const float *,const float *,const float *,const float *,const float *);
+void mt_adam_step(float *, float *, float *, const float *, const float *, const float *,
+                  const float *, const float *, const float *, int64_t, int64_t, int64_t, int64_t,
+                  float, float, float, float, float, float, float);

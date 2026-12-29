@@ -194,3 +194,48 @@ void mt_adaptive(float *out, int64_t n, const float *w, const float *lr,
         out[i] = (wd ? w[i] * scale : w[i]) - rate * direction;
     }
 }
+
+// Direct outputs are distinct from each other and all inputs. The gradient
+// may be a transpose. Keep the same FP32 operations as the separate loops.
+void mt_adam_step(float *restrict out, float *restrict m, float *restrict v,
+                  const float *w, const float *old_m, const float *old_v,
+                  const float *grad, const float *a, const float *b,
+                  int64_t n, int64_t cols, int64_t rs, int64_t cs,
+                  float b1, float u1, float b2, float u2,
+                  float lr, float eps, float wd) {
+    const float ca = *a, cb = *b, scale = 1.0f - lr * wd;
+    for (int64_t row = 0; row < n / cols; ++row) {
+        const float *g = grad + row * rs;
+        int64_t j = 0;
+#if defined(__aarch64__) && defined(__ARM_NEON)
+        for (; cols - j >= 4; j += 4) {
+            int64_t i = row * cols + j;
+            const float *p = g + j * cs;
+            float32x4_t x = cs == 1 ? vld1q_f32(p)
+                : (float32x4_t){p[0], p[cs], p[2*cs], p[3*cs]};
+            float32x4_t mi = vaddq_f32(vmulq_n_f32(vld1q_f32(old_m+i), b1),
+                                       vmulq_n_f32(x, u1));
+            float32x4_t vi = vaddq_f32(vmulq_n_f32(vld1q_f32(old_v+i), b2),
+                                       vmulq_n_f32(vmulq_f32(x,x), u2));
+            float32x4_t denom = vaddq_f32(vsqrtq_f32(vdivq_f32(vi, vdupq_n_f32(cb))),
+                                          vdupq_n_f32(eps));
+            float32x4_t direction = vdivq_f32(vdivq_f32(mi, vdupq_n_f32(ca)), denom);
+            float32x4_t base = vld1q_f32(w+i);
+            if (wd) base = vmulq_n_f32(base, scale);
+            vst1q_f32(m+i, mi);
+            vst1q_f32(v+i, vi);
+            vst1q_f32(out+i, vsubq_f32(base, vmulq_n_f32(direction, lr)));
+        }
+#endif
+        for (; j < cols; ++j) {
+            int64_t i = row * cols + j;
+            float x = g[j * cs];
+            float mi = b1 * old_m[i] + u1 * x;
+            float vi = b2 * old_v[i] + u2 * (x * x);
+            float direction = (mi / ca) / (sqrtf(vi / cb) + eps);
+            m[i] = mi;
+            v[i] = vi;
+            out[i] = (wd ? w[i] * scale : w[i]) - lr * direction;
+        }
+    }
+}

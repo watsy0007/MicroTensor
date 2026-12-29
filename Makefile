@@ -64,3 +64,7 @@ compare-backward-gemm: build/train-mnist build/train-mnist-gemm-reference
 .PHONY: compare-direct-outputs
 compare-direct-outputs: build/train-mnist
 	$(PYTHON) tools/compare-adam.py "$(MNIST_DIR)" --direct-outputs
+
+.PHONY: compare-multi-output
+compare-multi-output: build/train-mnist
+	$(PYTHON) tools/compare-adam.py "$(MNIST_DIR)" --multi-output

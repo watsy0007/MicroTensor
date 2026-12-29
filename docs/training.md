@@ -256,7 +256,7 @@ second-moment division inside the weight update. At session preparation the
 backend matches the scheduled first moment, second moment and weight update
 for each parameter. It verifies scalar broadcasts and dense operands, and
 accepts rank-two strided gradients including transposes. Unsupported patterns
-use the interpreter. The three operations remain separate native loops.
+use the interpreter. The separate loops also serve as the fusion baseline.
 Keep FP contraction disabled as in the default kernel build.
 
 `plan.optimizer.specialized` reports eligible tasks. The example MLP has
@@ -301,8 +301,30 @@ The session switches banks only after checking the loss and proposed state.
 The arena layout and result scratch allocation are unchanged.
 
 Use `compileCopied` or the MNIST flag `--copy-outputs` to keep explicit
-copies with the same optimizer kernels. Run `make compare-direct-outputs`
+copies and separate optimizer loops. Run `make compare-direct-outputs`
 for paired MLP measurements of complete steps and the output interval.
-The benchmark checks all twelve checkpoints and verifies that all MNIST
+Both runs use separate optimizer loops. The benchmark checks all twelve
+checkpoints and verifies that all MNIST
 MLP results are bound directly in the optimized plan. When there are no
 copies, the output interval measures only dispatch and timing overhead.
+
+## M12.5.7 · Multi-output Adam and AdamW
+
+With direct binding, the CPU backend can update both moments and the
+weight in a single pass per parameter. It matches the same gradient in
+both moment expressions and checks that the old state is external, both
+corrections are ready and the three destinations are distinct direct
+outputs. The kernel runs at the first moment while the gradient is live.
+It uses scalar literals captured from the graph during preparation.
+Unmatched updates keep the existing dispatch. AArch64 NEON processes
+four elements at a time with a scalar tail. Keep FP contraction disabled.
+
+`plan.optimizer.multi_output` counts fused triples. The MNIST MLP has four.
+Plan counters still describe the original schedule. Each fused triple
+replaces three native loops with one and leaves two empty command slots
+to preserve profiling boundaries.
+
+Use `compileSeparate` or `--separate-updates` to retain direct outputs
+and disable fusion. Run `make compare-multi-output` for paired MLP
+measurements of complete steps and optimizer time. Both runs bind all
+outputs directly and all twelve checkpoints must match byte for byte.

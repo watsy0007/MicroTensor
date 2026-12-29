@@ -103,6 +103,7 @@ train rule = do
 parity :: Optimizer -> IO ()
 parity rule = do
     let fast = ok (compile rule ps inputs loss)
+        separate = ok (compileSeparate rule ps inputs loss)
         ref = ok (compileReference rule ps inputs loss)
         trajectory p = withSession p initial $ \s -> do
             ys <- replicateM 10 (step s batch)
@@ -110,7 +111,10 @@ parity rule = do
             slots <- optimizerState s
             return (map ok ys,ws,slots)
     check "adaptive dispatch" (lookup "optimizer.specialized" (inspect fast) == Just 12)
+    check "multi-output dispatch" (lookup "optimizer.multi_output" (inspect fast) == Just 4)
+    check "separate dispatch" (lookup "optimizer.multi_output" (inspect separate) == Just 0)
+    c <- trajectory separate
     a <- trajectory ref
     b <- trajectory fast
-    check "adaptive parity" (ok a == ok b)
+    check "adaptive parity" (ok a == ok b && ok b == ok c)
     putStrLn (show rule ++ " native parity PASS")

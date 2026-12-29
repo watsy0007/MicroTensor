@@ -1,7 +1,7 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
 -- | Fixed-shape FP32 training on the native CPU backend.
 module MicroTensor.Training
-    ( Schema, Values, Loss, Program, Session, Optimizer(..), compile, compileCopied, compileReference, compileSGD, withSession
+    ( Schema, Values, Loss, Program, Session, Optimizer(..), compile, compileSeparate, compileCopied, compileReference, compileSGD, withSession
     , step, stepBuffers, profileBuffers, inspect, parameters, optimizerState, valueAndGrad
     , saveCheckpoint, restoreCheckpoint
     ) where
@@ -33,9 +33,9 @@ type Loss = (String -> Expr) -> Expr
 
 -- IDs are assigned by declaration order, independent of binding order or value.
 -- The first schema holds trainable parameters, the second holds batch inputs.
-data Program = Program Schema Schema Schema String S.Plan [(Int,Int,Int)] Bool Bool
+data Program = Program Schema Schema Schema String S.Plan [(Int,Int,Int)] Bool Mode
 
-data Mode = Reference | Copied | Direct deriving (Eq)
+data Mode = Reference | Copied | Separate | Direct deriving (Eq)
 
 build :: Mode -> Maybe Optimizer -> Schema -> Schema -> Loss -> Either String Program
 build mode opt ps inputs loss = do
@@ -71,18 +71,23 @@ build mode opt ps inputs loss = do
     unless (S.outputShapes plan == ([]:map snd (ps ++ aux))) (Left "training: output shapes")
     -- Force counts here so the canonical ID table can be collected.
     sum [a+b+c | (a,b,c) <- phases] `seq` S.forcePlan plan `seq`
-        return (Program ps inputs aux (show (ps,inputs,aux,opt)) plan phases fast (mode == Direct))
+        return (Program ps inputs aux (show (ps,inputs,aux,opt)) plan phases fast mode)
 
 inspect :: Program -> [(String,Integer)]
-inspect (Program ps inputs aux _ plan phases fast direct) =
-    ("direct_output_bytes",if direct then S.directOutputBytes plan else 0) :
+inspect (Program ps inputs aux _ plan phases fast mode) =
+    ("direct_output_bytes",if mode == Direct || mode == Separate then S.directOutputBytes plan else 0) :
+    ("optimizer.multi_output",if fast && mode == Direct then Fast.multiCount plan phases else 0) :
     ("optimizer.specialized",if fast then Fast.matches plan phases else 0) :
     Stats.inspect (map snd ps) (map snd inputs) (map snd aux) plan phases
 
 compile :: Optimizer -> Schema -> Schema -> Loss -> Either String Program
 compile rule = build Direct (Just rule)
 
--- | Same optimizer kernels with explicit output copies for comparison.
+-- | Direct outputs with separate moment and weight loops.
+compileSeparate :: Optimizer -> Schema -> Schema -> Loss -> Either String Program
+compileSeparate rule = build Separate (Just rule)
+
+-- | Separate optimizer kernels with explicit output copies for comparison.
 compileCopied :: Optimizer -> Schema -> Schema -> Loss -> Either String Program
 compileCopied rule = build Copied (Just rule)
 
@@ -143,13 +148,16 @@ data State = State String Int64 Bank Bank
 data Session = Session Schema Schema Schema [S.Buffer] S.Buffer (MVar State)
 
 withSession :: Program -> Values -> (Session -> IO a) -> IO (Either String a)
-withSession (Program ps inputs aux spec plan phases fast direct) initial action = case bind ps initial of
+withSession (Program ps inputs aux spec plan phases fast mode) initial action = case bind ps initial of
     Left e -> return (Left e)
     Right ws -> buffers inputs $ \batch -> buffers layout $ \a -> buffers layout $ \b ->
         S.withBuffer 1 $ \out -> do
             -- withBuffer zeroes all slots, including bias corrections.
             zipWithM_ S.writeBuffer (take (length ps) a) ws
-            let gen = if fast then Fast.prepare plan phases else \_ _ _ _ -> return Nothing
+            let direct = mode == Direct || mode == Separate
+                gen | fast && mode == Direct = Fast.prepareMulti plan phases
+                    | fast = Fast.prepare plan phases
+                    | otherwise = \_ _ _ _ -> return Nothing
                 prepare src dst = S.withFixedOutputs gen direct plan (zip [0..] (src ++ batch)) (out:dst)
             prepare a b $ \sa -> prepare b a $ \sb -> do
                 let counts = [n | (_,_,n) <- phases]

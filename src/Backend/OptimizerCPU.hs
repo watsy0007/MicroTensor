@@ -1,9 +1,10 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
 -- | Match scheduled expressions once per session. Never assume a particular
 -- parameter order or a contiguous gradient after a transpose.
-module Backend.OptimizerCPU (prepare, matches) where
+module Backend.OptimizerCPU (prepare, matches, prepareMulti, multiCount) where
 
 import Runtime.Plan
+import Compiler.Plan (deps)
 import Tensor
 import qualified StorageCPU as S
 import Data.Int (Int64)
@@ -76,3 +77,54 @@ prepare plan phases = select
                         Just (i,k) -> do o <- p i; d <- p k; return (o,d)
                     return (Just (adaptive out n x l u h z j e one wd))
                 Nothing -> return Nothing
+
+foreign import ccall "mt_adam_step" adamStep ::
+    P -> P -> P -> P -> P -> P -> P -> P -> P ->
+    Int64 -> Int64 -> Int64 -> Int64 ->
+    Float -> Float -> Float -> Float -> Float -> Float -> Float -> IO ()
+
+-- Execute at the first moment, while the gradient is still live. Later
+-- scalar fills may reuse that storage, so capture their literal values.
+-- Require fixed destinations, external old state and ready corrections.
+type Multi = (NodeId,NodeId,NodeId,Ptr P -> Int64 -> IO (IO ()))
+groups :: Plan -> [(Int,Int,Int)] -> [Multi]
+groups plan@(Plan _ ts env _ _) phases =
+    [(m,v,y,run) |
+        (y,Apply w lr m a v b eps decay) <- kernels,
+        Just (Moment False bm oldM um g cols r c) <- [lookup m kernels],
+        Just (Moment True bv oldV uv h _ _ _) <- [lookup v kernels],
+        g == h, m < v, v < y, a < m, b < m,
+        all (`elem` direct) [m,v,y,a,b],
+        all (`elem` external) [w,oldM,oldV],
+        [y] == readers m, [y] == readers v,
+        Just [b1,u1,b2,u2,rate,e] <- [mapM (\i -> lookup i fills) [bm,um,bv,uv,lr,eps]],
+        Just wd <- [weightDecay decay],
+        let run table n = do
+                [dst,mu,nu,x,om,ov,d,ca,cb] <- mapM (peekElemOff table) [y,m,v,w,oldM,oldV,g,a,b]
+                return (adamStep dst mu nu x om ov d ca cb n (fromIntegral cols)
+                    (fromIntegral r) (fromIntegral c) b1 u1 b2 u2 rate e wd)]
+  where
+    kernels = [(tid t,k) | t <- updates plan phases, Just k <- [match env t]]
+    direct = S.directRoots plan
+    external = [i | (Plain (Node i _ (External _)),_) <- ts]
+    fills = [(i,x) | (Plain (Node i [] (Fill x)),_) <- ts]
+    readers i = [tid t | (t,_) <- ts, i `elem` deps t]
+    weightDecay Nothing = Just 0
+    weightDecay (Just (one,wd)) | lookup one fills == Just 1 = lookup wd fills
+    weightDecay _ = Nothing
+
+multiCount :: Plan -> [(Int,Int,Int)] -> Integer
+multiCount plan phases = toInteger (length (groups plan phases))
+
+-- Keep phase boundaries and the original command indices for profiling.
+prepareMulti :: Plan -> [(Int,Int,Int)] -> S.Generated
+prepareMulti plan phases = select
+  where
+    triples = groups plan phases
+    starts = [(m,run) | (m,_,_,run) <- triples]
+    skipped = concat [[v,y] | (_,v,y,_) <- triples]
+    fallback = prepare plan phases
+    select env t out table = case lookup (tid t) starts of
+        Just run -> fmap Just (run table (fromIntegral (numel (tshape t))))
+        Nothing | tid t `elem` skipped -> return (Just (return ()))
+                | otherwise -> fallback env t out table

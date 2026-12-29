@@ -14,11 +14,17 @@ def invoke(cmd, *args):
 
 def compare(root, tmp, stage):
     native = ["build/train-mnist"]
-    if stage == "backward":
+    multi = stage == "multi"
+    if multi:
+        reference = native + ["--separate-updates"]
+        title = "Multi-output Adam"
+        stage = "optimizer"
+    elif stage == "backward":
         reference = ["build/train-mnist-gemm-reference"]
         title = "Backward GEMM"
     elif stage == "output":
         reference = native + ["--copy-outputs"]
+        native = native + ["--separate-updates"]
         title = "Direct outputs"
     else:
         reference = native + ["--reference"]
@@ -30,11 +36,14 @@ def compare(root, tmp, stage):
         for line in plan.splitlines():
             if line.startswith(("plan.optimizer.", "plan.arena_bytes", "plan.direct_output_bytes")):
                 print(line)
-        if f"plan.optimizer.specialized={0 if ref and stage == "optimizer" else 12}\n" not in plan:
+        expected = 0 if ref and stage == "optimizer" and not multi else 12
+        if f"plan.optimizer.specialized={expected}\n" not in plan:
             raise RuntimeError("unexpected dispatch")
-        if stage == "output":
+        if stage == "output" or multi:
             info = dict(line.split("=") for line in plan.splitlines() if line.startswith("plan."))
-            if info["plan.direct_output_bytes"] != ("0" if ref else info["plan.output_bytes"]):
+            if int(info["plan.optimizer.multi_output"]) != (4 if multi and not ref else 0):
+                raise RuntimeError("unexpected multi-output dispatch")
+            if info["plan.direct_output_bytes"] != ("0" if ref and not multi else info["plan.output_bytes"]):
                 raise RuntimeError("unexpected direct output size")
     baseline = None
     for profile in (False, True):
@@ -66,6 +75,7 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--backward-gemm", dest="stage", action="store_const", const="backward")
     mode.add_argument("--direct-outputs", dest="stage", action="store_const", const="output")
+    mode.add_argument("--multi-output", dest="stage", action="store_const", const="multi")
     parser.set_defaults(stage="optimizer")
     args = parser.parse_args()
     directory = args.directory
