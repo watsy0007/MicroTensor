@@ -1,6 +1,7 @@
 #import "metal_training.h"
 #include "clock.h"
 #include "training_io.h"
+#include "storage.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,7 +10,7 @@
 // GPU execution overlaps the host commit/wait interval.
 typedef struct {
     int calls;
-    int64_t input, encode, wait, output;
+    int64_t input, encode, wait, output, hostSiLU;
     double gpu;
 } DispatchTimes;
 
@@ -22,9 +23,9 @@ static void reportTimes(void) {
         if (n <= 0) continue;
         double scale = 1.0 / (1000.0 * n);
         fprintf(stderr, "dispatch.%s samples=%d input_us=%.3f encode_us=%.3f "
-                "commit_wait_us=%.3f output_us=%.3f gpu_us=%.3f\n",
+                "commit_wait_us=%.3f output_us=%.3f gpu_us=%.3f host_silu_us=%.3f\n",
                 i ? "forward" : "dw1", n, t.input*scale, t.encode*scale,
-                t.wait*scale, t.output*scale, t.gpu*1e6/n);
+                t.wait*scale, t.output*scale, t.gpu*1e6/n, t.hostSiLU*scale);
     }
 }
 
@@ -32,17 +33,20 @@ static void reportTimes(void) {
 // A session owns its buffer until MicroHs closes all borrowed handles.
 @interface MTSessionArena : NSObject
 @property(nonatomic, strong) id<MTLBuffer> buffer;
-@property(nonatomic) uint64_t forwards, gradients;
+@property(nonatomic) uint64_t forwards, gradients, fullForwards;
 @end
 @implementation MTSessionArena
 @end
 
 static NSMutableArray<MTSessionArena *> *sessions;
 static MTTrainingRuntime *runtime;
-static int profile;
+static int profile, hostSiLU;
+static const char *activation = "metal";
 
 static void prepareRuntime(void) {
     if (runtime) return;
+    const char *mlp = getenv("MT_TRAIN_FULL_FORWARD");
+    hostSiLU = mlp && !strcmp(mlp, "strict");
     const char *timing = getenv("MT_TRAIN_PROFILE");
     profile = timing && !strcmp(timing, "1");
     if (profile) atexit(reportTimes);
@@ -51,6 +55,11 @@ static void prepareRuntime(void) {
     int ft = size && !strcmp(size, "2") ? 2 : 1;
     int bt = mode && !strcmp(mode, "1") ? 1 : 4;
     runtime = [[MTTrainingRuntime alloc] initWithForwardTile:ft backwardTile:bt];
+    const char *table = getenv("MT_TRAIN_SILU_TABLE");
+    if (table && *table && mlp && !strcmp(mlp, "1")) {
+        NSData *data = [NSData dataWithContentsOfFile:[NSString stringWithUTF8String:table]];
+        activation = [runtime loadSiLUTable:data] ? "indexed" : "calibrated";
+    }
 }
 
 float *mt_training_arena_alloc(int64_t n) {
@@ -77,6 +86,9 @@ void mt_training_arena_free(float *p) {
                 fprintf(stderr, "metal.arena bytes=%zu direct_forward=%llu direct_dw1=%llu\n",
                         (size_t)session.buffer.length, (unsigned long long)session.forwards,
                         (unsigned long long)session.gradients);
+                if (session.fullForwards)
+                    fprintf(stderr, "metal.mlp steps=%llu silu=%s\n",
+                            (unsigned long long)session.fullForwards, hostSiLU ? "cpu" : activation);
                 [sessions removeObjectAtIndex:i];
                 return;
             }
@@ -93,11 +105,16 @@ static MTSessionArena *owner(const float *x) {
     return nil;
 }
 
-static void dispatch(float *out, const float *x, const float *rhs, int forward) {
+static void dispatch(float *out, const float *x, const float *rhs, int forward,
+                     const MTTrainingMLP *mlp) {
     @autoreleasepool {
         @synchronized ([MTTrainingRuntime class]) {
             prepareRuntime();
             MTSessionArena *session = owner(x);
+            if (mlp && !session) {
+                fprintf(stderr, "Metal MLP requires a live shared arena\n");
+                abort();
+            }
             MTTrainTensor right = forward ? MTTrainW : MTTrainDY;
             MTTrainTensor result = forward ? MTTrainY : MTTrainDW;
             DispatchTimes *times = &timesByPass[forward];
@@ -109,14 +126,34 @@ static void dispatch(float *out, const float *x, const float *rhs, int forward) 
             }
             int64_t copied = measure ? mt455_now_ns() : 0;
             id<MTLCommandBuffer> command = [runtime commandBuffer];
-            if (session) {
+            if (mlp && !hostSiLU) {
+                [runtime encodeMLP:command arena:session.buffer tensors:mlp];
+            } else if (session) {
                 [runtime encodePass:command forward:forward arena:session.buffer input:x right:rhs result:out];
             } else if (forward) [runtime encodeForward:command];
             else [runtime encodeDW:command];
             int64_t encoded = measure ? mt455_now_ns() : 0;
             [runtime finish:command];
             int64_t completed = measure ? mt455_now_ns() : 0;
+            int64_t outputStart = completed;
+            if (mlp && hostSiLU) {
+                [runtime applyHostSiLU:session.buffer tensors:mlp];
+                int64_t activated = measure ? mt455_now_ns() : 0;
+                id<MTLCommandBuffer> logits = [runtime commandBuffer];
+                [runtime encodeLogits:logits arena:session.buffer tensors:mlp];
+                int64_t ready = measure ? mt455_now_ns() : 0;
+                [runtime finish:logits];
+                if (measure) {
+                    int64_t end = mt455_now_ns();
+                    times->hostSiLU += activated - completed;
+                    times->encode += ready - activated;
+                    times->wait += end - ready;
+                    times->gpu += logits.GPUEndTime - logits.GPUStartTime;
+                    outputStart = end;
+                }
+            }
             if (session) {
+                if (mlp) session.fullForwards++;
                 if (forward) session.forwards++;
                 else session.gradients++;
             } else memcpy(out, [runtime contents:result], [runtime lengthInBytes:result]);
@@ -124,7 +161,7 @@ static void dispatch(float *out, const float *x, const float *rhs, int forward) 
                 times->input += copied - start;
                 times->encode += encoded - copied;
                 times->wait += completed - encoded;
-                times->output += mt455_now_ns() - completed;
+                times->output += mt455_now_ns() - outputStart;
                 times->gpu += command.GPUEndTime - command.GPUStartTime;
             }
             static int reported[2];
@@ -139,9 +176,16 @@ static void dispatch(float *out, const float *x, const float *rhs, int forward) 
 }
 
 void mt_metal_mnist_dw(float *out, const float *x, const float *dy) {
-    dispatch(out, x, dy, 0);
+    dispatch(out, x, dy, 0, NULL);
 }
 
 void mt_metal_mnist_forward(float *out, const float *x, const float *weights) {
-    dispatch(out, x, weights, 1);
+    dispatch(out, x, weights, 1, NULL);
+}
+
+void mt_training_mlp(const float *x, const float *w1, const float *b1,
+                     const float *w2, const float *b2, float *h, float *m,
+                     float *e, float *d, float *y) {
+    MTTrainingMLP mlp = {x,w1,b1,w2,b2,h,m,e,d,y};
+    dispatch(h, x, w1, 1, &mlp);
 }

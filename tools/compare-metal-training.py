@@ -5,8 +5,10 @@ from pathlib import Path
 import re
 import resource
 from statistics import median
+import struct
 import subprocess
 import tempfile
+from time import perf_counter
 
 
 def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resume_step=137):
@@ -16,11 +18,18 @@ def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resum
         "tiled": (4, 0, ""),
         "both": (4, 1, ""),
         "arena": (4, 1, ""),
+        "full": (4, 1, ""),
+        "calibrated": (4, 1, ""),
+        "indexed": (4, 1, ""),
+        "strict": (4, 1, ""),
         "both2": (4, 2, ""),
         "scalar_check": (4, 1, "-scalar-check"),
         "gather": (4, 1, "-gather"),
         "postfix": (4, 1, "-postfix"),
     }[mode]
+    table = {"calibrated": "silu.bin", "indexed": "silu-index.bin"}.get(mode)
+    mlp = "1" if table or mode == "full" else "strict" if mode == "strict" else "0"
+    arena = mode == "arena" or mlp != "0"
     exe = "build/macos/train-mnist" + suffix
     cmd = [exe, str(root), "mlp", str(epochs), "--save", str(dest)]
     if stop:
@@ -34,7 +43,9 @@ def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resum
     before = resource.getrusage(resource.RUSAGE_CHILDREN)
     proc = subprocess.run(cmd + ["+RTS", "-H8M", "-RTS"], text=True,
                           env=dict(os.environ, MT_TRAIN_METAL="1" if tile else "0",
-                                   MT_TRAIN_ARENA="1" if mode == "arena" else "0",
+                                   MT_TRAIN_ARENA="1" if arena else "0",
+                                   MT_TRAIN_FULL_FORWARD=mlp,
+                                   MT_TRAIN_SILU_TABLE=str(dest.parent / table) if table else "",
                                    MT_TRAIN_TILE=str(tile),
                                    MT_TRAIN_PROFILE="1" if profile else "0",
                                    MT_TRAIN_FORWARD="1" if forward_tile else "0",
@@ -53,8 +64,12 @@ def run(root, dest, mode, stop=None, resume=None, profile=False, epochs=5, resum
     if forward != ([str(forward_tile)] if forward_tile else []):
         raise RuntimeError("unexpected forward dispatch status")
     direct = re.findall(r"^metal\.arena bytes=([1-9]\d*) direct_forward=(\d+) direct_dw1=(\d+)$", out, re.M)
-    if mode == "arena":
-        steps = str(target - (resume_step if resume else 0))
+    steps = str(target - (resume_step if resume else 0))
+    full = re.findall(r"^metal\.mlp steps=(\d+) silu=(cpu|metal|calibrated|indexed)$", out, re.M)
+    activation = mode if table else {"full": "metal", "strict": "cpu"}.get(mode)
+    if full != ([(steps, activation)] if activation else []):
+        raise RuntimeError("unexpected MLP forward count or SiLU backend")
+    if arena:
         if len(direct) != 1 or direct[0][1:] != (steps, steps):
             raise RuntimeError("expected both Metal passes to use the arena on every training step")
     elif direct:
@@ -83,6 +98,14 @@ def compare(cpu, gpu, name):
     a, b = cpu.read_bytes(), gpu.read_bytes()
     if a != b:
         offset = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+        if len(a) == len(b) and a[:8] == b"MTTRN01\0" and len(a) >= 32:
+            start = 24 + struct.unpack_from("<Q", a, 16)[0]
+            if start <= offset < len(a) - 8 and a[:start] == b[:start]:
+                index = (offset - start) // 4
+                pos = start + 4 * index
+                left, right = (struct.unpack_from("<f", data, pos)[0] for data in (a,b))
+                print(f"first differing FP32 slot={index} reference={left:.9g} candidate={right:.9g} "
+                      f"abs={abs(left-right):.9g}", flush=True)
         raise RuntimeError(f"{name} mismatch at byte {offset}, lengths {len(a)} and {len(b)}")
     print(f"{name} BITWISE PASS ({len(a)} bytes)", flush=True)
 
@@ -129,7 +152,14 @@ def main(root, tmp, modes):
     for step in (1, 613):
         run(root, cpu, "cpu", step)
         run(root, gpu, candidate, step)
-        compare(cpu, gpu, f"step {step}")
+        try:
+            compare(cpu, gpu, f"step {step}")
+        except RuntimeError as error:
+            if candidate != "full":
+                raise
+            raise SystemExit(f"{error}. Full Metal forward failed bitwise validation. "
+                             "Check mlp.exp and mlp.hidden, then run --strict-forward "
+                             "to test Metal projections with CPU SiLU.") from None
     run(root, split, candidate, 137)
     run(root, split, candidate, 613, split)
     compare(gpu, split, "Metal resume 137 -> 613")
@@ -152,6 +182,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("root", nargs="?", type=Path, default=Path("models/mnist"))
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--indexed-forward", dest="modes", action="store_const", const=("cpu", "calibrated", "indexed"),
+                       help="verify and compare flat and indexed Metal SiLU correction tables against CPU")
+    group.add_argument("--calibrated-forward", dest="modes", action="store_const", const=("cpu", "arena", "calibrated"),
+                       help="calibrate Metal SiLU against host expf and division, verify, then time full GPU forward")
+    group.add_argument("--strict-forward", dest="modes", action="store_const", const=("cpu", "arena", "strict"),
+                       help="compare CPU, first-layer arena and two Metal projections with CPU SiLU")
+    group.add_argument("--full-forward", dest="modes", action="store_const", const=("cpu", "arena", "full"),
+                       help="diagnose full GPU forward parity (Metal exp differs on M5, use --strict-forward for CPU SiLU)")
     group.add_argument("--arena", dest="modes", action="store_const", const=("cpu", "both", "arena"),
                        help="compare CPU, staged Metal and shared arena, then profile all three")
     group.add_argument("--forward", dest="modes", action="store_const", const=("cpu", "tiled", "both"),
@@ -170,11 +208,18 @@ if __name__ == "__main__":
     parser.set_defaults(modes=("cpu", "scalar", "tiled"))
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
+        if "calibrated" in args.modes:
+            start = perf_counter()
+            paths = [Path(directory) / "silu.bin"]
+            if "indexed" in args.modes:
+                paths.append(Path(directory) / "silu-index.bin")
+            subprocess.run(["build/obj/metal/metal-training-test", "--calibrate", *paths], check=True)
+            print(f"calibration_and_verification_seconds={perf_counter()-start:.3f}", flush=True)
         if args.keep_checkpoints:
             train_and_keep(args.root, Path(directory), args.keep_checkpoints)
         elif args.profile:
             profile_training(args.root, Path(directory))
         else:
             main(args.root, Path(directory), args.modes)
-            if args.modes[1] in ("scalar_check", "gather", "postfix") or args.modes[-1] == "arena":
+            if args.modes[1] in ("scalar_check", "gather", "postfix") or args.modes[-1] in ("arena", "full", "strict", "calibrated", "indexed"):
                 profile_training(args.root, Path(directory), args.modes)

@@ -239,6 +239,13 @@ prepareStorage workspace bound gen mode plan@(Plan n ts env out _) bindings acti
           sh a=let View _ _ dims _=at a views in dims
           steps a=let View _ _ _ st=at a views in st
           next cmd=prepare ptr table rest (cmd:acc) k
+          -- An arena-backed training kernel may cover a sequence of
+          -- matrix products, scalar fills and fused expressions.
+          optional cmd = case workspace of
+              Nothing -> next cmd
+              Just _ -> do
+                  generated <- gen env t p table
+                  next (maybe cmd id generated)
           required=do
               cmd <- gen env t p table
               case cmd of
@@ -258,7 +265,7 @@ prepareStorage workspace bound gen mode plan@(Plan n ts env out _) bindings acti
         Plain (Node _ _ op) -> case op of
             External _ -> next (return ())
             Input _ -> next (return ())
-            Fill x -> next (cFill p count x)
+            Fill x -> optional (cFill p count x)
             Reshape a -> copy a
             Sum axis a -> reduce a axis 0
             Maximum axis a -> reduce a axis 1
@@ -268,7 +275,7 @@ prepareStorage workspace bound gen mode plan@(Plan n ts env out _) bindings acti
                 withInts (steps a) $ \sa -> next (checkedPrefix (cSoftmax p (ptr a) (ptr n) (i64 h) (i64 cap) sa))
             PrefixValues a b n -> let [h,cap]=sh a; [_,j,d]=sh b in
                 withInts (steps a) $ \sa -> withInts (steps b) $ \sb -> next (checkedPrefix (cValues p (ptr a) (ptr b) (ptr n) (i64 h) (i64 j) (i64 d) (i64 cap) sa sb))
-            MatMul a b -> let [ar,ac]=steps a; [br,bc]=steps b in next (cMatmul p (ptr a) (ptr b) (i64 (head s)) (i64 (sh a !! 1)) (i64 (s !! 1)) (i64 ar) (i64 ac) (i64 br) (i64 bc))
+            MatMul a b -> let [ar,ac]=steps a; [br,bc]=steps b in optional (cMatmul p (ptr a) (ptr b) (i64 (head s)) (i64 (sh a !! 1)) (i64 (s !! 1)) (i64 ar) (i64 ac) (i64 br) (i64 bc))
             _ -> error "unexpected task"
 withLive (Session _ v) f = withMVar v $ \p -> case p of Nothing -> error "closed session"; Just x -> f x
 -- Explicit partial update of persistent input/state; unchanged slots retain values.

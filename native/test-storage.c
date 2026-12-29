@@ -1,4 +1,5 @@
 #include "storage.h"
+#include "training_silu_index.h"
 #include <assert.h>
 #include <string.h>
 
@@ -42,8 +43,30 @@ static void check_finite(void) {
     }
 }
 
+static void check_silu_index(void) {
+    static uint32_t table[MT_SILU_HEADER + 3];
+    uint32_t *entries = table + MT_SILU_HEADER;
+    assert(!mt_silu_pack(table, MT_SILU_FIRST-1, 0, 0, entries));
+    assert(!mt_silu_pack(table, MT_SILU_END, 0, 0, entries));
+    assert(!mt_silu_pack(table, MT_SILU_FIRST, -1025, 0, entries));
+    assert(!mt_silu_pack(table, MT_SILU_FIRST, 0, 1024, entries));
+    assert(mt_silu_pack(table, MT_SILU_FIRST, -1024, 1023, entries));
+    assert(mt_silu_pack(table, MT_SILU_FIRST+1023, 1023, -1024, entries+1));
+    assert(mt_silu_pack(table, (MT_SILU_END-1) | 0x80000000u, -1, 1, entries+2));
+    mt_silu_index_finish(table);
+    assert(entries[0] == 2047 && entries[1] == 0xfffff800u);
+    assert((entries[2] >> 22) == 1023 && ((entries[2] >> 11) & 2047) == 1023);
+    assert((entries[2] & 2047) == 1025);
+    assert(table[2] == MT_SILU_HEADER + 2 && table[MT_SILU_BUCKETS] == table[2]);
+    assert(mt_silu_index_valid(table, MT_SILU_HEADER + 3));
+    assert(!mt_silu_index_valid(table, MT_SILU_HEADER + 2));
+    table[3] = table[2] - 1;
+    assert(!mt_silu_index_valid(table, MT_SILU_HEADER + 3));
+}
+
 int main(void) {
  check_finite();
+ check_silu_index();
  for (int cols = 1; cols <= 9; ++cols) {
      check_adam(3,cols,cols,1,0);
      check_adam(3,cols,1,3,0.01f);

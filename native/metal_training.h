@@ -11,6 +11,11 @@ void mt_metal_mnist_forward(float *, const float *, const float *);
 
 typedef enum { MTTrainX, MTTrainW, MTTrainY, MTTrainDY, MTTrainDW, MTTrainCount } MTTrainTensor;
 
+typedef struct {
+    const float *x, *w1, *b1, *w2, *b2;
+    float *hidden, *projection, *exponential, *denominator, *logits;
+} MTTrainingMLP;
+
 // One owner per runtime. CPU views remain valid until the runtime is released.
 // Finish outstanding GPU work before accessing them from the CPU.
 @interface MTTrainingRuntime : NSObject
@@ -26,6 +31,14 @@ typedef enum { MTTrainX, MTTrainW, MTTrainY, MTTrainDY, MTTrainDW, MTTrainCount 
 - (void)encodePass:(id<MTLCommandBuffer>)command forward:(BOOL)forward
              arena:(id<MTLBuffer>)arena input:(const float *)x
              right:(const float *)rhs result:(float *)out;
+- (void)encodeMLP:(id<MTLCommandBuffer>)command arena:(id<MTLBuffer>)arena
+          tensors:(const MTTrainingMLP *)tensors;
+- (BOOL)loadSiLUTable:(NSData *)data;
+- (void)encodeSiLU:(id<MTLCommandBuffer>)command arena:(id<MTLBuffer>)arena
+           tensors:(const MTTrainingMLP *)tensors count:(NSUInteger)count;
+- (void)applyHostSiLU:(id<MTLBuffer>)arena tensors:(const MTTrainingMLP *)tensors;
+- (void)encodeLogits:(id<MTLCommandBuffer>)command arena:(id<MTLBuffer>)arena
+             tensors:(const MTTrainingMLP *)tensors;
 - (void)finish:(id<MTLCommandBuffer>)command;
 @end
 #endif

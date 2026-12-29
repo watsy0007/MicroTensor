@@ -1,6 +1,8 @@
 #import "metal_training.h"
 #include "session.h"
 #include "storage.h"
+#include "training_silu_index.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,6 +23,79 @@ static void check(const char *name, const float *gpu, const float *cpu, size_t n
     }
 }
 
+// Report drift by tensor before applying the separate byte-exact checkpoint gate.
+static void compareTensor(const char *name, const float *gpu, const float *cpu, size_t n) {
+    size_t different = 0, worst = 0;
+    float maxError = 0, scaled = 0;
+    for (size_t i = 0; i < n; ++i) {
+        if (!isfinite(gpu[i]) || !isfinite(cpu[i])) {
+            fprintf(stderr, "%s[%zu] non-finite\n", name, i);
+            exit(EXIT_FAILURE);
+        }
+        different += memcmp(gpu+i, cpu+i, sizeof(float)) != 0;
+        float error = fabsf(gpu[i] - cpu[i]);
+        if (error > maxError) { maxError = error; worst = i; }
+        scaled = fmaxf(scaled, error / fmaxf(1, fabsf(cpu[i])));
+    }
+    printf("mlp.%s different=%zu/%zu max_abs=%.9g index=%zu scaled=%.9g\n",
+           name, different, n, maxError, worst, scaled);
+    if (scaled > 1e-5f) exit(EXIT_FAILURE);
+}
+
+static void checkMLP(MTTrainingRuntime *rt, BOOL calibrated) {
+    // Mirror the planner's in-place projection and SiLU slots. Use a nonzero
+    // offset for X to exercise bindings independent of the tensor order.
+    enum { X = 64, W = X+78400, B = W+128*784, V = B+128, C = V+1280,
+           H = C+64, M = H+12800, E = M+12800, D = E+12800, Y = D+12800 };
+    __attribute__((objc_precise_lifetime)) id<MTLBuffer> arena = [rt newArenaWithLength:(Y+1000)*sizeof(float)];
+    float *p = arena.contents;
+    MTTrainingMLP t = {p+X,p+W,p+B,p+V,p+C,p+H,p+M,p+E,p+D,p+Y};
+    static float h[12800], m[1000], e[12800], d[12800], y[1000];
+    fill(p, H, 23);
+    for (int i = W; i < B; ++i) p[i] *= 0.125f;
+    for (int i = V; i < C; ++i) p[i] *= 0.25f;
+    mt_training_mlp(t.x,t.w1,t.b1,t.w2,t.b2,h,m,e,d,y);
+    id<MTLCommandBuffer> command = [rt commandBuffer];
+    [rt encodeMLP:command arena:arena tensors:&t];
+    [rt finish:command];
+    compareTensor("exp", t.exponential, e, 12800);
+    compareTensor("denominator", t.denominator, d, 12800);
+    compareTensor("hidden", t.hidden, h, 12800);
+    compareTensor("projection", t.projection, m, 1000);
+    compareTensor("logits", t.logits, y, 1000);
+    if (calibrated) {
+        check("calibrated exp", t.exponential, e, 12800);
+        check("calibrated denominator", t.denominator, d, 12800);
+        check("calibrated hidden", t.hidden, h, 12800);
+        check("calibrated projection", t.projection, m, 1000);
+        check("calibrated logits", t.logits, y, 1000);
+        printf("MLP calibrated Metal forward bitwise PASS\n");
+        return;
+    }
+    // Isolate reduction order and bias from any upstream exp/div differences.
+    mt_matmul13(m, t.hidden, t.w2, 100,128,10, 128,1,1,128);
+    for (int i = 0; i < 1000; ++i) y[i] = m[i] + t.b2[i%10];
+    check("second projection", t.projection, m, 1000);
+    check("logits bias", t.logits, y, 1000);
+
+    // Rebuild the reference overwritten by the isolated second-layer test.
+    mt_matmul13(m, h, t.w2, 100,128,10, 128,1,1,128);
+    for (int i = 0; i < 1000; ++i) y[i] = m[i] + t.b2[i%10];
+    command = [rt commandBuffer];
+    [rt encodePass:command forward:YES arena:arena input:t.x right:t.w1 result:t.hidden];
+    [rt finish:command];
+    [rt applyHostSiLU:arena tensors:&t];
+    command = [rt commandBuffer];
+    [rt encodeLogits:command arena:arena tensors:&t];
+    [rt finish:command];
+    check("strict exp", t.exponential, e, 12800);
+    check("strict denominator", t.denominator, d, 12800);
+    check("strict hidden", t.hidden, h, 12800);
+    check("strict projection", t.projection, m, 1000);
+    check("strict logits", t.logits, y, 1000);
+    printf("MLP Metal projections + CPU SiLU bitwise PASS\n");
+}
+
 static void run(int ft, int bt) {
     MTTrainingRuntime *rt = [[MTTrainingRuntime alloc] initWithForwardTile:ft backwardTile:bt];
     static float y[100*128], dw[784*128];
@@ -39,11 +114,98 @@ static void run(int ft, int bt) {
         check("forward", [rt contents:MTTrainY], y, 100*128);
         check("dw", [rt contents:MTTrainDW], dw, 784*128);
     }
-    printf("Metal training forward=%d dw=%d bitwise PASS\n", ft, bt);
+    printf("Metal first layer forward=%d dw=%d bitwise PASS\n", ft, bt);
+    checkMLP(rt, NO);
 }
 
-int main(void) {
+static uint32_t bits(float f) {
+    uint32_t u;
+    memcpy(&u, &f, sizeof(u));
+    return u;
+}
+
+// Exercise the actual Metal pipeline and the host math library on every
+// FP32 argument with 2^-26 <= |z| < 80, independently of model data.
+// The second pass checks the uploaded table, including the lookup itself.
+static void calibrate(NSString *path, NSString *indexedPath) {
+    enum { N = 1 << 20, First = MT_SILU_FIRST, End = MT_SILU_END };
+    _Static_assert((End - First) % N == 0, "calibration requires whole batches");
+    MTTrainingRuntime *rt = [[MTTrainingRuntime alloc] initWithForwardTile:1 backwardTile:4];
+    __attribute__((objc_precise_lifetime)) id<MTLBuffer> arena =
+        [rt newArenaWithLength:(128+3*N)*sizeof(float)];
+    float *p = arena.contents;
+    memset(p, 0, 128*sizeof(float));
+    MTTrainingMLP t = {.b1=p, .hidden=p+128, .exponential=p+128+N, .denominator=p+128+2*N};
+    NSMutableData *data = [NSMutableData dataWithLength:sizeof(uint32_t)];
+    NSMutableData *packed = indexedPath ? [NSMutableData dataWithLength:MT_SILU_HEADER*sizeof(uint32_t)] : nil;
+    uint32_t count = 0;
+    for (int pass = 0; pass < (packed ? 3 : 2); ++pass) {
+        NSMutableData *current = pass == 2 ? packed : data;
+        BOOL indexed = [rt loadSiLUTable:current];
+        if (indexed != (pass == 2)) exit(EXIT_FAILURE);
+        for (uint32_t sign = 0; sign < 2; ++sign) {
+            for (uint32_t start = First; start < End; start += N) {
+                @autoreleasepool {
+                    uint32_t base = (sign << 31) | start;
+                    for (uint32_t i = 0; i < N; ++i) {
+                        uint32_t key = base + i;
+                        memcpy(t.hidden+i, &key, sizeof(key));
+                    }
+                    id<MTLCommandBuffer> cmd = [rt commandBuffer];
+                    [rt encodeSiLU:cmd arena:arena tensors:&t count:N];
+                    [rt finish:cmd];
+                    for (uint32_t i = 0; i < N; ++i) {
+                        uint32_t key = base + i;
+                        float z;
+                        memcpy(&z, &key, sizeof(z));
+                        float e = expf(-z), d = 1.0f + e, h = z / d;
+                        if (bits(t.exponential[i]) == bits(e) && bits(t.denominator[i]) == bits(d)
+                            && bits(t.hidden[i]) == bits(h)) continue;
+                        if (pass || count >= MT_SILU_LIMIT) {
+                            fprintf(stderr, "SiLU %s at z=%a exceptions=%u\n",
+                                    pass ? "replay mismatch" : "table too large", z, count);
+                            exit(EXIT_FAILURE);
+                        }
+                        uint32_t entry[] = {key, bits(e), bits(h)};
+                        [data appendBytes:entry length:sizeof(entry)];
+                        if (packed) {
+                            uint32_t word;
+                            int64_t de = (int64_t)bits(e) - bits(t.exponential[i]);
+                            int64_t dh = (int64_t)bits(h) - bits(t.hidden[i]);
+                            if (!mt_silu_pack(packed.mutableBytes, key, de, dh, &word)) {
+                                fprintf(stderr, "SiLU correction too large at z=%a\n", z);
+                                exit(EXIT_FAILURE);
+                            }
+                            [packed appendBytes:&word length:sizeof(word)];
+                        }
+                        ++count;
+                    }
+                }
+            }
+        }
+        if (!pass) {
+            memcpy(data.mutableBytes, &count, sizeof(count));
+            if (packed) mt_silu_index_finish(packed.mutableBytes);
+        } else {
+            checkMLP(rt, YES);
+        }
+        printf("silu.%s inputs=%u exceptions=%u bytes=%zu\n",
+               indexed ? "indexed_verified" : pass ? "verified" : "scan",
+               2u*(End-First), count, (size_t)current.length);
+        fflush(stdout);
+    }
+    if (![data writeToFile:path atomically:YES]) exit(EXIT_FAILURE);
+    if (packed && ![packed writeToFile:indexedPath atomically:YES]) exit(EXIT_FAILURE);
+}
+
+int main(int argc, const char **argv) {
     @autoreleasepool {
+        if ((argc == 3 || argc == 4) && !strcmp(argv[1], "--calibrate")) {
+            calibrate([NSString stringWithUTF8String:argv[2]],
+                      argc == 4 ? [NSString stringWithUTF8String:argv[3]] : nil);
+            return 0;
+        }
+        if (argc != 1) return EXIT_FAILURE;
         run(1, 4);
         run(2, 1);
     }

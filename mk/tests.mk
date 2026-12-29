@@ -175,7 +175,7 @@ $(CP)/TestTraining.c: tests/TestTraining.hs $(HS_SRC) $(TEST_SRC) $(OBJ_ROOT)/mh
 	mv $@.tmp.c $@
 $(eval $(call cpu_app,TestTraining,$(STORAGE_H) native/training_io.h,,$(TEST_DIR)/training,$(STORAGE) $(CP)/training_io.o,))
 .PHONY: test-training
-$(TEST_DIR)/test-storage: native/test-storage.c $(STORAGE_H) $(STORAGE)
+$(TEST_DIR)/test-storage: native/test-storage.c native/training_silu_index.h $(STORAGE_H) $(STORAGE)
 	@mkdir -p $(@D)
 	$(CC) $(KERNEL_FLAGS) $< $(STORAGE) -lm -o $@
 test-training: $(TEST_DIR)/training $(TEST_DIR)/test-storage

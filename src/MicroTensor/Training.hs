@@ -16,6 +16,7 @@ import Foreign.Ptr (Ptr, nullPtr)
 import Control.Concurrent.MVar (MVar, newMVar, modifyMVar, withMVar)
 import Control.Monad (zipWithM, zipWithM_, unless)
 import qualified Backend.OptimizerCPU as Fast
+import qualified Backend.TrainingMetal as Metal
 import qualified Compiler.Plan as P
 import qualified Compiler.Training as Stats
 import Optimizer (Optimizer(..), slots, update)
@@ -190,7 +191,8 @@ withSession (Program ps inputs aux spec original phases fast mode) initial actio
                 gen | fast && mode == Direct = Fast.prepareMulti plan phases
                     | fast = Fast.prepare plan phases
                     | otherwise = \_ _ _ _ -> return Nothing
-                prepare workspace src dst = S.withFixedOutputsIn workspace gen direct plan (zip [0..] (src ++ batch)) (out:dst)
+            dispatch <- if enabled == 0 then return gen else Metal.prepare plan gen
+            let prepare workspace src dst = S.withFixedOutputsIn workspace dispatch direct plan (zip [0..] (src ++ batch)) (out:dst)
             prepare wa a b $ \sa -> prepare wb b a $ \sb -> do
                 let counts = [n | (_,_,n) <- phases]
                 state <- newMVar (State spec 0 (Bank a sa counts) (Bank b sb counts))

@@ -619,3 +619,97 @@ checkpoint bytes, resume from step 137 to 613 and warmed phase timings.
 It checks the direct dispatch counts against the number of training steps
 in each process, excluding evaluation. For a resumed run from 137 to 613,
 both counts must be 476.
+
+### M13.3 MNIST MLP forward through logits
+
+The Apple M5 standalone test found 3,509 different FP32 results among
+12,800 SiLU exponentials for each forward tile. Both projections passed
+bitwise checks with identical inputs. The all-Metal run differed from the
+CPU checkpoint at step 1, first at payload index 144. The checkpoint
+comparison still requires byte equality, including the optimizer state.
+
+For the compatibility run, use `make metal-export` in Docker, then run on
+the Mac from the same checkout.
+
+```sh
+(set -o pipefail; (make metal-training-check && make metal-training && python3 -u tools/compare-metal-training.py --strict-forward) 2>&1 | tee build/metal-training-m133-strict.log)
+```
+
+Both modes add `MT_TRAIN_FULL_FORWARD` to the M13.2 arena, Metal and
+forward flags. They match the two projections, row biases, SiLU, strides
+and workspace reuse of the 100 × 784 × 128 × 10 MLP. Other plans keep
+their existing commands. The comparison checks the selected SiLU backend
+and the number of forward passes.
+
+* `--strict-forward` sets the flag to `strict`. Metal runs the first
+  projection and waits. The CPU then performs bias addition, expf, addition
+  and division in shared storage, saving the exponential and denominator
+  for backward. A second Metal submission computes the second projection
+  and adds its bias. The profiler sums both GPU intervals and reports the
+  CPU activation separately as `host_silu_us`.
+* `--full-forward` sets the flag to `1`. This experimental path uses three
+  compute encoders in one command buffer with Metal SiLU. It remains
+  available to diagnose bit differences and exits on checkpoint mismatch.
+
+Loss and backward follow M13.2 in both modes. Linux exercises the prepared
+command and workspace bindings with native CPU arithmetic. The standalone
+Mac test reports full-GPU errors for five tensors, rejecting non-finite
+values or scaled error above 1e-5 using max(1, abs(reference)) as the scale.
+It separately requires bitwise equality for all five compatibility tensors.
+
+#### M5 compatibility result and calibrated GPU experiment
+
+The M5 compatibility run matched CPU checkpoints at steps 1, 613 and
+3000, including resume from 137 to 613. Across three trials the median
+epoch times for epochs 2–5 were 519.168 ms on CPU, 392.507 ms with the
+M13.2 arena and 521.043 ms with CPU SiLU between two Metal projections.
+Median forward commit/wait rose from 202.071 to 390.581 microseconds
+per batch. Keep the M13.2 arena as the performance reference.
+
+To test a single GPU forward submission against the same host math
+library, run on the Mac after export:
+
+```sh
+(set -o pipefail; (make metal-training-check && make metal-training && python3 -u tools/compare-metal-training.py --calibrated-forward) 2>&1 | tee build/metal-training-m133-calibrated.log)
+```
+
+Before training, the standalone test scans all 541,065,216 FP32 inputs
+with 2^-26 <= abs(z) < 80. A compensated polynomial approximates exp(-z)
+and an FMA residual refines the quotient. For each discrepancy the test
+stores the input bits and the host exponential and SiLU output bits.
+It rejects more than 2^21 exceptions, replays the entire range through
+the GPU lookup, and checks all five MLP outputs bitwise. No model data
+enters this calibration. The script prints preparation time separately
+and removes the temporary table when the comparison finishes.
+
+During training the table lives in a shared Metal buffer. The GPU performs
+both projections and SiLU in one command buffer, including lookup of any
+corrections. Below the scanned range the exponential rounds to one. At
+magnitudes of 80 and above the kernel uses native Metal math. The sweep
+makes no parity guarantee outside its range. The unchanged checkpoint
+and resume checks still apply to the actual training runs.
+
+#### M5 full-forward result and indexed lookup
+
+The calibrated Apple M5 run verified 541,065,216 arguments and all five
+MLP outputs bitwise. The 2,028,160 exceptions took 24,337,924 bytes.
+Calibration and replay took 2.851 s before training. Steps 1, 613 and 3000,
+resume from 137 to 613 and all profile checkpoints matched the CPU.
+The three-trial median epoch times were 519.203 ms on CPU, 391.316 ms
+with the M13.2 arena and 399.417 ms with the calibrated GPU forward.
+All three paths reached 97.75% accuracy.
+
+The optional indexed format groups 1024 consecutive FP32 inputs per
+bucket. Each exception stores a ten-bit suffix and two signed eleven-bit
+corrections to the computed FP32 bit patterns. Unrepresentable corrections
+fail calibration. The original flat format remains available. The same
+M5 exception count would use 10,226,184 bytes with the index.
+
+Run the comparison on the Mac after export. It builds both tables from
+one scan, replays each independently and times CPU, flat and indexed
+training serially. The script checks which table actually ran and still
+requires byte-identical checkpoints.
+
+```sh
+(set -o pipefail; (make metal-training-check && make metal-training && python3 -u tools/compare-metal-training.py --indexed-forward) 2>&1 | tee build/metal-training-m133-indexed.log)
+```

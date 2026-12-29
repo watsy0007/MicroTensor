@@ -103,9 +103,9 @@ $(MP)/training-source.h: native/metal_training.metal mk/metal.mk
 	@mkdir -p $(@D)
 	$(PYTHON) -c 'import json,sys; print("#define MT_TRAINING_SOURCE " + json.dumps(open(sys.argv[1]).read()))' $< > $@.tmp
 	mv $@.tmp $@
-$(MP)/metal-training-runtime.o: native/metal_training_runtime.m native/metal_training.h $(MP)/training-source.h $(MP)/config
+$(MP)/metal-training-runtime.o: native/metal_training_runtime.m native/metal_training.h native/storage.h native/training_silu_index.h $(MP)/training-source.h $(MP)/config
 	$(METAL_CC) -arch arm64 -O3 -Wall -Wextra -fobjc-arc -include $(MP)/training-source.h -c $< -o $@
-$(MP)/metal-training.o: native/metal_training.m native/metal_training.h native/training_io.h native/clock.h $(MP)/config
+$(MP)/metal-training.o: native/metal_training.m native/metal_training.h native/training_io.h native/storage.h native/clock.h $(MP)/config
 	$(METAL_CC) -arch arm64 -O3 -Wall -Wextra -fobjc-arc -c $< -o $@
 TRAIN_NATIVE := $(addprefix $(MP)/,storage.o session.o kernels.o training_io.o mnist.o)
 $(TRAIN_NATIVE): $(MP)/%.o: native/%.c $(MP)/config
@@ -134,5 +134,5 @@ $(MO)/train-mnist $(MO)/train-mnist-scalar-check $(MO)/train-mnist-gather $(MO)/
 .PHONY: metal-training-check
 metal-training-check: $(MP)/metal-training-test
 	./$<
-$(MP)/metal-training-test: tools/metal_training_test.m $(MP)/metal-training-runtime.o native/storage.c native/session.c native/storage.h native/session.h native/metal_training.h
+$(MP)/metal-training-test: tools/metal_training_test.m $(MP)/metal-training-runtime.o native/storage.c native/session.c native/storage.h native/session.h native/metal_training.h native/training_silu_index.h
 	$(METAL_CC) -arch arm64 -O3 -Wall -Wextra -ffp-contract=off -fobjc-arc -Inative $(filter %.m %.c %.o,$^) -framework Foundation -framework Metal -lm -o $@

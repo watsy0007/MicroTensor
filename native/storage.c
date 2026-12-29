@@ -92,9 +92,9 @@ void mt_fuse_slots(float *out,const float *const *slots,int64_t n,int64_t rank,c
 }
 
 #include "session.h"
-#ifdef MT_TRAIN_METAL
 #include <stdlib.h>
 #include <string.h>
+#ifdef MT_TRAIN_METAL
 #include "metal_training.h"
 #endif
 #if defined(__aarch64__) && defined(__ARM_NEON)
@@ -334,3 +334,35 @@ void mt_adam_step(float *restrict out, float *restrict m, float *restrict v,
         }
     }
 }
+
+int64_t mt_training_mlp_enabled(void) {
+#ifdef MT_TRAIN_METAL
+    const char *metal = getenv("MT_TRAIN_METAL"), *forward = getenv("MT_TRAIN_FORWARD");
+    if (!metal || strcmp(metal, "1") || !forward || strcmp(forward, "1")) return 0;
+#endif
+    const char *mode = getenv("MT_TRAIN_FULL_FORWARD");
+    return mode && (!strcmp(mode, "1") || !strcmp(mode, "strict"));
+}
+
+// Match the CPU plan's expf, addition and division for both the activation
+// and the two intermediates consumed by the SiLU gradient.
+void mt_training_silu(float *h, const float *b1, float *e, float *d) {
+    for (int i = 0; i < 100*128; ++i) {
+        float z = h[i] + b1[i%128];
+        e[i] = expf(-z);
+        d[i] = 1.0f + e[i];
+        h[i] = z / d[i];
+    }
+}
+
+#ifndef MT_TRAIN_METAL
+// Exercise the same prepared command and arena aliases on CPU-only hosts.
+void mt_training_mlp(const float *x, const float *w1, const float *b1,
+                     const float *w2, const float *b2, float *h, float *m,
+                     float *e, float *d, float *y) {
+    mt_matmul13(h, x, w1, 100,784,128, 784,1,1,784);
+    mt_training_silu(h, b1, e, d);
+    mt_matmul13(m, h, w2, 100,128,10, 128,1,1,128);
+    for (int i = 0; i < 100*10; ++i) y[i] = m[i] + b2[i%10];
+}
+#endif
