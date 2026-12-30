@@ -1,5 +1,5 @@
 #include "metal_training.h"
-#include "storage.h"
+#include "test-training-matmul.h"
 #include "training_silu_index.h"
 #include <assert.h>
 #include <math.h>
@@ -129,7 +129,42 @@ static void check_forward_tiles(void) {
     assert(mt_mnist_forward_tile(200, 512, "invalid") == 1);
 }
 
+static void check_training_matmul(void) {
+    MTTrainingMatmul d;
+    int64_t dims[] = {2,3}, sa[] = {4,1}, sb[] = {3,1};
+    assert(mt_training_matmul_plan(&d,26,0,8,20,2,4,dims,sa,sb));
+    assert(!mt_training_matmul_plan(&d,25,0,8,20,2,4,dims,sa,sb));
+    assert(!mt_training_matmul_plan(&d,26,0,8,19,2,4,dims,sa,sb));
+    assert(!mt_training_matmul_plan(&d,26,0,8,20,1,4,dims,sa,sb));
+    assert(!mt_training_matmul_plan(&d,26,0,8,20,9,4,dims,sa,sb));
+    assert(!mt_training_matmul_plan(&d,26,0,8,20,2,0,dims,sa,sb));
+    sa[0] = -1;
+    assert(!mt_training_matmul_plan(&d,26,0,8,20,2,4,dims,sa,sb));
+    sa[0] = UINT32_MAX;
+    assert(!mt_training_matmul_plan(&d,26,0,8,20,2,4,dims,sa,sb));
+
+    static float arena[MatCapacity], ref[MatCapacity];
+    uint32_t seed = 31;
+    for (unsigned i = 0; i < sizeof(matCases)/sizeof(matCases[0]); ++i) {
+        const MatCase *c = &matCases[i];
+        assert(mt_training_matmul_plan(&d,MatCapacity,MatA,MatB,MatOut,
+                                       c->rank,c->k,c->dims,c->sa,c->sb));
+        for (int j = 0; j < MatCapacity; ++j) {
+            seed = seed*1664525u + 1013904223u;
+            arena[j] = ((int)(seed >> 8) - 8388608) * 0x1p-24f;
+        }
+        memcpy(ref,arena,sizeof(ref));
+        matReference(ref,c);
+        for (uint32_t z = 0; z < d.batches; ++z)
+            for (uint32_t y = 0; y < d.dims[d.rank-2]; ++y)
+                for (uint32_t x = 0; x < d.dims[d.rank-1]; ++x)
+                    mt_training_matmul_element(arena,&d,x,y,z);
+        assert(memcmp(ref,arena,sizeof(ref)) == 0);
+    }
+}
+
 int main(void) {
+ check_training_matmul();
  check_forward_tiles();
  check_finite();
  check_training_backward();

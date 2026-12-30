@@ -1640,3 +1640,86 @@ tokens/s over steps 51–200 changed from 39,236 to 42,247 for tiny,
 25,022 to 24,708 for wide, 23,187 to 22,794 for deep, 31,238 to 31,270
 for long and 53,785 to 53,804 for batch. These short runs show mixed
 timing changes. The consistent improvement is lower workspace use.
+
+### M15.4 Strided FP32 Metal matrix products
+
+`MTTrainingRuntime` exposes `encodeMatmul` for a dense output and two
+strided input views in one shared arena. The caller supplies the output
+shape, reduction length K, both input strides and three offsets in FP32
+elements. Ranks 2–8 are supported. Leading axes can have independent
+strides, including zero for broadcast. The host checks the 32-bit index
+range and rejects output overlap with either input's bounding span.
+Each call adds one encoder to the caller's command buffer.
+
+The build appends `native/training_matmul.h` to the existing Metal source.
+The C test runs the same element calculation on Linux ARM64 and compares
+the entire arena with `mt_batch_matmul`. Contiguous dot products match
+the CPU's four accumulation lanes, pairwise reduction and scalar tail.
+Other products accumulate in increasing K order.
+
+Run `make test-training` in Docker. On the Mac, run the standalone test
+from the repository root. It uses native CPU kernels as the oracle and
+requires neither a model nor a dataset.
+
+```sh
+(set -o pipefail; make metal-training-check 2>&1 | tee build/metal-training-m154.log)
+```
+
+Expect 14 `matmul.` case lines and one `matmul.linear.chain` line with
+`BITWISE PASS`. The cases include linear forward and both gradients,
+padded and sliced views, permuted heads, and grouped attention products.
+Broadcast K/V gradients are checked before reduction across query groups.
+The chain uses the loss sum(Y²)/2 and consumes Y directly as the upstream
+gradient in two later encoders of the same command buffer.
+
+Each case discards one warmup and reports medians over eleven serial
+trials. `cpu_us` measures the CPU oracle, `gpu_us` measures the command's
+GPU interval, and `wall_us` includes encoding, submission and waiting.
+Input setup and comparison are outside these intervals. These timings
+cover individual products. Transformer training continues to use the CPU
+until the training planner can dispatch the new kernel.
+
+### M15.5 Opt-in hybrid Transformer training
+
+The M15.4 Mac run passed all 14 individual products and the chained
+linear forward and gradients. Synchronous wall time per product ranged
+from 175 to 440 µs. The CPU oracle took 0.04 to 32 µs. The hybrid path
+therefore defaults to off and provides a baseline for future batching.
+
+Run `make metal-export` in Docker to export TrainLM and the runtime. On
+the Mac, use the same workspace and the ICU development package used by
+the tokenizer build. Run the checks serially.
+
+```sh
+(set -o pipefail; (
+  make metal-training-check &&
+  make metal-training-lm &&
+  python3 -u tools/compare-metal-lm.py
+) 2>&1 | tee build/metal-training-m155.log)
+```
+
+The harness compares ordinary CPU, packed CPU and hybrid checkpoints and
+losses after three updates for all five presets. For tiny and long it also
+compares three pairs of 100-step runs and checks both directions of resume
+at step 37 against uninterrupted training. Median µs/update uses steps
+51–100 and includes synchronous waits. CPU and GPU comparisons use the
+same Mac executable to keep host math functions identical.
+
+For an individual hybrid run on the Mac, enable both settings.
+
+```sh
+MT_TRAIN_ARENA=1 MT_TRAIN_MATMUL=1 build/macos/train-lm \
+  examples/the-bell.txt 100 --preset tiny --save build/tiny-hybrid.ckpt
+```
+
+Each eligible matrix product runs in the session arena and completes
+before the next CPU command can read or overwrite its result. A batched
+product dispatches once across all heads. Validation uses a separate CPU
+workspace. Host-only rotation constants keep the RoPE products on CPU,
+along with non-matrix operations, the optimizer and finite checks.
+
+The harness requires exact counts from the training arena at close.
+The two-layer presets dispatch 45 dense and 12 batched Metal products per
+step and retain 8 host products. The four-layer preset dispatches 87 dense
+and 24 batched products and retains 16 host products. A silent fallback to
+CPU fails the check even if checkpoint bytes match.

@@ -1,6 +1,7 @@
 #import "metal_training.h"
 #include "session.h"
-#include "storage.h"
+#include "test-training-matmul.h"
+#include <time.h>
 #include "training_silu_index.h"
 #include <math.h>
 #include <stdio.h>
@@ -149,6 +150,70 @@ static void checkOptimizer(MTTrainingRuntime *rt) {
     printf("Metal Adam/AdamW state, rejection and recovery bitwise PASS\n");
 }
 
+static int compareTimes(const void *a, const void *b) {
+    double x = *(const double *)a, y = *(const double *)b;
+    return (x > y) - (x < y);
+}
+
+// Loss = sum(Y*Y)/2 gives dY = Y. Both gradients consume the forward
+// result without an intervening host wait or a copy out of the arena.
+static void checkMatmulChain(MTTrainingRuntime *rt) {
+    enum { X = 3, W = X+32*32, Y = W+64*32, DX = Y+32*64, DW = DX+32*32, End = DW+64*32+1 };
+    static float ref[End];
+    id<MTLBuffer> arena = [rt newArenaWithLength:sizeof(ref)];
+    fill(ref, End, 79);
+    memcpy(arena.contents, ref, sizeof(ref));
+    const int offsets[][3] = {{X,W,Y}, {Y,W,DX}, {Y,X,DW}};
+    id<MTLCommandBuffer> cmd = [rt commandBuffer];
+    for (int i = 0; i < 3; ++i) {
+        const MatCase *c = &matCases[i];
+        int a = offsets[i][0], b = offsets[i][1], out = offsets[i][2];
+        mt_batch_matmul(ref+out,ref+a,ref+b,1,2,c->k,c->dims,c->sa,c->sb);
+        [rt encodeMatmul:cmd arena:arena left:a right:b output:out
+                    rank:c->rank inner:c->k dimensions:c->dims
+             leftStrides:c->sa rightStrides:c->sb];
+    }
+    [rt finish:cmd];
+    check("linear.chain", arena.contents, ref, End);
+    printf("matmul.linear.chain forward dx dw BITWISE PASS\n");
+}
+
+static void checkMatmul(MTTrainingRuntime *rt) {
+    enum { Trials = 11 };
+    static float ref[MatCapacity];
+    id<MTLBuffer> arena = [rt newArenaWithLength:sizeof(ref)];
+    for (size_t i = 0; i < sizeof(matCases)/sizeof(matCases[0]); ++i) {
+        const MatCase *c = &matCases[i];
+        double cpu[Trials], gpu[Trials], wall[Trials];
+        for (int j = -1; j < Trials; ++j) {
+            @autoreleasepool {
+                fill(ref, MatCapacity, (uint32_t)(31+i*Trials+j));
+                memcpy(arena.contents, ref, sizeof(ref));
+                uint64_t start = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+                matReference(ref,c);
+                uint64_t end = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+                id<MTLCommandBuffer> cmd = [rt commandBuffer];
+                [rt encodeMatmul:cmd arena:arena left:MatA right:MatB output:MatOut
+                            rank:c->rank inner:c->k dimensions:c->dims
+                     leftStrides:c->sa rightStrides:c->sb];
+                [rt finish:cmd];
+                uint64_t done = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+                check(c->name, arena.contents, ref, MatCapacity);
+                if (j >= 0) {
+                    cpu[j] = (end-start)/1e3;
+                    wall[j] = (done-end)/1e3;
+                    gpu[j] = (cmd.GPUEndTime-cmd.GPUStartTime)*1e6;
+                }
+            }
+        }
+        qsort(cpu, Trials, sizeof(double), compareTimes);
+        qsort(wall, Trials, sizeof(double), compareTimes);
+        qsort(gpu, Trials, sizeof(double), compareTimes);
+        printf("matmul.%s cpu_us=%.3f gpu_us=%.3f wall_us=%.3f BITWISE PASS\n",
+               c->name, cpu[Trials/2], gpu[Trials/2], wall[Trials/2]);
+    }
+}
+
 static void run(int ft, int bt) {
     MTTrainingRuntime *rt = [[MTTrainingRuntime alloc] initWithForwardTile:ft backwardTile:bt];
     static float y[100*128], dw[784*128];
@@ -169,7 +234,11 @@ static void run(int ft, int bt) {
     }
     printf("Metal first layer forward=%d dw=%d bitwise PASS\n", ft, bt);
     checkMLP(rt, NO);
-    if (ft == 1) checkOptimizer(rt);
+    if (ft == 1) {
+        checkOptimizer(rt);
+        checkMatmul(rt);
+        checkMatmulChain(rt);
+    }
 }
 
 static uint32_t bits(float f) {

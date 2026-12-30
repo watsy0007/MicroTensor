@@ -2,6 +2,7 @@
 #define MT_METAL_TRAINING_H
 
 #include <string.h>
+#include <stdint.h>
 
 // M13.9 on M5: use 2x2 only for shapes that won all three paired trials.
 // Unknown shapes and unrecognized overrides retain the scalar kernel.
@@ -16,6 +17,10 @@ static inline int mt_mnist_forward_tile(int batch, int width, const char *settin
     return 1;
 }
 
+// Return zero for ordinary CPU sessions and host-only operands.
+int mt_lm_try_matmul(float *, const float *, const float *, int64_t, int64_t,
+                     const int64_t *, const int64_t *, const int64_t *);
+
 // Synchronous hybrid adapters for the existing CPU session.
 void mt_metal_mnist_dw(float *, const float *, const float *);
 void mt_metal_mnist_forward(float *, const float *, const float *);
@@ -23,6 +28,7 @@ void mt_metal_mnist_forward(float *, const float *, const float *);
 #ifdef __OBJC__
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
+#include "training_matmul.h"
 
 typedef enum { MTTrainX, MTTrainW, MTTrainY, MTTrainDY, MTTrainDW, MTTrainCount } MTTrainTensor;
 
@@ -56,6 +62,11 @@ typedef struct {
 - (void)encodeForward:(id<MTLCommandBuffer>)command;
 - (void)encodeDW:(id<MTLCommandBuffer>)command;
 - (id<MTLBuffer>)newArenaWithLength:(NSUInteger)bytes;
+// Dispatch a dense result from two strided views in one shared arena.
+- (void)encodeMatmul:(id<MTLCommandBuffer>)command arena:(id<MTLBuffer>)arena
+                left:(NSUInteger)a right:(NSUInteger)b output:(NSUInteger)out
+                rank:(int64_t)rank inner:(int64_t)k dimensions:(const int64_t *)dims
+         leftStrides:(const int64_t *)sa rightStrides:(const int64_t *)sb;
 - (void)encodePass:(id<MTLCommandBuffer>)command forward:(BOOL)forward
              arena:(id<MTLBuffer>)arena input:(const float *)x
              right:(const float *)rhs result:(float *)out;

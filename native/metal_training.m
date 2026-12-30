@@ -39,6 +39,7 @@ static void reportTimes(void) {
 // A session owns its buffer until MicroHs closes all borrowed handles.
 @interface MTSessionArena : NSObject
 @property(nonatomic, strong) id<MTLBuffer> buffer, invalid;
+@property(nonatomic) uint64_t products, batchedProducts, hostProducts;
 @property(nonatomic) uint64_t forwards, gradients, fullForwards, backwards, updates, steps, commands;
 @end
 @implementation MTSessionArena
@@ -97,6 +98,11 @@ void mt_training_arena_free(float *p) {
                 fprintf(stderr, "metal.arena bytes=%zu direct_forward=%llu direct_dw1=%llu\n",
                         (size_t)session.buffer.length, (unsigned long long)session.forwards,
                         (unsigned long long)session.gradients);
+                if (session.products || session.batchedProducts || session.hostProducts)
+                    fprintf(stderr, "metal.matmul dense=%llu batched=%llu host=%llu\n",
+                            (unsigned long long)session.products,
+                            (unsigned long long)session.batchedProducts,
+                            (unsigned long long)session.hostProducts);
                 if (session.fullForwards)
                     fprintf(stderr, "metal.mlp steps=%llu silu=%s\n",
                             (unsigned long long)session.fullForwards, hostSiLU ? "cpu" : activation);
@@ -121,6 +127,34 @@ static MTSessionArena *owner(const float *x) {
         if ((uintptr_t)x - (uintptr_t)buffer.contents < buffer.length) return session;
     }
     return nil;
+}
+
+// Validation has its own CPU workspace. RoPE rotation matrices are
+// immutable host literals, so products reading them also stay on CPU.
+int mt_lm_try_matmul(float *out, const float *a, const float *b, int64_t rank, int64_t k,
+                     const int64_t *dims, const int64_t *sa, const int64_t *sb) {
+    const char *mode = getenv("MT_TRAIN_MATMUL");
+    if (!mode || strcmp(mode, "1")) return 0;
+    @autoreleasepool {
+        @synchronized ([MTTrainingRuntime class]) {
+            MTSessionArena *session = owner(out);
+            if (!session) return 0;
+            if (rank > MTMatMaxRank || owner(a) != session || owner(b) != session) {
+                ++session.hostProducts;
+                return 0;
+            }
+            const float *base = session.buffer.contents;
+            id<MTLCommandBuffer> command = [runtime commandBuffer];
+            [runtime encodeMatmul:command arena:session.buffer left:(a-base) right:(b-base)
+                           output:(out-base) rank:rank inner:k dimensions:dims
+                      leftStrides:sa rightStrides:sb];
+            // The next CPU task may consume or reuse this exact slot.
+            [runtime finish:command];
+            if (rank == 2) ++session.products;
+            else ++session.batchedProducts;
+            return 1;
+        }
+    }
 }
 
 static void dispatch(float *out, const float *x, const float *rhs, int forward,

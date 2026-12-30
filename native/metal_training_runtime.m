@@ -20,7 +20,7 @@ static id<MTLComputePipelineState> pipeline(id<MTLLibrary> library, NSString *na
 
 @implementation MTTrainingRuntime {
     id<MTLCommandQueue> _queue;
-    id<MTLComputePipelineState> _forward, _dw, _silu, _logits, _calibrated;
+    id<MTLComputePipelineState> _matmul, _forward, _dw, _silu, _logits, _calibrated;
     id<MTLComputePipelineState> _ce, _outputGrad, _hiddenGrad, _hiddenBias, _logScan, _adam;
     id<MTLBuffer> _arena, _table, _logTable;
     NSUInteger _offset[MTTrainCount], _elements[MTTrainCount], _batch, _width;
@@ -49,6 +49,7 @@ static id<MTLComputePipelineState> pipeline(id<MTLLibrary> library, NSString *na
     id<MTLLibrary> library = [device newLibraryWithSource:@MT_TRAINING_SOURCE
                                                  options:options error:&error];
     if (!library) fail(@"shader compilation", error);
+    _matmul = pipeline(library, @"training_matmul");
     _forward = pipeline(library, forwardTile == 4 ? @"mnist_forward4" :
                                  forwardTile == 2 ? @"mnist_forward2" : @"mnist_forward");
     _dw = pipeline(library, backwardTile == 4 ? @"mnist_dw4" : @"mnist_dw");
@@ -103,6 +104,23 @@ static NSUInteger checkedOffset(id<MTLBuffer> buffer, const float *p, NSUInteger
         count * sizeof(float) > buffer.length - offset)
         fail(@"unaligned or out-of-bounds training tensor", nil);
     return offset;
+}
+
+- (void)encodeMatmul:(id<MTLCommandBuffer>)command arena:(id<MTLBuffer>)arena
+                left:(NSUInteger)a right:(NSUInteger)b output:(NSUInteger)out
+                rank:(int64_t)rank inner:(int64_t)k dimensions:(const int64_t *)dims
+         leftStrides:(const int64_t *)sa rightStrides:(const int64_t *)sb {
+    MTTrainingMatmul d;
+    if (!mt_training_matmul_plan(&d, arena.length/sizeof(float), a,b,out,rank,k,dims,sa,sb))
+        fail(@"invalid training matmul layout", nil);
+    id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
+    if (!encoder) fail(@"matmul encoder", nil);
+    [encoder setComputePipelineState:_matmul];
+    [encoder setBuffer:arena offset:0 atIndex:0];
+    [encoder setBytes:&d length:sizeof(d) atIndex:1];
+    [encoder dispatchThreads:MTLSizeMake(d.dims[rank-1],d.dims[rank-2],d.batches)
+      threadsPerThreadgroup:MTLSizeMake(16,8,1)];
+    [encoder endEncoding];
 }
 
 - (void)encodePass:(id<MTLCommandBuffer>)command forward:(BOOL)forward

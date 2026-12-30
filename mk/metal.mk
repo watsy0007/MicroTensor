@@ -94,24 +94,26 @@ $(MP)/metal-%-test: tools/metal_%_test.c $(MP)/metal-%.o native/metal_%.h native
 # Build both training paths in the same executable for paired comparisons.
 ifneq ($(filter metal-export,$(MAKECMDGOALS)),)
 $(eval $(call hs_export,$(MO)/train-mnist.c,TrainMNIST))
+$(eval $(call hs_export,$(MO)/train-lm.c,TrainLM))
 endif
-metal-export: $(MO)/train-mnist.c
+metal-export: $(MO)/train-mnist.c $(MO)/train-lm.c
 .PHONY: metal-training
 metal-training: $(MO)/train-mnist
 $(MP)/train-mnist.o: $(MO)/train-mnist.c $(STORAGE_H) native/training_io.h native/mnist.h native/clock.h $(MP)/config
 	$(METAL_CC) $(METAL_FLAGS) $(foreach h,$(filter %.h,$^),-include $(h)) -c $< -o $@
-$(MP)/training-source.h: native/metal_training.metal mk/metal.mk
+$(MP)/training-source.h: native/metal_training.metal native/training_matmul.h mk/metal.mk
 	@mkdir -p $(@D)
-	$(PYTHON) -c 'import json,sys; print("#define MT_TRAINING_SOURCE " + json.dumps(open(sys.argv[1]).read()))' $< > $@.tmp
+	$(PYTHON) -c 'import json,sys; print("#define MT_TRAINING_SOURCE " + json.dumps("\n".join(open(p).read() for p in sys.argv[1:])))' $(filter %.metal %.h,$^) > $@.tmp
 	mv $@.tmp $@
 $(MP)/metal-training-runtime.o: native/metal_training_runtime.m native/metal_training.h native/storage.h native/training_silu_index.h $(MP)/training-source.h $(MP)/config
 	$(METAL_CC) -arch arm64 -O3 -Wall -Wextra -fobjc-arc -include $(MP)/training-source.h -c $< -o $@
-$(MP)/metal-training.o: native/metal_training.m native/metal_training.h native/training_io.h native/storage.h native/clock.h $(MP)/config
+$(MP)/metal-training.o: native/metal_training.m native/metal_training.h native/training_matmul.h native/training_io.h native/storage.h native/clock.h $(MP)/config
 	$(METAL_CC) -arch arm64 -O3 -Wall -Wextra -fobjc-arc -c $< -o $@
 TRAIN_NATIVE := $(addprefix $(MP)/,storage.o session.o kernels.o training_io.o mnist.o)
 $(TRAIN_NATIVE): $(MP)/%.o: native/%.c $(MP)/config
 	$(METAL_CC) $(METAL_FLAGS) -ffp-contract=off -DMT_TRAIN_METAL -MMD -MP -c $< -o $@
-TRAIN_OBJECTS := $(MP)/train-mnist.o $(TRAIN_NATIVE) $(MP)/clock.o $(MP)/metal-training.o $(MP)/metal-training-runtime.o $(METAL_RTS)
+TRAIN_COMMON := $(MP)/session.o $(MP)/kernels.o $(MP)/training_io.o $(MP)/clock.o $(MP)/metal-training.o $(MP)/metal-training-runtime.o $(METAL_RTS)
+TRAIN_OBJECTS := $(MP)/train-mnist.o $(MP)/storage.o $(MP)/mnist.o $(TRAIN_COMMON)
 .PHONY: metal-training-finite
 metal-training-finite: metal-training $(MO)/train-mnist-scalar-check
 $(MP)/storage-scalar-check.o: native/storage.c $(MP)/config
@@ -135,5 +137,18 @@ $(MO)/train-mnist $(MO)/train-mnist-scalar-check $(MO)/train-mnist-gather $(MO)/
 .PHONY: metal-training-check
 metal-training-check: $(MP)/metal-training-test
 	./$<
-$(MP)/metal-training-test: tools/metal_training_test.m $(MP)/metal-training-runtime.o native/storage.c native/session.c native/storage.h native/session.h native/metal_training.h native/training_silu_index.h
+$(MP)/metal-training-test: tools/metal_training_test.m native/test-training-matmul.h $(MP)/metal-training-runtime.o native/storage.c native/session.c native/storage.h native/session.h native/metal_training.h native/training_silu_index.h
 	$(METAL_CC) -arch arm64 -O3 -Wall -Wextra -ffp-contract=off -fobjc-arc -Inative $(filter %.m %.c %.o,$^) -framework Foundation -framework Metal -lm -o $@
+
+# Isolate the generic matrix dispatch from MNIST and the standalone CPU oracle.
+.PHONY: metal-training-lm
+metal-training-lm: $(MO)/train-lm
+$(MP)/train-lm.o: $(MO)/train-lm.c $(STORAGE_H) native/training_io.h native/lm.h native/clock.h $(MP)/config
+	$(METAL_CC) $(METAL_FLAGS) $(foreach h,$(filter %.h,$^),-include $(h)) -c $< -o $@
+$(MP)/lm-storage.o: native/storage.c $(MP)/config
+	$(METAL_CC) $(METAL_FLAGS) -ffp-contract=off -DMT_TRAIN_METAL -DMT_TRAIN_LM -MMD -MP -c $< -o $@
+$(MP)/lm.o: native/lm.c $(MP)/config
+	$(TOKENIZER_PKG) --exists icu-uc
+	$(METAL_CC) $(METAL_FLAGS) $(shell $(TOKENIZER_PKG) --cflags icu-uc) -MMD -MP -c $< -o $@
+$(MO)/train-lm: $(MP)/train-lm.o $(MP)/lm-storage.o $(MP)/lm.o $(TRAIN_COMMON)
+	$(METAL_CC) $(METAL_FLAGS) $^ $(shell $(TOKENIZER_PKG) --libs icu-uc) -framework Foundation -framework Metal -lm -o $@
