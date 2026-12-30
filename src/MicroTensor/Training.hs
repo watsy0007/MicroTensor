@@ -193,18 +193,18 @@ foreign import ccall "mt_training_arena_free" arenaFree :: Ptr Float -> IO ()
 sessionBuffers enabled inputs layout plan action =
     if enabled == 0
         then buffers inputs $ \batch -> buffers layout $ \a -> buffers layout $ \b ->
-             S.withBuffer 1 $ \out -> action batch a b out Nothing Nothing
+             S.withBuffer 1 $ \out -> S.withBuffer space $ \work -> action batch a b out work
         else if not (validFloatCapacity total) then error "training arena overflow"
         else bracket (arenaAlloc (fromInteger total)) arenaFree $ \base -> do
             unless (base /= nullPtr) (error "training arena allocation failed")
             slices base sizes $ \bs ->
                 let (batch,rest) = splitAt (length inputs) bs
                     (a,more) = splitAt (length layout) rest
-                    (b,[out,wa,wb]) = splitAt (length layout) more
-                in action batch a b out (Just wa) (Just wb)
+                    (b,[out,work]) = splitAt (length layout) more
+                in action batch a b out work
   where
     space = max 1 (S.arenaElements plan)
-    sizes = map (T.numel . snd) (inputs ++ layout ++ layout) ++ [1,space,space]
+    sizes = map (T.numel . snd) (inputs ++ layout ++ layout) ++ [1,space]
     padded n = ((toInteger n + 63) `div` 64) * 64
     total = sum (map padded sizes)
     slices _ [] f = f []
@@ -217,7 +217,7 @@ withSession (Program ps inputs aux spec original phases adaptive mode) initial a
     Right ws -> do
         enabled <- arenaEnabled
         let plan = if enabled == 0 then original else alignWorkspace original
-        sessionBuffers enabled inputs layout plan $ \batch a b out wa wb -> do
+        sessionBuffers enabled inputs layout plan $ \batch a b out work -> do
             -- Both allocators zero all slots, including bias corrections.
             zipWithM_ S.writeBuffer (take (length ps) a) ws
             let fast = adaptive /= Nothing
@@ -228,7 +228,13 @@ withSession (Program ps inputs aux spec original phases adaptive mode) initial a
             (dispatch,checked) <- if enabled == 0 then return (gen,Nothing)
                 else Metal.prepare plan phases (if mode == Direct then adaptive else Nothing) gen
             let prepare workspace src dst = S.withFixedOutputsIn workspace dispatch direct plan (zip [0..] (src ++ batch)) (out:dst)
-            prepare wa a b $ \sa -> prepare wb b a $ \sb -> do
+            -- advance holds the state lock through execution and finite checks.
+            -- Both bindings pin scratch for their entire nested lifetimes, so
+            -- give the second binding its own lock over the same private range.
+            let size = S.capacity work
+            ptr <- S.withPtr work size return
+            S.withBufferAt ptr size $ \alias ->
+              prepare (Just work) a b $ \sa -> prepare (Just alias) b a $ \sb -> do
                 let counts = [n | (_,_,n) <- phases]
                     valid dst = case checked of
                         Just result -> result

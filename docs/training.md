@@ -31,7 +31,7 @@ program = compileSGD 0.25 weights inputs loss
 - The diagnostic valueAndGrad compiles a fresh multi-output plan per call.
   Use compile or compileSGD once for training. It lowers the loss once, uses a single
   reverse traversal, and appends simultaneous updates to the same graph.
-  The session prepares two fixed bindings of that plan. Each has its own
+  The session prepares two fixed bindings of that plan. They share one
   workspace. A step returns the pre-update loss and commits by swapping banks
   after checking the loss, proposed parameters and optimizer state for finiteness.
   This costs an extra scan. Initial values are checked for size only.
@@ -224,7 +224,7 @@ inserted. Timing follows the final schedule.
   schedule position. Aliases extend their root's lifetime. Outputs survive
   until readback. `arena_bytes` is the actual first-fit allocation per plan.
 - `bank_bytes` covers one set of parameters and slots. Session payload
-  includes two banks, two arenas, both result scratch buffers, duplicated
+  includes two banks, one arena, both result scratch buffers, duplicated
   literal inputs, the private input batch and scalar loss buffer. It excludes
   caller buffers, dataset, interpreter stacks, descriptors and runtime heap.
   Use process RSS for the overall footprint.
@@ -592,7 +592,7 @@ python3 -u tools/compare-metal-training.py --forward-tile
 ### M13.2 shared training session
 
 Set `MT_TRAIN_ARENA=1` to pack the private batch, both banks of weights
-and optimizer slots, loss and both plan workspaces into one allocation.
+and optimizer slots, loss and the shared plan workspace into one allocation.
 On macOS the allocation is a shared Metal buffer. On Linux a 256-byte
 aligned CPU allocation exercises the same layout. The compiler's slot
 reuse and relative slice offsets are preserved. Each physical workspace
@@ -1463,7 +1463,7 @@ For individual profiles use the following command in Docker.
 The profiler times plan compilation separately from initialization and
 reports static, unpadded FP32 storage estimates. The arena size applies
 to one workspace. The session estimate includes both parameter banks and
-workspaces, excluding interpreter heap, descriptors and the corpus.
+one workspace, excluding interpreter heap, descriptors and the corpus.
 Each profiled invocation warms up for 50 updates, including after resume.
 The phase counters include batch gathering, binding, forward, backward,
 optimizer, output copies, finite checks and remaining command scheduling
@@ -1519,3 +1519,33 @@ The bell rang once. When the tide came in
 
 CPU was faster in this eight-token prefill and eight-token decode test.
 Use these rates as a baseline for this model and workload only.
+
+
+# M15 · Scalable Training & Metal Backend
+
+### M15.1 Shared training workspace
+
+The session lock serializes updates, including profiling and finite checks.
+The two prepared bindings can therefore reuse one temporary workspace in
+both the default and packed layouts. The parameter and optimizer banks
+remain separate so a failed update leaves the current state intact.
+Any future asynchronous backend must finish using the workspace before
+the next update can reuse it.
+
+For the M14 character model, the unpadded session estimate drops from
+1,246,756 to 875,932 bytes (29.7%). This saves one 370,824-byte workspace.
+The estimate excludes alignment padding and does not measure process RSS.
+
+Run `make test-training test-lm check-m14` serially in Docker. To check the
+packed Metal path, run `make metal-export` in Docker, then run these commands
+on macOS with the MNIST files in `models/mnist`.
+
+```sh
+make metal-training-check && make metal-training &&
+python3 -u tools/compare-metal-training.py --single
+```
+
+This checks the MNIST backend. Transformer training still runs on CPU.
+The next steps are to benchmark larger training shapes and compare Metal
+training kernels against the CPU reference before integrating them into
+the Transformer training loop.

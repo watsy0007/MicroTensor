@@ -1,5 +1,6 @@
 module TestTraining where
 import qualified Compiler.Plan as P
+import qualified Compiler.Training as Stats
 import qualified Tensor as T
 import qualified TestClassification
 import qualified TestFunctionalAttention
@@ -140,7 +141,14 @@ main = do
             g <- T.graphSize
             c <- T.mul a b
             return ([c],[f,g])
-    unless (snd (ok marked) == [(2,2,2),(2,1,0),(1,1,1)]) (error "phase remap")
+    -- One two-float bank per direction, two two-float result buffers,
+    -- one scalar loss and a single workspace shared by both bindings.
+    let (plan,phases) = ok marked
+        payload = Stats.inspect [[2]] [] [] plan phases
+        expected = 2*(8+8) + 4 + 4*toInteger (S.arenaElements plan)
+    unless (lookup "session_payload_bytes" payload == Just expected)
+        (error "incorrect shared workspace accounting")
+    unless (phases == [(2,2,2),(2,1,0),(1,1,1)]) (error "phase remap")
     let stats = inspect program
         metric k = case lookup k stats of
             Just v -> v

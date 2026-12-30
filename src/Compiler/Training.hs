@@ -13,7 +13,7 @@ inspect ps inputs aux (Plan arena tasks env outputs _) phases =
      ("bank_bytes",bank),("batch_bytes",batch),("arena_bytes",space),
      ("peak_live_bytes",maximum live),("materialized_bytes",sum (map bytes commands)),
      ("output_bytes",4*elements (map shape outputs)),
-     ("session_payload_bytes",2*(bank+space+scratch+constants)+batch+4)]
+     ("session_payload_bytes",2*(bank+scratch+constants)+space+batch+4)]
      ++ perPhase ["forward","backward","optimizer"] phases commands
   where
     elements = sum . map (toInteger . numel)
