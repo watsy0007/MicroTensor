@@ -1,5 +1,6 @@
-module Llama (Config(..), LayerWeights(..), ModelWeights(..), validateConfig,
+module Llama (Config(..), LayerWeights(..), ModelWeights(..), checkConfig, validateConfig,
     block, hiddenStates, hiddenFrom, forward) where
+import Control.Monad (unless)
 import Tensor hiding (embedding)
 import NN
 import Attention
@@ -19,12 +20,17 @@ data ModelWeights = ModelWeights
     , finalNorm :: Tensor, outputWeight :: Tensor }
 
 validateConfig :: Config -> Graph ()
-validateConfig c = do
+validateConfig c = either failGraph return (checkConfig c)
+
+-- Share geometry checks with the functional training model before allocation.
+checkConfig :: Config -> Either String ()
+checkConfig c = do
+    let require condition message = unless condition (Left message)
     let m = modelDim c; h = queryHeads c; j = kvHeads c
-    check (all (>0) [m,hiddenDim c,layerCount c,h,j,vocabSize c,contextLength c]) "llama: nonpositive configuration"
-    check (m `mod` h == 0 && h `mod` j == 0 && even (m `div` h)) "llama: invalid heads"
-    check (normEps c > 0 && not (isInfinite (normEps c)) && ropeBase c > 0 && not (isInfinite (ropeBase c))) "llama: invalid epsilon or rope base"
-    check (all validShape [[m,m],[hiddenDim c,m],[vocabSize c,m],[contextLength c,m]]) "llama: overflowing configuration"
+    require (all (>0) [m,hiddenDim c,layerCount c,h,j,vocabSize c,contextLength c]) "llama: nonpositive configuration"
+    require (m `mod` h == 0 && h `mod` j == 0 && even (m `div` h)) "llama: invalid heads"
+    require (normEps c > 0 && not (isInfinite (normEps c)) && ropeBase c > 0 && not (isInfinite (ropeBase c))) "llama: invalid epsilon or rope base"
+    require (all validShape [[m,m],[hiddenDim c,m],[vocabSize c,m],[contextLength c,m]]) "llama: overflowing configuration"
 
 validateLayer :: Config -> LayerWeights -> Graph ()
 validateLayer c w = do

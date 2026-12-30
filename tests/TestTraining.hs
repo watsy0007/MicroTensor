@@ -3,6 +3,7 @@ import qualified Compiler.Plan as P
 import qualified Tensor as T
 import qualified TestClassification
 import qualified TestFunctionalAttention
+import qualified TestTinyTransformer
 import qualified TestOptimizer
 import qualified StorageCPU as S
 import qualified Runtime.Plan as R
@@ -216,5 +217,6 @@ main = do
     ok native `seq` putStrLn "Buffer batch PASS"
     TestClassification.run
     TestFunctionalAttention.run
+    TestTinyTransformer.run
     TestOptimizer.run
     putStrLn "Training PASS"

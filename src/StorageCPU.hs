@@ -15,7 +15,8 @@ import Control.Concurrent.MVar (MVar, newMVar, withMVar, modifyMVar_)
 import Data.List (sort, sortBy, group)
 import Foreign.Marshal.Array (mallocArray, withArray, pokeArray, peekArray, advancePtr, copyArray)
 import Foreign.Marshal.Alloc (free)
-import Control.Exception (bracket, Exception, catch, throwIO)
+import Control.Exception (bracket, Exception, catch, throwIO, mask_)
+import Data.IORef (newIORef, readIORef, modifyIORef')
 import Control.Monad (unless)
 
 foreign import ccall "mt_fill" cFill :: Ptr Float -> Int64 -> Float -> IO ()
@@ -79,7 +80,6 @@ i64 :: Int -> Int64
 i64 = fromIntegral
 at i xs = case findIndex i xs of Just x -> x; Nothing -> error "invalid indexed plan reference"
 get i xs = case lookup i xs of Just x -> x; Nothing -> error "invalid plan reference"
-withInts xs = withArray (map i64 xs)
 -- Postorder instruction stream consumed by the native fused interpreter.
 -- Keep opcode numbers and instruction widths synchronized with the native ABI.
 encode env s e = case e of
@@ -203,7 +203,13 @@ profileFixed now counts = runFixedUsing (timed now counts)
 withWorkspace Nothing n = bracket (mallocArray n) free
 withWorkspace (Just b) n = withPtr b n
 
-prepareStorage workspace bound gen mode plan@(Plan n ts env out _) bindings action = withWorkspace workspace (max 1 n) $ \arena ->
+-- One cleanup scope for all command descriptors and constants. A nested
+-- bracket per array exhausts the MicroHs native stack on Transformer graphs.
+prepareStorage workspace bound gen mode plan bindings action =
+    bracket (newIORef []) (\owned -> readIORef owned >>= sequence_) $ \owned ->
+        prepareCommands owned workspace bound gen mode plan bindings action
+
+prepareCommands owned workspace bound gen mode plan@(Plan n ts env out _) bindings action = withWorkspace workspace (max 1 n) $ \arena ->
     bracket (mallocArray (maximum (map (numel . shape) out))) free $ \result ->
     inputs ts [] $ \roots ->
     let buffers = index (reverse roots)
@@ -225,11 +231,20 @@ prepareStorage workspace bound gen mode plan@(Plan n ts env out _) bindings acti
        prepare ptr table ts [] $ \commands ->
            bracket (newMVar (Just (roots,commands,result,cs))) (\v -> modifyMVar_ v (\_ -> return Nothing)) (action . Session plan)
   where
+    allocate size = mask_ $ do
+        p <- mallocArray size
+        modifyIORef' owned (free p:)
+        return p
+    withInts xs f = do
+        p <- allocate (length xs)
+        pokeArray p (map i64 xs)
+        f p
     -- Allocation prepends views in reverse emission order. Keep the list
     -- unchanged for the generated-kernel callback.
     views = index (reverse env)
     inputs [] acc k = k acc
-    inputs ((Plain (Node i s (Input xs)),_):rest) acc k = bracket (mallocArray (numel s)) free $ \p -> do
+    inputs ((Plain (Node i s (Input xs)),_):rest) acc k = do
+        p <- allocate (numel s)
         pokeArray p xs
         inputs rest ((i,p):acc) k
     inputs ((Plain (Node i s (External key)),_):rest) acc k = case lookup key bindings of
@@ -238,7 +253,8 @@ prepareStorage workspace bound gen mode plan@(Plan n ts env out _) bindings acti
         Just b | mode == 2 -> do
             p <- withPtr b (numel s) return
             inputs rest ((i,p):acc) k
-        Just b -> bracket (mallocArray (numel s)) free $ \p -> do
+        Just b -> do
+            p <- allocate (numel s)
             withPtr b (numel s) $ \src -> copyArray p src (numel s)
             inputs rest ((i,p):acc) k
     inputs (_:rest) acc k = inputs rest acc k
@@ -275,7 +291,7 @@ prepareStorage workspace bound gen mode plan@(Plan n ts env out _) bindings acti
             case generated of
                 Just cmd -> next cmd
                 Nothing -> let code=encode views s e; len=length code `div` (length s+2) in
-                    withInts s $ \ds -> withInts code $ \cs -> bracket (mallocArray len) free $ \stack -> next (cFuse p table count rank ds cs (i64 len) stack)
+                    withInts s $ \ds -> withInts code $ \cs -> allocate len >>= \stack -> next (cFuse p table count rank ds cs (i64 len) stack)
         Reduced _ _ _ _ _ -> required
         RowFused _ _ _ _ _ _ _ -> required
         Plain (Node _ _ op) -> case op of

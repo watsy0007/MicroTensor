@@ -1276,3 +1276,45 @@ residual connection in the enclosing block.
 Run `make test-training` for batched parity against Attention.selfAttention,
 forward and backward causality, finite differences for all four projections
 and the input, and a native CPU SGD check.
+
+## M14.4 · Tiny Transformer
+
+```haskell
+import MicroTensor.Transformer
+import MicroTensor.NN (crossEntropy)
+import MicroTensor.Training
+
+cfg = Config { modelDim = 8, hiddenDim = 12, layerCount = 2
+             , queryHeads = 2, kvHeads = 1, vocabSize = 7
+             , contextLength = 4, normEps = 1e-5, ropeBase = 10000 }
+
+logits get = transformer cfg get (get "tokens")
+loss get = crossEntropy (logits get) (get "labels")
+
+setup = do
+    weights <- schema cfg
+    initial <- initialize cfg 42
+    let inputs = [("tokens",[2,4]),("labels",[2,4,7])]
+    program <- compile (AdamW 0.005 0.9 0.999 1e-8 0.01) weights inputs loss
+    return (program,initial)
+```
+
+`transformer` takes [batch,time] token IDs and returns [batch,time,vocabulary]
+logits for every position. Time may be shorter than the configured context.
+Each compiled program has a fixed batch and sequence length. The caller
+supplies dense next-token labels. No shifting happens inside the model.
+
+The decoder reuses Llama.Config, GGUF.Architecture.expectedWeights and
+Model.Transformer.transformerPlan. Each block applies pre-RMSNorm, causal
+attention and a residual, then pre-RMSNorm, SwiGLU and another residual.
+After the final RMSNorm the vocabulary projection reuses token_embd.weight.
+The schema contains two global parameters and nine per layer.
+`initialize` draws Xavier-uniform matrices from one seeded stream in schema
+order and sets every normalization scale to one. Use the same configuration
+and vocabulary when restoring a training checkpoint. Include both in the
+checkpoint tag since head geometry can change without changing tensor sizes.
+
+`make test-training` compares two sequences against the original Llama
+graph before and after eight AdamW steps, checks gradients for all 20
+parameter tensors and compares the complete step-eight checkpoint against
+a run resumed at step three. The fixture uses one fixed synthetic batch.
