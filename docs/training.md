@@ -1549,3 +1549,50 @@ This checks the MNIST backend. Transformer training still runs on CPU.
 The next steps are to benchmark larger training shapes and compare Metal
 training kernels against the CPU reference before integrating them into
 the Transformer training loop.
+
+### M15.2 CPU training scale sweep
+
+Choose a fixed shape with `--preset`. Omitting it selects `tiny` and preserves
+the M14 checkpoint bytes and `char-lm-v1` tag. Other shapes use a
+`char-lm-v2` tag with the preset name. Use the same preset to resume.
+The exporter detects the preset and verifies logits across its full context.
+
+| Preset | Batch | Context | Model width | FFN width | Layers | Parameters on The Bell |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| tiny | 2 | 16 | 32 | 64 | 2 | 19,808 |
+| wide | 2 | 16 | 64 | 128 | 2 | 76,480 |
+| deep | 2 | 16 | 32 | 64 | 4 | 38,368 |
+| long | 2 | 64 | 32 | 64 | 2 | 19,808 |
+| batch | 8 | 16 | 32 | 64 | 2 | 19,808 |
+
+All presets use four query heads and two KV heads. Use a corpus with at
+least two symbols and at least 10 × (batch × context + 1) code points.
+Validation uses complete batches, so the train/validation boundary can
+change across presets. Compare throughput and storage across runs.
+The validation losses need different interpretation when the split changes.
+
+```sh
+make test-lm test-lm-export
+make bench-lm
+./build/train-lm examples/the-bell.txt 100 --preset long --save build/long.ckpt
+./build/train-lm examples/the-bell.txt 200 --preset long --resume build/long.ckpt --save build/long.ckpt
+./build/export-lm build/long.ckpt build/long.gguf
+```
+
+The sweep runs each shape serially on CPU for one profiled and three
+ordinary 100-step runs. All four checkpoints must match byte for byte.
+The median step time and throughput use steps 51–100 of the ordinary runs,
+excluding validation and checkpoint writes. The JSON report at
+`build/lm-scale.json` includes each trial time, the profiled compile time
+and phase breakdown, plan statistics and checkpoint SHA-256. Arena and
+session sizes are unpadded FP32 bytes.
+
+The first Linux ARM64 run with MicroHs 0.18.8.0 gave these results.
+
+| Preset | Arena bytes | Session bytes | µs/step | Tokens/s |
+| --- | ---: | ---: | ---: | ---: |
+| tiny | 370,824 | 875,932 | 743.4 | 43,045 |
+| wide | 1,289,872 | 3,208,356 | 1,280.6 | 24,988 |
+| deep | 690,824 | 1,649,692 | 1,383.2 | 23,135 |
+| long | 2,128,392 | 2,722,204 | 4,226.9 | 30,282 |
+| batch | 1,149,576 | 1,669,660 | 2,398.7 | 53,362 |

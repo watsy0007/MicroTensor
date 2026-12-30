@@ -23,10 +23,15 @@ foreign import ccall "mt_lm_char" codepoint :: Ptr () -> Int64 -> IO Int64
 foreign import ccall "mt_lm_batch" gather :: Ptr () -> Int64 -> Int64 -> Ptr Float -> Ptr Float -> IO Int64
 foreign import ccall "mt455_now_ns" now :: IO Int64
 
-batch, width, count :: Int
-batch = 2
-width = 16
-count = batch*width
+-- Vary one scale axis at a time. The default retains the M14 tag.
+presets :: Int -> [(String,(Int,Config))]
+presets vocab =
+    let tiny = Config 32 64 2 4 2 vocab 16 1e-5 10000
+    in [("tiny",(2,tiny)),
+        ("wide",(2,tiny { modelDim = 64, hiddenDim = 128 })),
+        ("deep",(2,tiny { layerCount = 4 })),
+        ("long",(2,tiny { contextLength = 64 })),
+        ("batch",(8,tiny))]
 
 objective :: Config -> Loss
 objective cfg get = share (transformer cfg get (get "tokens")) $ \logits ->
@@ -38,9 +43,10 @@ report s = putStrLn s >> hFlush stdout
 
 -- Compile one forward plan per snapshot. Validation windows cover each
 -- held-out transition exactly once and never advance the training session.
-validate cfg fields session load batches x y n = do
+validate batch cfg fields session load batches x y n = do
     weights <- parameters session
-    let plan = S.compileMany $ do
+    let width = contextLength cfg
+        plan = S.compileMany $ do
             tokens <- external [batch,width] 0
             labels <- external [batch,width,vocabSize cfg] 1
             let get "tokens" = Ref tokens
@@ -61,16 +67,18 @@ validate cfg fields session load batches x y n = do
         unless (loss >= 0 && not (isInfinite loss)) (error "invalid validation loss")
         report ("step=" ++ show n ++ " val_loss=" ++ show loss ++ " val_ppl=" ++ show (exp loss))
 
-setup :: Int -> (Config,Schema,Program)
-setup vocab =
-    let cfg = Config 32 64 2 4 2 vocab width 1e-5 10000
+setup :: Int -> Config -> (Schema,Program)
+setup batch cfg =
+    let width = contextLength cfg
+        vocab = vocabSize cfg
         fields = require (schema cfg)
         inputs = [("tokens",[batch,width]),("labels",[batch,width,vocab])]
         rule = AdamW 0.003 0.9 0.999 1e-8 0.01
-    in (cfg,fields,require (compile rule fields inputs (objective cfg)))
+    in (fields,require (compile rule fields inputs (objective cfg)))
 
-checkpointTag :: Config -> Int -> [Int64] -> [Int64] -> String
-checkpointTag cfg seed info alphabet = "char-lm-v1:" ++ show (cfg,seed,info,alphabet)
+checkpointTag :: String -> Config -> Int -> [Int64] -> [Int64] -> String
+checkpointTag name cfg seed info alphabet = prefix ++ show (cfg,seed,info,alphabet)
+  where prefix = if name == "tiny" then "char-lm-v1:" else "char-lm-v2:" ++ name ++ ":"
 
 -- Force the plan before reporting startup time. The static metrics walk
 -- the unpadded plan separately and are excluded from all step timings.
@@ -97,19 +105,24 @@ profileBlock load s buffers indices = do
             total `seq` sum (map snd sums) `seq` return (total,sums)
     foldM measure (0,[]) indices
 
-train profile corpus output resume target seed info x y = do
+train profile name batch cfg corpus output resume target seed info x y = do
     let [v,split,batches,hash] = info
         vocab = fromIntegral v
-        (cfg,fields,program) = setup vocab
+        count = batch * contextLength cfg
+        (fields,program) = setup batch cfg
         load i = S.withPtr x count $ \px -> S.withPtr y (count*vocab) $ \py -> do
             ok <- gather corpus i (fromIntegral seed) px py
             unless (ok == 1) (error "LM batch bounds")
     alphabet <- mapM (codepoint corpus) [0..v-1]
-    let tag = checkpointTag cfg seed info alphabet
+    let tag = checkpointTag name cfg seed info alphabet
     report ("vocab=" ++ show v ++ " train_chars=" ++ show split ++
             " val_tokens=" ++ show (batches*fromIntegral count) ++ " seed=" ++ show seed ++
             " corpus_id=" ++ show hash)
-    when profile (describe program)
+    when profile $ do
+        report ("preset=" ++ name ++ " batch=" ++ show batch ++ " context=" ++ show (contextLength cfg) ++
+                " dim=" ++ show (modelDim cfg) ++ " hidden=" ++ show (hiddenDim cfg) ++
+                " layers=" ++ show (layerCount cfg))
+        describe program
     result <- withSession program (require (initialize cfg seed)) $ \s -> do
         start <- case resume of
             Nothing -> return 0
@@ -120,7 +133,7 @@ train profile corpus output resume target seed info x y = do
                 return n
         when (profile && target-start <= 50) (error "profile requires more than 50 updates")
         let buffers = [("tokens",x),("labels",y)]
-            evaluate = validate cfg fields s load batches x y
+            evaluate = validate batch cfg fields s load batches x y
             update acc i = do
                 load i
                 loss <- stepBuffers s buffers
@@ -154,18 +167,19 @@ train profile corpus output resume target seed info x y = do
         loop start
     require result `seq` return ()
 
-usage = "usage: train-lm [--profile] CORPUS STEPS --save FILE [--resume FILE] [--seed N]"
+usage = "usage: train-lm [--profile] CORPUS STEPS --save FILE [--resume FILE] [--seed N] [--preset tiny|wide|deep|long|batch]"
 number s = case reads s :: [(Integer,String)] of
     [(i,"")] | i >= 0 && i <= 2147483646 -> fromInteger i
     _ -> error usage
 
-options dst src seed [] = case dst of
-    Just file | not (null file) -> (file,src,maybe 42 id seed)
+options dst src seed preset [] = case dst of
+    Just file | not (null file) -> (file,src,maybe 42 id seed,maybe "tiny" id preset)
     _ -> error usage
-options Nothing src seed ("--save":file:rest) = options (Just file) src seed rest
-options dst Nothing seed ("--resume":file:rest) = options dst (Just file) seed rest
-options dst src Nothing ("--seed":n:rest) = options dst src (Just (number n)) rest
-options _ _ _ _ = error usage
+options Nothing src seed p ("--save":file:rest) = options (Just file) src seed p rest
+options dst Nothing seed p ("--resume":file:rest) = options dst (Just file) seed p rest
+options dst src Nothing p ("--seed":n:rest) = options dst src (Just (number n)) p rest
+options dst src seed Nothing ("--preset":p:rest) = options dst src seed (Just p) rest
+options _ _ _ _ _ = error usage
 
 main :: IO ()
 main = do
@@ -175,12 +189,17 @@ main = do
             _ -> (False,argv)
     case args of
         path:steps:rest | number steps > (0::Int64) -> do
-            let (output,resume,seed) = options Nothing Nothing Nothing rest
+            let (output,resume,seed,name) = options Nothing Nothing Nothing Nothing rest
+                (batch,base) = maybe (error usage) id (lookup name (presets 0))
+                width = contextLength base
+                count = batch*width
             withCString path $ \src -> withCString output $ \dst -> allocaArray 4 $ \meta ->
                 bracket (openCorpus src dst (fromIntegral batch) (fromIntegral width) meta) closeCorpus $ \corpus -> do
                     unless (corpus /= nullPtr)
-                        (error "expected UTF-8 corpus with >=330 characters, >=2 symbols and distinct output")
+                        (error ("expected UTF-8 corpus with >=" ++ show (10*(count+1)) ++ " characters, >=2 symbols and distinct output"))
                     info <- peekArray 4 meta
-                    S.withBuffer count $ \x -> S.withBuffer (count*fromIntegral (head info)) $ \y ->
-                        train profile corpus output resume (number steps) seed info x y
+                    let vocab = fromIntegral (head info)
+                        cfg = base { vocabSize = vocab }
+                    S.withBuffer count $ \x -> S.withBuffer (count*vocab) $ \y ->
+                        train profile name batch cfg corpus output resume (number steps) seed info x y
         _ -> error usage

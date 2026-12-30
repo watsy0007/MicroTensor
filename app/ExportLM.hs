@@ -1,4 +1,4 @@
--- Export a char-lm-v1 checkpoint using the training loader, then verify the
+-- Export a character LM checkpoint using the training loader, then verify the
 -- temporary GGUF with the production CPU decoder before publishing it.
 module ExportLM where
 
@@ -49,11 +49,14 @@ readTag path = withReader path $ \r -> do
                 unless (v >= 2 && v == fromIntegral (length codes) && all valid codes &&
                         and (zipWith (<) sorted (tail sorted)) && toInteger v*32*4 <= fileSize r)
                     (error "invalid character vocabulary")
-                let (cfg,fields,program) = LM.setup (length codes)
-                unless (tag == LM.checkpointTag cfg seed info codes) (error "unsupported LM configuration")
-                return (cfg,fields,program,tag,map (chr . fromIntegral) codes)
+                case [(batch,cfg) | (name,(batch,cfg)) <- LM.presets (length codes),
+                                    tag == LM.checkpointTag name cfg seed info codes] of
+                    [(batch,cfg)] -> do
+                        let (fields,program) = LM.setup batch cfg
+                        return (cfg,fields,program,tag,map (chr . fromIntegral) codes)
+                    _ -> error "unsupported LM configuration"
             _ -> error "invalid character LM metadata"
-        _ -> error "expected char-lm-v1 checkpoint"
+        _ -> error "expected character LM checkpoint"
 
 snapshot path = do
     (cfg,fields,program,tag,alphabet) <- readTag path

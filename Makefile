@@ -84,3 +84,7 @@ test-lm-export: build/train-lm build/export-lm build/generate-gguf
 .PHONY: check-m14
 check-m14: build/train-lm build/export-lm build/generate-gguf build/validate-runtime
 	$(PYTHON) tools/accept-m14.py
+
+.PHONY: bench-lm
+bench-lm: build/train-lm
+	$(PYTHON) tools/bench-lm.py

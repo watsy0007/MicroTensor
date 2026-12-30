@@ -96,7 +96,28 @@ def training(root):
     print("Character LM loss, validation and 37 -> 120 checkpoint BITWISE PASS")
 
 
+def presets(root):
+    corpus = Path("examples/the-bell.txt")
+    direct, split = root / "full", root / "partial"
+    run(corpus, 3, direct)
+    run(corpus, 3, split, "--preset", "tiny")
+    assert direct.read_bytes() == split.read_bytes()
+    for name in ("wide", "deep", "long", "batch"):
+        args = ("--preset", name)
+        run(corpus, 3, direct, *args)
+        run(corpus, 1, split, *args)
+        before = split.read_bytes()
+        run(corpus, 3, split, "--resume", split, fail=True)
+        assert split.read_bytes() == before
+        run(corpus, 3, split, *args, "--resume", split, arena="1")
+        assert direct.read_bytes() == split.read_bytes(), name
+    run(corpus, 1, split, "--preset", "unknown", fail=True)
+    run(corpus, 1, split, "--preset", "tiny", "--preset", "wide", fail=True)
+    print("LM presets, incompatible resume and packed restart BITWISE PASS")
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         batches(Path(directory))
         training(Path(directory))
+        presets(Path(directory))
