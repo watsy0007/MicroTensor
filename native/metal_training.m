@@ -39,6 +39,7 @@ static void reportTimes(void) {
 // A session owns its buffer until MicroHs closes all borrowed handles.
 @interface MTSessionArena : NSObject
 @property(nonatomic, strong) id<MTLBuffer> buffer, invalid;
+@property(nonatomic) BOOL adaptiveGroups;
 @property(nonatomic) uint64_t copies, reductions, elementwise, fused;
 @property(nonatomic) uint64_t products, tiledProducts, batchedProducts, hostProducts, productCommands, productGroups;
 @property(nonatomic) uint64_t forwards, gradients, fullForwards, backwards, updates, steps, commands;
@@ -83,6 +84,8 @@ float *mt_training_arena_alloc(int64_t n) {
         @synchronized ([MTTrainingRuntime class]) {
             prepareRuntime();
             MTSessionArena *session = [MTSessionArena new];
+            const char *group = getenv("MT_TRAIN_GROUP");
+            session.adaptiveGroups = group && !strcmp(group,"adaptive");
             session.buffer = [runtime newArenaWithLength:n * sizeof(float)];
             if (!sessions) sessions = [NSMutableArray new];
             [sessions addObject:session];
@@ -205,8 +208,9 @@ void mt_training_matmul_group(float *const *table, const int64_t *code, int64_t 
     }
 }
 
-// Validation has its own CPU workspace. Only fused training packs
-// the RoPE constants into the shared arena.
+// Validation has its own CPU workspace. In adaptive mode the planner
+// sends all GPU products through mt_training_matmul_group. Individual
+// calls here belong to rejected groups or isolated host products.
 int mt_lm_try_matmul(float *out, const float *a, const float *b, int64_t rank, int64_t k,
                      const int64_t *dims, const int64_t *sa, const int64_t *sb) {
     const char *mode = getenv("MT_TRAIN_MATMUL");
@@ -215,7 +219,7 @@ int mt_lm_try_matmul(float *out, const float *a, const float *b, int64_t rank, i
         @synchronized ([MTTrainingRuntime class]) {
             MTSessionArena *session = owner(out);
             if (!session) return 0;
-            if (rank > MTMatMaxRank || owner(a) != session || owner(b) != session) {
+            if (session.adaptiveGroups || rank > MTMatMaxRank || owner(a) != session || owner(b) != session) {
                 ++session.hostProducts;
                 return 0;
             }

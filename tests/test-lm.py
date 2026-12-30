@@ -76,16 +76,22 @@ def run(path, target, output, *args, fail=False, arena="0", groups=0, profile=Fa
     if groups:
         trace, = [line for line in result.stdout.splitlines() if line.startswith("training.matmul_groups=")]
         lengths = json.loads(trace.split("=")[1])
-        if schedule in ("mixed", "fused"):
+        if schedule in ("mixed", "fused", "adaptive"):
             trace, = [line for line in result.stdout.splitlines() if line.startswith("training.group_ops=")]
             ops = json.loads(trace.split("=")[1])
             layers = (groups-1)//10
-            fused = schedule == "fused"
-            assert len(ops) == (7 if fused else 9)*layers+1
+            fused = schedule != "mixed"
+            adaptive = schedule == "adaptive"
+            count = (7 if fused else 9)*layers + (0 if adaptive else 1)
+            if adaptive and "scale" not in args:
+                count = 0
+            assert len(ops) == count
             assert list(map(len, ops)) == lengths
             assert all(g[0] == g[-1] == 0 and len(g) >= 2 for g in ops)
             expected = ([30*layers+2, 7*layers, layers, 2*layers, 2*layers, 5*layers]
                         if fused else [24*layers+2, 3*layers, layers, 0, 0, 3*layers])
+            if adaptive:
+                expected = [60, 14, 2, 4, 4, 10] if count else [0]*6
             assert [sum(g.count(k) for g in ops) for k in (0,1,2,3,4,7)] == expected
         else:
             assert lengths == [2]*groups, trace
@@ -113,7 +119,7 @@ def training(root):
     assert split.read_bytes() == before
     grouped = root / "grouped"
     timed = run(corpus, 120, grouped, "--resume", split, arena="1", groups=21, profile=True)
-    for mode in ("mixed", "fused"):
+    for mode in ("mixed", "fused", "adaptive"):
         output = root / mode
         replay = run(corpus, 120, output, "--resume", split, arena="1", groups=21, profile=True, schedule=mode)
         assert replay == timed and output.read_bytes() == direct.read_bytes()
@@ -138,7 +144,7 @@ def presets(root):
         run(corpus, 3, split, "--resume", split, "--preset", "wide" if name == "tiny" else "tiny", fail=True)
         assert split.read_bytes() == before
         groups = 41 if name == "deep" else 21
-        for mode in ("mixed", "fused"):
+        for mode in ("mixed", "fused", "adaptive"):
             output = root / mode
             run(corpus, 3, output, *args, "--resume", split, arena="1", groups=groups, schedule=mode)
             assert direct.read_bytes() == output.read_bytes(), name

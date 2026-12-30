@@ -1914,3 +1914,46 @@ losses and checkpoint bytes for all six presets. On scale it rotates CPU,
 fused and tiled modes through three serial 100-step trials, then checks
 resume from step 37 in both directions with CPU. A `fused_over_tiled`
 value above one means the tiled kernel reduced median step time.
+
+### M15.11 Select Metal groups by matrix work
+
+On the M15.10 Mac run, 2×2 tiling improved scale throughput from 13,428
+to 13,734 tokens/s. The full step was 1.023× faster even though the
+standalone FFN weight gradient fell from 164.75 to 49.63 µs of GPU time.
+
+The experimental `MT_TRAIN_GROUP=adaptive` mode uses the fused schedule
+and shared constants. At session setup it sums the matrix multiply-add
+counts in each candidate group, including batch dimensions. A group needs
+at least two products and 2,097,152 total matrix MACs to run on Metal.
+The CPU runs all isolated products and all tasks in smaller groups in
+their original order. The threshold is a fixed heuristic. No timing or
+device calibration occurs during training.
+
+For The Bell, the expected split per step with 2×2 tiling is
+
+| Preset | GPU products | Of which tiled | CPU products | Submissions (tiled → adaptive) |
+| --- | ---: | ---: | ---: | ---: |
+| tiny, wide, long, batch | 0 | 0 | 65 | 18 → 0 |
+| deep | 0 | 0 | 127 | 34 → 0 |
+| scale | 60 | 40 | 5 | 18 → 14 |
+
+Even with zero submissions this mode initializes the Metal runtime and
+uses a shared buffer. CPU remains the default. To try adaptive dispatch,
+set `MT_TRAIN_ARENA=1 MT_TRAIN_MATMUL=1 MT_TRAIN_GROUP=adaptive MT_TRAIN_MATMUL_TILE=2`.
+
+Run `make test-lm`, `make test-training` and `make metal-export` in Docker.
+On the Mac run
+
+```sh
+(set -o pipefail; (
+  make metal-training-check &&
+  make metal-training-lm &&
+  python3 -u tools/compare-metal-lm.py --adaptive
+) 2>&1 | tee build/metal-training-m1511.log)
+```
+
+The comparison checks all six presets and rotates CPU, tiled and adaptive
+through three serial trials on tiny, long and scale. It checks checkpoint
+bytes after 100 steps and after resuming from step 37 in both directions
+with CPU. Ratios above one for `tiled_over_adaptive` and
+`cpu_over_adaptive` indicate a lower median step time for adaptive dispatch.

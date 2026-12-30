@@ -35,7 +35,7 @@ shareLiterals plan@(Plan n tasks env outputs mutable) = do
         bind (Plain (Node i s (Input _)),off) = (Plain (Node i s (External (key i))),off)
         bind t = t
         constants = [(key i,xs) | (Plain (Node i _ (Input xs)),_) <- tasks]
-    if mode == Just "1" && grouped == Just "fused" && null mutable
+    if mode == Just "1" && grouped `elem` [Just "fused",Just "adaptive"] && null mutable
         then return (Plan n (map bind tasks) env outputs mutable,constants)
         else return (plan,[])
 
@@ -46,26 +46,29 @@ withGroups :: Plan -> [(Int,Int,Int)] -> S.Generated -> (S.Generated -> IO a) ->
 withGroups plan phases fallback action = do
     mode <- lookupEnv "MT_TRAIN_MATMUL"
     grouped <- lookupEnv "MT_TRAIN_GROUP"
-    if mode == Just "1" && grouped `elem` [Just "1",Just "mixed",Just "fused"]
-        then schedule (grouped /= Just "1") (grouped == Just "fused") plan phases fallback action
+    if mode == Just "1" && grouped `elem` [Just "1",Just "mixed",Just "fused",Just "adaptive"]
+        then schedule grouped plan phases fallback action
         else action fallback
 
-schedule mixed fused (Plan _ tasks env _ _) phases fallback action =
+schedule grouped (Plan _ tasks env _ _) phases fallback action = do
+    trace <- lookupEnv "MT_TRAIN_TRACE"
+    case trace of
+        Just "1" -> do
+            putStrLn ("training.matmul_groups=" ++ show (map length groups))
+            if mixed then putStrLn ("training.group_ops=" ++ show (map (map opcode) groups))
+                else return ()
+        _ -> return ()
     if null groups then action fallback
     else withArray (map fromIntegral (concat codes)) $ \base -> do
         let select views t dst table = case lookup (tid t) calls of
                 Nothing -> fallback views t dst table
                 Just (_,0) -> return (Just (return ()))
                 Just (off,n) -> return (Just (matmulGroup table (advancePtr base off) (fromIntegral n)))
-        trace <- lookupEnv "MT_TRAIN_TRACE"
-        case trace of
-            Just "1" -> do
-                putStrLn ("training.matmul_groups=" ++ show (map length groups))
-                if mixed then putStrLn ("training.group_ops=" ++ show (map (map opcode) groups))
-                    else return ()
-            _ -> return ()
         action select
   where
+    mixed = grouped /= Just "1"
+    adaptive = grouped == Just "adaptive"
+    fused = grouped == Just "fused" || adaptive
     literals = [i | (Plain (Node i _ (Input _)),_) <- tasks]
     view i = case lookup i env of
         Just v -> v
@@ -103,7 +106,13 @@ schedule mixed fused (Plan _ tasks env _ _) phases fallback action =
     active _ = True
     split [] _ = []
     split ((_,_,n):ps) ts = runs (filter active (take n ts)) ++ split ps (drop n ts)
-    groups = split phases (map fst tasks)
+    -- Count matrix MACs once per candidate group. Rejected groups keep
+    -- the original CPU tasks, including any intervening expressions.
+    macs (Plain (Node _ s (MatMul a _))) =
+        let View _ _ dims _ = view a in toInteger (numel s) * toInteger (last dims)
+    macs _ = 0
+    groups = filter (\ts -> not adaptive || sum (map macs ts) >= 2097152)
+                    (split phases (map fst tasks))
     encode t = case t of
         Plain (Node _ s (MatMul a b)) ->
             let View _ _ dims sa = view a
