@@ -1,6 +1,7 @@
 #import "metal_training.h"
 #include "session.h"
 #include "test-training-matmul.h"
+#include "test-training-ops.h"
 #include <time.h>
 #include "training_silu_index.h"
 #include <math.h>
@@ -178,6 +179,22 @@ static void checkMatmulChain(MTTrainingRuntime *rt) {
     printf("matmul.linear.chain forward dx dw BITWISE PASS\n");
 }
 
+static void checkTrainingOps(MTTrainingRuntime *rt) {
+    float ref[OpCapacity];
+    id<MTLBuffer> arena = [rt newArenaWithLength:sizeof(ref)];
+    fill(ref,OpCapacity,137);
+    memcpy(arena.contents,ref,sizeof(ref));
+    opReference(ref);
+    id<MTLCommandBuffer> command = [rt commandBuffer];
+    for (size_t i = 0; i < sizeof(opCases)/sizeof(opCases[0]); ++i) {
+        const int64_t *c = opCases[i];
+        [rt encodeTrainingOp:command arena:arena code:c left:c[2] right:c[3] output:c[1]];
+    }
+    [rt finish:command];
+    check("training.ops",arena.contents,ref,OpCapacity);
+    printf("Metal copy, broadcast add/sub/mul and ordered sum BITWISE PASS\n");
+}
+
 static void checkMatmul(MTTrainingRuntime *rt) {
     enum { Trials = 11 };
     static float ref[MatCapacity];
@@ -238,6 +255,7 @@ static void run(int ft, int bt) {
         checkOptimizer(rt);
         checkMatmul(rt);
         checkMatmulChain(rt);
+        checkTrainingOps(rt);
     }
 }
 

@@ -29,10 +29,15 @@ foreign import ccall "mt_training_matmul_group" matmulGroup ::
 -- active bank. Keep a no-op for each covered task so phase timing still
 -- uses the original command counts. Never cross a host task or phase.
 withGroups :: Plan -> [(Int,Int,Int)] -> S.Generated -> (S.Generated -> IO a) -> IO a
-withGroups (Plan _ tasks env _ _) phases fallback action = do
+withGroups plan phases fallback action = do
     mode <- lookupEnv "MT_TRAIN_MATMUL"
     grouped <- lookupEnv "MT_TRAIN_GROUP"
-    if mode /= Just "1" || grouped /= Just "1" || null groups then action fallback
+    if mode == Just "1" && grouped `elem` [Just "1",Just "mixed"]
+        then schedule (grouped == Just "mixed") plan phases fallback action
+        else action fallback
+
+schedule mixed (Plan _ tasks env _ _) phases fallback action =
+    if null groups then action fallback
     else withArray (map fromIntegral (concat codes)) $ \base -> do
         let select views t dst table = case lookup (tid t) calls of
                 Nothing -> fallback views t dst table
@@ -40,7 +45,10 @@ withGroups (Plan _ tasks env _ _) phases fallback action = do
                 Just (off,n) -> return (Just (matmulGroup table (advancePtr base off) (fromIntegral n)))
         trace <- lookupEnv "MT_TRAIN_TRACE"
         case trace of
-            Just "1" -> putStrLn ("training.matmul_groups=" ++ show (map length groups))
+            Just "1" -> do
+                putStrLn ("training.matmul_groups=" ++ show (map length groups))
+                if mixed then putStrLn ("training.group_ops=" ++ show (map (map opcode) groups))
+                    else return ()
             _ -> return ()
         action select
   where
@@ -49,20 +57,46 @@ withGroups (Plan _ tasks env _ _) phases fallback action = do
         Just v -> v
         Nothing -> error "missing matmul view"
     shared i = let View root _ _ _ = view i in root `notElem` literals
-    eligible (Plain (Node _ s (MatMul a b))) = length s <= 8 && shared a && shared b
-    eligible _ = False
+    -- The extra ops only run between products. Trimming both edges
+    -- prevents CPU-only work from creating extra GPU submissions.
+    opcode (Plain (Node _ _ (MatMul _ _))) = 0
+    opcode (Plain (Node _ _ (Reshape _))) = 1
+    opcode (Plain (Node _ _ (Sum _ _))) = 2
+    opcode (Fused _ _ (B op (Load _) (Load _))) = case op of
+        Add -> 5
+        Sub -> 6
+        Mul -> 7
+        Div -> -1
+    opcode _ = -1
+    productTask t = opcode t == 0
+    eligible t = (productTask t || (mixed && opcode t > 0))
+        && length (tshape t) <= 8 && all shared (deps t)
+        && case t of
+            Plain (Node _ _ (Reshape a)) -> let View _ _ dims _ = view a in length dims <= 8
+            _ -> True
     runs [] = []
-    runs ts = case span eligible ts of
-        (xs,rest) -> let more = runs (drop 1 rest)
-                     in if length xs >= 2 then xs:more else more
+    runs ts = let (xs,rest) = span eligible ts
+                  more = runs (drop 1 rest)
+                  trim = dropWhile (not . productTask)
+                  middle = reverse (trim (reverse (trim xs)))
+              in if length middle >= 2 then middle:more else more
     split [] _ = []
     split ((_,_,n):ps) ts = runs (take n ts) ++ split ps (drop n ts)
     groups = split phases (map fst tasks)
-    encode (Plain (Node i s (MatMul a b))) =
-        let View _ _ dims sa = view a
-            View _ _ _ sb = view b
-        in [i,a,b,length s,last dims] ++ s ++ sa ++ sb
-    encode _ = error "invalid matmul group"
+    encode t = case t of
+        Plain (Node _ s (MatMul a b)) ->
+            let View _ _ dims sa = view a
+                View _ _ _ sb = view b
+            in record a b (last dims) s sa sb
+        Plain (Node _ _ (Reshape a)) -> unaryOp a 0
+        Plain (Node _ _ (Sum axis a)) -> unaryOp a axis
+        Fused _ s (B _ (Load a) (Load b)) ->
+            let steps i = let View _ _ dims st = view i in broadcastSteps s dims st
+            in record a b 0 s (steps a) (steps b)
+        _ -> error "invalid training group"
+      where
+        record a b k dims sa sb = [opcode t,tid t,a,b,length dims,k] ++ dims ++ sa ++ sb
+        unaryOp a k = let View _ _ dims st = view a in record a a k dims st st
     codes = map (concatMap encode) groups
     offsets = scanl (+) 0 (map length codes)
     calls = concat [ (tid (head ts),(off,length ts)) : [(tid t,(0,0)) | t <- tail ts]

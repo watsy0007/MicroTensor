@@ -29,6 +29,7 @@ void mt_metal_mnist_forward(float *, const float *, const float *);
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include "training_matmul.h"
+#include "training_ops.h"
 
 typedef enum { MTTrainX, MTTrainW, MTTrainY, MTTrainDY, MTTrainDW, MTTrainCount } MTTrainTensor;
 
@@ -67,6 +68,9 @@ typedef struct {
                 left:(NSUInteger)a right:(NSUInteger)b output:(NSUInteger)out
                 rank:(int64_t)rank inner:(int64_t)k dimensions:(const int64_t *)dims
          leftStrides:(const int64_t *)sa rightStrides:(const int64_t *)sb;
+- (void)encodeTrainingOp:(id<MTLCommandBuffer>)command arena:(id<MTLBuffer>)arena
+                    code:(const int64_t *)code left:(NSUInteger)a right:(NSUInteger)b
+                  output:(NSUInteger)out;
 - (void)encodePass:(id<MTLCommandBuffer>)command forward:(BOOL)forward
              arena:(id<MTLBuffer>)arena input:(const float *)x
              right:(const float *)rhs result:(float *)out;

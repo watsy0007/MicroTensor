@@ -1,5 +1,6 @@
 #include "metal_training.h"
 #include "test-training-matmul.h"
+#include "test-training-ops.h"
 #include "training_silu_index.h"
 #include <assert.h>
 #include <math.h>
@@ -163,7 +164,29 @@ static void check_training_matmul(void) {
     }
 }
 
+static void check_training_ops(void) {
+    float actual[OpCapacity], ref[OpCapacity];
+    for (int i = 0; i < OpCapacity; ++i) actual[i] = (i-17)/23.0f;
+    memcpy(ref,actual,sizeof(ref));
+    opReference(ref);
+    MTTrainingOp d;
+    for (size_t i = 0; i < sizeof(opCases)/sizeof(opCases[0]); ++i) {
+        const int64_t *c = opCases[i];
+        assert(mt_training_op_plan(&d,c,OpCapacity,c[1],c[2],c[3]));
+        for (uint32_t j = 0; j < d.count; ++j)
+            mt_training_op_element(actual+d.out,actual+d.a,actual+d.b,&d,j);
+    }
+    assert(memcmp(actual,ref,sizeof(ref)) == 0);
+    assert(!mt_training_op_plan(&d,opCases[0],OpCapacity,OpX+1,OpX,OpX));
+    assert(!mt_training_op_plan(&d,opCases[4],OpSum+4,OpSum,OpMul,OpMul));
+    int64_t bad[] = {MTTrainSum,0,0,0,1,1, 3,1,1};
+    assert(!mt_training_op_shape(&d,bad));
+    bad[5] = 0; bad[7] = UINT32_MAX;
+    assert(!mt_training_op_shape(&d,bad));
+}
+
 int main(void) {
+ check_training_ops();
  check_training_matmul();
  check_forward_tiles();
  check_finite();

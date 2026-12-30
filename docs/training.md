@@ -1764,3 +1764,48 @@ long, three serial trials rotate the order of CPU, synchronous Metal and
 grouped Metal. The script compares losses and checkpoints after 100 steps,
 checks CPU resume in both directions for each Metal mode, and reports the
 ratio of synchronous to grouped median step time over steps 51–100.
+
+### M15.7 Mixed Metal command buffers
+
+The M15.6 Mac acceptance run at `5737191` passed the five preset checks
+and cross-backend resume. Median step times in µs were as follows.
+
+| Preset | CPU | One product per submission | Grouped products | Speedup from grouping |
+| --- | ---: | ---: | ---: | ---: |
+| tiny | 772.94 | 14,841.06 | 9,336.72 | 1.590× |
+| long | 4,075.22 | 16,296.34 | 11,499.30 | 1.417× |
+
+With `MT_TRAIN_ARENA=1 MT_TRAIN_MATMUL=1 MT_TRAIN_GROUP=mixed`, the
+planner can include strided copies, broadcast add/subtract/multiply and
+ordered sums between matrix products. Each group begins and ends with
+a product. The planner leaves unsupported expressions, host literals
+and phase boundaries in place. The GPU uses one encoder per operation
+and waits once per group. Each sum traverses the reduced axis in the
+same order as the CPU kernel. The CPU default and the M15.6 option
+`MT_TRAIN_GROUP=1` remain available.
+
+| Layers | Copies | Multiplies | Sums | Mixed schedule groups | Single products | Planned submissions |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 6 | 6 | 2 | 19 | 7 | 26 |
+| 4 | 12 | 12 | 4 | 37 | 13 | 50 |
+
+Run `make test-training` and `make test-lm` in Docker. These execute the
+shared element code on CPU, including a padded transpose, broadcasts,
+non-final-axis reduction and grouped checkpoint recovery. After
+`make metal-export` in Docker, run the following in the same workspace on
+the Mac.
+
+```sh
+(set -o pipefail; (
+  make metal-training-check &&
+  make metal-training-lm &&
+  python3 -u tools/compare-metal-lm.py
+) 2>&1 | tee build/metal-training-m157.log)
+```
+
+The standalone test compares the entire shared buffer after five chained
+operations. The LM harness checks operation and submission counts, losses
+and checkpoint bytes. For tiny and long it rotates four modes through four
+serial trials and verifies resume at step 37 in both directions between
+CPU and each Metal mode. `grouped_over_mixed` divides the M15.6 median
+step time by the mixed median, measured on steps 51–100 of each run.

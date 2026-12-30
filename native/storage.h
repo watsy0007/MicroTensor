@@ -3,7 +3,7 @@
 #include <stdint.h>
 void mt_fuse_slots(float *,const float *const *,int64_t,int64_t,const int64_t *,const int64_t *,int64_t,float *);
 void mt_matmul13(float *,const float *,const float *,int64_t,int64_t,int64_t,int64_t,int64_t,int64_t,int64_t);
-// Repeated [out, left, right, rank, K, dims..., left strides..., right strides...].
+// Repeated [op, out, left, right, rank, K or axis, dims..., left strides..., right strides...].
 void mt_training_matmul_group(float *const *, const int64_t *, int64_t);
 void mt_batch_matmul(float *,const float *,const float *,int64_t,int64_t,int64_t,const int64_t *,const int64_t *,const int64_t *);
 int64_t mt_embedding(float *,const float *,const float *,int64_t,int64_t,int64_t,int64_t,int64_t,int64_t,int64_t);

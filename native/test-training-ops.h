@@ -1,0 +1,31 @@
+#ifndef MT_TEST_TRAINING_OPS_H
+#define MT_TEST_TRAINING_OPS_H
+#include "training_ops.h"
+
+// Transpose a padded 5x3 input, broadcast a row and a scalar, multiply,
+// then sum down rows. Each record uses element offsets as its table IDs.
+enum { OpX=3, OpBias=27, OpScalar=34, OpCopy=37, OpAdd=53, OpSub=69,
+       OpMul=85, OpSum=101, OpCapacity=109 };
+static const int64_t opCases[][12] = {
+    {MTTrainCopy,OpCopy,OpX,OpX,2,0, 3,5, 1,4, 1,4},
+    {MTTrainAdd,OpAdd,OpCopy,OpBias,2,0, 3,5, 5,1, 0,1},
+    {MTTrainSub,OpSub,OpAdd,OpScalar,2,0, 3,5, 5,1, 0,0},
+    {MTTrainMul,OpMul,OpSub,OpCopy,2,0, 3,5, 5,1, 5,1},
+    {MTTrainSum,OpSum,OpMul,OpMul,2,0, 3,5, 5,1, 5,1}
+};
+
+static void opReference(float *p) {
+    for (int j = 0; j < 5; ++j) {
+        float sum = 0;
+        for (int i = 0; i < 3; ++i) {
+            int k = 5*i+j;
+            p[OpCopy+k] = p[OpX+4*j+i];
+            p[OpAdd+k] = p[OpCopy+k]+p[OpBias+j];
+            p[OpSub+k] = p[OpAdd+k]-p[OpScalar];
+            p[OpMul+k] = p[OpSub+k]*p[OpCopy+k];
+            sum += p[OpMul+k];
+        }
+        p[OpSum+j] = sum;
+    }
+}
+#endif

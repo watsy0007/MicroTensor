@@ -245,15 +245,23 @@ void mt_batch_matmul(float *out, const float *a, const float *b, int64_t batches
 }
 
 #ifndef MT_TRAIN_METAL
+#include "training_ops.h"
 // Exercise the grouped schedule and bank-specific bindings on CPU.
 void mt_training_matmul_group(float *const *table, const int64_t *code, int64_t count) {
     for (int64_t i = 0; i < count; ++i) {
-        int64_t rank = code[3], batches = 1;
-        const int64_t *dims = code+5;
-        for (int64_t j = 0; j < rank-2; ++j) batches *= dims[j];
-        mt_batch_matmul(table[code[0]],table[code[1]],table[code[2]],batches,
-                        rank,code[4],dims,dims+rank,dims+2*rank);
-        code += 5+3*rank;
+        int64_t rank = code[4];
+        float *out = table[code[1]], *a = table[code[2]], *b = table[code[3]];
+        if (code[0] == 0) {
+            const int64_t *dims = code+6;
+            int64_t batches = 1;
+            for (int64_t j = 0; j < rank-2; ++j) batches *= dims[j];
+            mt_batch_matmul(out,a,b,batches,rank,code[5],dims,dims+rank,dims+2*rank);
+        } else {
+            MTTrainingOp d;
+            if (!mt_training_op_shape(&d,code)) abort();
+            for (uint32_t j = 0; j < d.count; ++j) mt_training_op_element(out,a,b,&d,j);
+        }
+        code += 6+3*rank;
     }
 }
 #endif
