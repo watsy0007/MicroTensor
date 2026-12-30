@@ -80,8 +80,9 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         bpe(Path(directory))
         check(Path(directory))
-        source = Path(directory) / "long.ckpt"
-        run("build/train-lm", "examples/the-bell.txt", "2", "--preset", "long", "--save", source)
-        log = run("build/export-lm", source, Path(directory) / "long.gguf")
-        assert "positions=64 logits=2432 " in log, log
-        print("Long context checkpoint export PASS")
+        for preset in ("long", "scale"):
+            source = Path(directory) / f"{preset}.ckpt"
+            run("build/train-lm", "examples/the-bell.txt", "2", "--preset", preset, "--save", source)
+            log = run("build/export-lm", source, Path(directory) / f"{preset}.gguf")
+            assert "positions=64 logits=2432 " in log, log
+            print(f"{preset} checkpoint export PASS")

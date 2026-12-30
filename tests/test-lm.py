@@ -130,7 +130,7 @@ def presets(root):
     run(corpus, 3, direct)
     run(corpus, 3, split, "--preset", "tiny")
     assert direct.read_bytes() == split.read_bytes()
-    for name in ("tiny", "wide", "deep", "long", "batch"):
+    for name in ("tiny", "wide", "deep", "long", "batch", "scale"):
         args = ("--preset", name)
         run(corpus, 3, direct, *args)
         run(corpus, 1, split, *args)

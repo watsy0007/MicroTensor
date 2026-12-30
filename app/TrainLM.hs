@@ -23,7 +23,7 @@ foreign import ccall "mt_lm_char" codepoint :: Ptr () -> Int64 -> IO Int64
 foreign import ccall "mt_lm_batch" gather :: Ptr () -> Int64 -> Int64 -> Ptr Float -> Ptr Float -> IO Int64
 foreign import ccall "mt455_now_ns" now :: IO Int64
 
--- Vary one scale axis at a time. The default retains the M14 tag.
+-- The default retains the M14 tag. Scale combines width and context.
 presets :: Int -> [(String,(Int,Config))]
 presets vocab =
     let tiny = Config 32 64 2 4 2 vocab 16 1e-5 10000
@@ -31,7 +31,8 @@ presets vocab =
         ("wide",(2,tiny { modelDim = 64, hiddenDim = 128 })),
         ("deep",(2,tiny { layerCount = 4 })),
         ("long",(2,tiny { contextLength = 64 })),
-        ("batch",(8,tiny))]
+        ("batch",(8,tiny)),
+        ("scale",(2,tiny { modelDim = 128, hiddenDim = 256, contextLength = 64 }))]
 
 objective :: Config -> Loss
 objective cfg get = share (transformer cfg get (get "tokens")) $ \logits ->
@@ -167,7 +168,7 @@ train profile name batch cfg corpus output resume target seed info x y = do
         loop start
     require result `seq` return ()
 
-usage = "usage: train-lm [--profile] CORPUS STEPS --save FILE [--resume FILE] [--seed N] [--preset tiny|wide|deep|long|batch]"
+usage = "usage: train-lm [--profile] CORPUS STEPS --save FILE [--resume FILE] [--seed N] [--preset tiny|wide|deep|long|batch|scale]"
 number s = case reads s :: [(Integer,String)] of
     [(i,"")] | i >= 0 && i <= 2147483646 -> fromInteger i
     _ -> error usage

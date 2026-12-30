@@ -53,5 +53,5 @@ if __name__ == "__main__":
     print("preset   params      arena    session    step_us   tokens/s")
     with tempfile.TemporaryDirectory() as directory:
         results = {name: measure(name, Path(directory) / name)
-                   for name in ("tiny", "wide", "deep", "long", "batch")}
+                   for name in ("tiny", "wide", "deep", "long", "batch", "scale")}
     Path("build/lm-scale.json").write_text(json.dumps(results, indent=2, allow_nan=False) + "\n")

@@ -1566,6 +1566,7 @@ The exporter detects the preset and verifies logits across its full context.
 | deep | 2 | 16 | 32 | 64 | 4 | 38,368 |
 | long | 2 | 64 | 32 | 64 | 2 | 19,808 |
 | batch | 8 | 16 | 32 | 64 | 2 | 19,808 |
+| scale (M15.9) | 2 | 64 | 128 | 256 | 2 | 300,416 |
 
 All presets use four query heads and two KV heads. Use a corpus with at
 least two symbols and at least 10 × (batch × context + 1) code points.
@@ -1845,3 +1846,37 @@ checks dispatch counts and checkpoint bytes for all presets. On tiny and
 long it rotates five modes through five serial trials and tests CPU
 resume in both directions with each Metal mode. A `mixed_over_fused`
 ratio above one indicates a lower median step time in fused mode.
+
+### M15.9 Wider projections at 64 tokens
+
+On the M15.8 Mac run, fused training took 4833 µs/step on tiny and
+6877 µs/step on long. CPU took 779 and 4066 µs/step respectively.
+The new `scale` preset holds the batch, context, head counts and layer
+count of `long` fixed while quadrupling the model and FFN widths.
+This increases matrix work per step by 11.9× with the same 18 planned
+Metal submissions. Both presets train on 128 tokens per step.
+
+The Linux ARM64 CPU sweep on The Bell gave the following medians.
+The memory columns report unpadded FP32 payloads. The session includes
+the workspace. Neither column measures peak process memory.
+
+| Preset | Matrix MACs/step | Workspace bytes | Session bytes | µs/step | Tokens/s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| long | 10,739,712 | 1,674,260 | 2,251,688 | 4,082.1 | 31,356 |
+| scale | 127,893,504 | 4,000,788 | 11,361,960 | 13,447.5 | 9,519 |
+
+Run `make bench-lm` and `make metal-export` in Docker. On the Mac run
+
+```sh
+(set -o pipefail; (
+  make metal-training-check &&
+  make metal-training-lm &&
+  python3 -u tools/compare-metal-lm.py
+) 2>&1 | tee build/metal-training-m159.log)
+```
+
+The comparison checks all six presets and runs five serial trials per
+mode on tiny, long and scale. The fused `arena_bytes` value is the Metal
+buffer length including alignment and shared literals. Compare throughput
+on the same Mac using `cpu_tokens_s` and `fused_tokens_s`. A
+`cpu_over_fused` value above one means fused training was faster.

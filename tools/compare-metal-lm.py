@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 EXE = "build/macos/train-lm"
-PRESETS = ("tiny", "wide", "deep", "long", "batch")
+PRESETS = ("tiny", "wide", "deep", "long", "batch", "scale")
 
 
 def train(name, dest, mode, steps, resume=None, start=0):
@@ -62,7 +62,10 @@ def train(name, dest, mode, steps, resume=None, start=0):
     if not losses or not losses[-1].startswith(f"step={steps} val_loss="):
         raise RuntimeError(f"{name} {mode} missing validation")
     if mode == "fused" and steps == 3:
-        print(f"{name} per step dense={counts[0]} batched={counts[1]} host={counts[2]} "
+        arena, = re.findall(r"^metal\.arena bytes=(\d+) ", proc.stderr, re.M)
+        if not int(arena) or int(arena) % 256:
+            raise RuntimeError(f"{name} invalid shared arena size {arena}")
+        print(f"{name} per step dense={counts[0]} batched={counts[1]} host={counts[2]} arena_bytes={arena} "
               f"commands={27*layers+3}->{17*layers+2}->{12*layers+2}->{commands} fused_groups={groups}")
     return dest.read_bytes(), losses, proc.stdout
 
@@ -75,10 +78,11 @@ def compare(name, root):
         if data != reference or values != losses:
             raise RuntimeError(f"{name} {mode} loss or checkpoint mismatch")
     print(f"{name} step 3 CPU/packed/Metal/grouped/mixed/fused BITWISE PASS", flush=True)
-    if name not in ("tiny", "long"):
+    if name not in ("tiny", "long", "scale"):
         return
     modes = ("cpu", "metal", "grouped", "mixed", "fused")
     times = {mode: [] for mode in modes}
+    rates = {mode: [] for mode in modes}
     reference = None
     for trial in range(len(modes)):
         for mode in modes[trial:] + modes[:trial]:
@@ -88,18 +92,21 @@ def compare(name, root):
             if (data, values) != reference:
                 raise RuntimeError(f"{name} {mode} trial {trial+1} mismatch")
             # Normal training reports 50-step blocks. Exclude warmup and validation.
-            ns, = re.findall(r"^step=100 .* train_ns=(\d+)$", log, re.M)
+            (rate, ns), = re.findall(r"^step=100 .* tokens_s=(\S+) train_ns=(\d+)$", log, re.M)
             times[mode].append(int(ns)/50000)
+            rates[mode].append(float(rate))
     for first, last in [(a,b) for m in modes[1:] for a,b in (("cpu",m),(m,"cpu"))]:
         train(name, partial, first, 37)
         data, _, _ = train(name, hybrid, last, 100, partial, 37)
         if data != reference[0]:
             raise RuntimeError(f"{name} {first} -> {last} checkpoint mismatch")
+    cpu_us, fused_us = median(times["cpu"]), median(times["fused"])
     print(f"{name} step 100 x {len(modes)} trials + CPU/Metal/grouped/mixed/fused resume 37 -> 100 BITWISE PASS "
-          f"cpu_us={median(times['cpu']):.2f} hybrid_us={median(times['metal']):.2f} "
+          f"cpu_us={cpu_us:.2f} hybrid_us={median(times['metal']):.2f} "
           f"grouped_us={median(times['grouped']):.2f} mixed_us={median(times['mixed']):.2f} "
-          f"fused_us={median(times['fused']):.2f} "
-          f"mixed_over_fused={median(times['mixed'])/median(times['fused']):.3f}x "
+          f"fused_us={fused_us:.2f} cpu_over_fused={cpu_us/fused_us:.3f}x "
+          f"cpu_tokens_s={median(rates['cpu']):.0f} fused_tokens_s={median(rates['fused']):.0f} "
+          f"mixed_over_fused={median(times['mixed'])/fused_us:.3f}x "
           f"grouped_over_mixed={median(times['grouped'])/median(times['mixed']):.3f}x "
           f"sha256={hashlib.sha256(reference[0]).hexdigest()}", flush=True)
 
