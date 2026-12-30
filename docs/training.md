@@ -1245,3 +1245,34 @@ token order, including repeats. Differentiating IDs is an error.
 
 Run `make test-ad test-training` for finite differences, native gradients,
 strided products and invalid IDs. These operations run on CPU.
+
+## M14.3 · Functional attention
+
+```haskell
+import MicroTensor.NN (selfAttention)
+
+attention get x =
+    selfAttention 10000 4 2
+        (get "attn_q") (get "attn_k") (get "attn_v") (get "attn_output") x
+```
+
+For input [batch,time,32] this example uses four query heads of width 8
+and two KV heads. Q and output weights are [32,32]. K and V weights are
+[16,32]. The result has the input shape. Apply pre-normalization and the
+residual connection in the enclosing block.
+
+- `rope base start x` rotates adjacent pairs on [batch,heads,time,width].
+  Width must be even. Positions start at the supplied nonnegative offset.
+- `causalAttention q k v` takes tensors in this same layout. K and V must
+  have identical shapes. Each KV head serves an equal number of adjacent
+  query heads. Scores are scaled by the inverse square root of head width,
+  masked with negative infinity above the diagonal and normalized with
+  stable softmax. This full-sequence operation uses quadratic score space.
+- `selfAttention base heads kvHeads wq wk wv wo x` projects Q/K/V, applies
+  RoPE to Q and K from position zero, attends and projects the merged heads.
+  Equal head counts give standard multi-head attention. The expressions
+  lower to existing differentiable operations without a mutable KV cache.
+
+Run `make test-training` for batched parity against Attention.selfAttention,
+forward and backward causality, finite differences for all four projections
+and the input, and a native CPU SGD check.

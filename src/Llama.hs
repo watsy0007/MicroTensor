@@ -1,6 +1,6 @@
 module Llama (Config(..), LayerWeights(..), ModelWeights(..), validateConfig,
     block, hiddenStates, hiddenFrom, forward) where
-import Tensor
+import Tensor hiding (embedding)
 import NN
 import Attention
 

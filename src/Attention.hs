@@ -1,9 +1,23 @@
 -- | Reference rotary embeddings and grouped causal attention; the dynamic path uses capacity-shaped prefix primitives.
-module Attention (rope, ropeWith, attention, dynamicAttention, selfAttention) where
+module Attention (rotaryAngles, causalBias, rope, ropeWith, attention, dynamicAttention, selfAttention) where
 import Tensor
 import NN (linear, softmaxE)
 import Expr (Expr(..), lower)
 import qualified Expr as E
+
+rotaryAngles :: Float -> Int -> Int -> Int -> [Float]
+rotaryAngles base start sequenceLength headDim =
+    [ fromIntegral (start+position) / base ** (fromIntegral (2*pairIndex) / fromIntegral headDim)
+    | position <- [0..sequenceLength-1]
+    , pairIndex <- [0..headDim `div` 2-1]
+    ]
+
+causalBias :: Int -> Int -> Int -> [Float]
+causalBias offset queryLength keyLength =
+    [ if keyIndex <= offset+queryIndex then 0 else negate (1/0)
+    | queryIndex <- [0..queryLength-1]
+    , keyIndex <- [0..keyLength-1]
+    ]
 
 -- Adjacent-pair Llama/llama2.c convention. Positions are absolute.
 rope :: Float -> Int -> Tensor -> Graph Tensor
@@ -11,11 +25,7 @@ rope base start x = case shape x of
     [sequenceLength,heads,headDim] -> do
         check (even headDim && headDim > 0 && base > 0 && not (isInfinite base) && start >= 0 && start <= maxBound - (sequenceLength-1)) "rope: invalid configuration"
         -- theta(position,i) = position / base^(2*i/headDim).
-        let angles =
-                [ fromIntegral (start+position) / base ** (fromIntegral (2*pairIndex) / fromIntegral headDim)
-                | position <- [0..sequenceLength-1]
-                , pairIndex <- [0..headDim `div` 2-1]
-                ]
+        let angles = rotaryAngles base start sequenceLength headDim
         cosines <- input [sequenceLength,1,headDim `div` 2,1] (map cos angles)
         sines <- input [sequenceLength,1,headDim `div` 2,1] (map sin angles)
         ropeWith cosines sines x
@@ -50,11 +60,7 @@ attention offset q k v = case (shape q, shape k, shape v) of
         groupedKeys <- permute [1,0,2] k >>= reshape [kvHeads,1,1,keyLength,headDim]
         scores <- lower (E.sum (-1) (Ref groupedQueries * Ref groupedKeys)) >>= reshape [kvHeads,headsPerGroup,queryLength,keyLength]
         let scale = 1 / sqrt (fromIntegral headDim)
-        mask <- input [1,1,queryLength,keyLength]
-            [ if keyIndex <= offset+queryIndex then 0 else negate (1/0)
-            | queryIndex <- [0..queryLength-1]
-            , keyIndex <- [0..keyLength-1]
-            ]
+        mask <- input [1,1,queryLength,keyLength] (causalBias offset queryLength keyLength)
         probabilities <- lower (softmaxE (-1) (Ref scores * Lit scale + Ref mask))
         expandedProbabilities <- reshape [kvHeads,headsPerGroup,queryLength,keyLength,1] probabilities
         values <- permute [1,0,2] v >>= reshape [kvHeads,1,1,keyLength,headDim]

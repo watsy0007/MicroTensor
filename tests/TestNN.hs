@@ -1,5 +1,5 @@
 module TestNN where
-import Tensor
+import Tensor hiding (embedding)
 import NN
 import qualified CPU as C
 import qualified StorageCPU as S

@@ -2,6 +2,7 @@ module TestTraining where
 import qualified Compiler.Plan as P
 import qualified Tensor as T
 import qualified TestClassification
+import qualified TestFunctionalAttention
 import qualified TestOptimizer
 import qualified StorageCPU as S
 import qualified Runtime.Plan as R
@@ -214,5 +215,6 @@ main = do
             unless (r == Right 13 && ws == [("w",[1.5]),("b",[1])]) (error "native batch")
     ok native `seq` putStrLn "Buffer batch PASS"
     TestClassification.run
+    TestFunctionalAttention.run
     TestOptimizer.run
     putStrLn "Training PASS"

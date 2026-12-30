@@ -12,6 +12,7 @@ data Expr = Ref Tensor | Lit Float | U Unary Expr | B Binary Expr Expr
           | ReshapeE Shape Expr | PermuteE [Int] Expr | ExpandE Shape Expr
           | ArrayE Shape [Float] | InvalidE String | SumAllE Expr | MeanAllE Expr
           | ShareE Expr (Expr -> Expr) | GradE Expr (Expr -> Expr)
+          | WithShapeE Expr (Shape -> Expr -> Expr)
           | BoundE Int
 
 -- Same precedence as elementwise multiplication. The right operand is a vector or shared matrix.
@@ -152,6 +153,12 @@ lowerIn depth scope e = fmap fst (go [] e)
     build env (BoundE i) = case lookup i scope of
         Just t -> return (t,env)
         Nothing -> failGraph "unbound expression variable"
+    -- Shape-dependent bodies are opaque to sameWith until lowering.
+    -- Bind the operand once, retaining the surrounding lexical scope.
+    build env (WithShapeE x f) = do
+        (arg,env') <- go env x
+        t <- body (f (shape arg)) arg
+        return (t,env')
     build env (ShareE x f) = do
         t <- lowerIn depth scope x >>= body f
         return (t,env)
