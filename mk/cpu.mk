@@ -72,3 +72,7 @@ $(CP)/session-reference.o: native/session.c $(CP)/config
 
 build/train-mnist-gemm-reference: $(CP)/TrainMNIST.o $(subst session.o,session-reference.o,$(STORAGE)) $(CP)/training_io.o $(CP)/mnist.o $(CP)/clock.o $(CPU_RTS)
 	$(CC) $(MHS_CFLAGS) $(CPPFLAGS) $(RTS_FLAGS) $^ $(LDFLAGS) $(RTS_LIBS) $(LDLIBS) -o $@
+
+$(CP)/lm.o: EXTRA = $(shell pkg-config --cflags icu-uc)
+$(eval $(call hs_export,$(CP)/TrainLM.c,TrainLM))
+$(eval $(call cpu_app,TrainLM,$(STORAGE_H) native/training_io.h native/lm.h native/clock.h,,build/train-lm,$(STORAGE) $(CP)/training_io.o $(CP)/lm.o $(CP)/clock.o,$$(shell pkg-config --libs icu-uc)))

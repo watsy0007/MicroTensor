@@ -1318,3 +1318,55 @@ checkpoint tag since head geometry can change without changing tensor sizes.
 graph before and after eight AdamW steps, checks gradients for all 20
 parameter tensors and compares the complete step-eight checkpoint against
 a run resumed at step three. The fixture uses one fixed synthetic batch.
+
+## M14.5 · Character language model training
+
+Run in the Docker/Nix shell with MicroHs and ICU (`pkg-config icu-uc`).
+The included short story works offline. Save outside `build/` to keep
+the checkpoint across `make clean`.
+
+```sh
+make test-lm
+mkdir -p models/checkpoints
+./build/train-lm examples/the-bell.txt 500 --seed 42 --save models/checkpoints/bell.ckpt
+./build/train-lm examples/the-bell.txt 750 --seed 42 \
+    --resume models/checkpoints/bell.ckpt --save models/checkpoints/bell.ckpt
+```
+
+The step argument is an absolute target. The second command trains 250
+additional steps. A new run starts from Xavier-uniform weights with seed
+42 by default. Supply `--resume` explicitly to continue an existing file.
+A successful save replaces the destination atomically. Checkpoints are
+written every 100 updates and at the final target.
+
+`app/TrainLM.hs` trains a two-layer Llama decoder with width 32, FFN width
+64, four query heads and two KV heads. AdamW uses learning rate 0.003,
+betas 0.9 and 0.999, epsilon 1e-8 and weight decay 0.01. The mathematical
+objective uses the same Transformer and dense cross-entropy as M14.4.
+
+- Use a UTF-8 text file containing at least 330 code points and two distinct
+  symbols. IDs follow first appearance across the file, including whitespace
+  and validation symbols. No normalization or special tokens are inserted.
+  Dense one-hot labels make small alphabets the intended workload.
+- Each step samples two 16-character windows from the training prefix with
+  replacement. The seed and absolute sample number determine each start.
+  Every label is the next character, including the final label in each row.
+- The validation suffix contains the largest whole number of 32-transition
+  batches plus one character that fits within 10% of the corpus. Each
+  transition is evaluated once with context reset at each window. No
+  training target crosses the split.
+- `train_loss` averages pre-update cross-entropy since the last report.
+  `tokens_s` includes batch preparation and updates. Validation and
+  checkpoint I/O are excluded from this rate. `val_ppl` is the
+  exponential of mean held-out loss in nats per character.
+- The MTTRN01 checkpoint includes FP32 weights, AdamW state, committed step,
+  configuration, ordered Unicode code points, seed and corpus fingerprint.
+  Restore requires the same source bytes and seed. GGUF export and
+  generation through the inference runtime are separate M14.6 work.
+
+On Linux ARM64 the example with seed 42 used 38 symbols, 1,757 training
+characters and 160 validation transitions. Validation loss fell from
+4.0180 to 1.7798 over 500 steps, with character perplexity decreasing
+from 55.59 to 5.93. This is a small, repetitive corpus. A second process
+resuming at step 137 with `MT_TRAIN_ARENA=1` reproduced the full step-500
+checkpoint byte for byte.

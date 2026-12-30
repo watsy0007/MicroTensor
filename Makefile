@@ -72,3 +72,7 @@ compare-direct-outputs: build/train-mnist
 .PHONY: compare-multi-output
 compare-multi-output: build/train-mnist
 	$(PYTHON) tools/compare-adam.py "$(MNIST_DIR)" --multi-output
+
+.PHONY: test-lm
+test-lm: build/train-lm
+	$(PYTHON) tests/test-lm.py
