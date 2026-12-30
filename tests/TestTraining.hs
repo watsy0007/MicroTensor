@@ -44,8 +44,11 @@ fixedOutputs = do
         alloc 0 f = f []
         alloc n f = S.withBuffer 4 $ \b -> alloc (n-1) (f . (b:))
     unless (S.directOutputBytes plan == 16) (error "direct output selection")
+    let compact = R.compactWorkspace (S.directRoots plan) plan
+    unless (S.arenaElements compact == 4 && S.arenaElements plan == 8)
+        (error "direct root still occupies workspace")
     S.withBuffer 4 $ \src -> alloc 6 $ \dst ->
-        S.withFixedOutputs (\_ _ _ _ -> return Nothing) True plan [(0,src)] dst $ \session -> do
+        S.withFixedOutputs (\_ _ _ _ -> return Nothing) True compact [(0,src)] dst $ \session -> do
             S.writeBuffer src [1,2,3,4]
             S.runFixed session
             values <- sequence [S.readBuffer b n | (b,n) <- zip dst [4,4,4,2,4,4]]
@@ -59,6 +62,11 @@ alignedSlots = do
         view i o = (i,R.View i o [6] [1])
         plan = R.Plan 12 [(task 1,0),(task 2,6),(task 4,6)]
             [view 1 0, view 2 6, (3,R.View 2 8 [2] [1]), view 4 6] [] []
+    -- Removing the first slot shifts the slice. Root 4 still needs the
+    -- second slot even though its earlier occupant (root 2) is bound.
+    case R.compactWorkspace [1,2] plan of
+        R.Plan 6 [(_,0),(_,0),(_,0)] [_,_,(3,R.View 2 2 [2] [1]),_] [] [] -> return ()
+        _ -> error "invalid compact workspace"
     case R.alignWorkspace plan of
         R.Plan 128 [(_,0),(_,64),(_,64)] [_,_,(3,R.View 2 66 [2] [1]),_] [] [] ->
             putStrLn "Aligned workspace PASS"
@@ -141,11 +149,10 @@ main = do
             g <- T.graphSize
             c <- T.mul a b
             return ([c],[f,g])
-    -- One two-float bank per direction, two two-float result buffers,
-    -- one scalar loss and a single workspace shared by both bindings.
+    -- Two banks, scalar loss and one workspace. Fixed outputs need no readback scratch.
     let (plan,phases) = ok marked
         payload = Stats.inspect [[2]] [] [] plan phases
-        expected = 2*(8+8) + 4 + 4*toInteger (S.arenaElements plan)
+        expected = 2*8 + 4 + 4*toInteger (S.arenaElements plan)
     unless (lookup "session_payload_bytes" payload == Just expected)
         (error "incorrect shared workspace accounting")
     unless (phases == [(2,2,2),(2,1,0),(1,1,1)]) (error "phase remap")
@@ -155,7 +162,10 @@ main = do
             _ -> error k
     unless (metric "parameters" == 2 && metric "slots" == 0 &&
             metric "forward.macs" == 2 && metric "backward.macs" == 2 &&
-            metric "output_bytes" == 12 && metric "direct_output_bytes" == 8 && metric "peak_live_bytes" <= metric "arena_bytes")
+            metric "output_bytes" == 12 && metric "direct_output_bytes" == 8 &&
+            metric "peak_live_bytes" <= metric "arena_bytes" &&
+            metric "peak_live_bytes" == maximum [metric (p ++ ".peak_live_bytes") |
+                p <- ["forward","backward","optimizer"]])
         (error (show stats))
     putStrLn "Training plan PASS"
     reject (compile (\v -> v "x"))

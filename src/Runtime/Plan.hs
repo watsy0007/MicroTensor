@@ -1,9 +1,10 @@
 -- | Tensor execution IR: fused expressions, reduction tasks, physical views and allocation plan.
 module Runtime.Plan (Expr(..), ReduceOp(..), Task(..), View(..), Plan(..),
-    forcePlan, alignWorkspace, arenaElements, kernelCount, inputSlots, outputShapes,
+    forcePlan, compactWorkspace, alignWorkspace, arenaElements, kernelCount, inputSlots, outputShapes,
     tid, tshape, strides, broadcastSteps) where
 import Tensor
-import Data.List (foldl', group, sort)
+import Data.List (foldl', group, groupBy, sort)
+import NodeIndex (index, findIndex)
 -- Fused expression leaves refer to graph nodes, not physical buffer slots.
 data Expr = Load NodeId | U Unary Expr | B Binary Expr Expr
 data ReduceOp = SumRows | MaxRows deriving (Eq, Show)
@@ -30,24 +31,42 @@ forcePlan (Plan n ts env out mutable) = n `seq` foldl' (\z (t,o) -> forceTask t 
     expr (U u a) = u `seq` expr a
     expr (B b a c) = b `seq` expr a `seq` expr c
 
+-- Only valid for fixed bindings that redirect every listed root and its
+-- views. Keep each slot as large as its largest remaining temporary.
+compactWorkspace :: [NodeId] -> Plan -> Plan
+compactWorkspace bound plan@(Plan _ ts _ _ _) = relocate plan sizes
+  where
+    size (Plain (Node _ _ (Input _))) = 0
+    size (Plain (Node _ _ (External _))) = 0
+    size t | tid t `elem` bound = 0
+           | otherwise = toInteger (numel (tshape t))
+    slots = groupBy (\a b -> fst a == fst b) (sort [(o,size t) | (t,o) <- ts])
+    sizes = [(fst (head xs),maximum (map snd xs)) | xs <- slots]
+
 -- Pad existing physical slots to 64 floats without changing reuse or the
 -- relative offset of a slice. Input and external roots have base zero.
 alignWorkspace :: Plan -> Plan
-alignWorkspace (Plan n ts env out mutable)
-    | total > toInteger (maxBound :: Int) `div` 4 = error "aligned workspace overflow"
-    | otherwise = Plan (fromInteger total) [(t,move o) | (t,o) <- ts]
-        [(i,shift v) | (i,v) <- env] out mutable
+alignWorkspace plan@(Plan n ts _ _ _) = relocate plan (zip starts sizes)
   where
     starts = map head (group (sort (0:n:map snd ts)))
     pad x = ((toInteger x + 63) `div` 64) * 64
-    positions = scanl (+) 0 (zipWith (\a b -> pad (b-a)) starts (tail starts))
+    sizes = zipWith (\a b -> pad (b-a)) starts (tail starts) ++ [0]
+
+relocate :: Plan -> [(Int,Integer)] -> Plan
+relocate (Plan _ ts env out mutable) sizes
+    | total > toInteger (maxBound :: Int) `div` 4 = error "workspace overflow"
+    | otherwise = Plan (fromInteger total) [(t,move o) | (t,o) <- ts]
+        [(i,shift v) | (i,v) <- env] out mutable
+  where
+    positions = scanl (+) 0 (map snd sizes)
     total = last positions
-    mapping = zip starts (map fromInteger positions)
-    move o = case lookup o mapping of
+    mapping = index (zip (map fst sizes) (map fromInteger positions))
+    move o = case findIndex o mapping of
         Just p -> p
         Nothing -> error "missing workspace slot"
-    shift (View r o s st) = case lookup r env of
-        Just (View _ base _ _) -> View r (move base + (o-base)) s st
+    roots = index (sort [(tid t,o) | (t,o) <- ts])
+    shift (View r o s st) = case findIndex r roots of
+        Just base -> View r (move base + (o-base)) s st
         Nothing -> error "missing workspace root"
 
 arenaElements :: Plan -> Int

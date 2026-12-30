@@ -221,10 +221,12 @@ inserted. Timing follows the final schedule.
   `output_bytes` counts the loss and next-state results. Subtract
   `direct_output_bytes` to get the number of bytes copied after execution.
 - `peak_live_bytes` sums simultaneously live arena results at the busiest
-  schedule position. Aliases extend their root's lifetime. Outputs survive
-  until readback. `arena_bytes` is the actual first-fit allocation per plan.
+  schedule position. Aliases extend their root's lifetime. Copied outputs
+  survive until readback. Direct outputs live in their destination buffers
+  and contribute no arena bytes. Each phase reports its own peak, including
+  values carried from earlier phases. `arena_bytes` excludes alignment padding.
 - `bank_bytes` covers one set of parameters and slots. Session payload
-  includes two banks, one arena, both result scratch buffers, duplicated
+  includes two banks, one arena, duplicated
   literal inputs, the private input batch and scalar loss buffer. It excludes
   caller buffers, dataset, interpreter stacks, descriptors and runtime heap.
   Use process RSS for the overall footprint.
@@ -298,7 +300,7 @@ to its final buffer. Later commands read that buffer, including through
 views with relative offsets. Inputs, views and repeated output IDs use
 the copy path. All destinations are pinned with the inputs during a step.
 The session switches banks only after checking the loss and proposed state.
-The arena layout and result scratch allocation are unchanged.
+M15.3 removes redundant storage for direct outputs and multi-output readback.
 
 Use `compileCopied` or the MNIST flag `--copy-outputs` to keep explicit
 copies and separate optimizer loops. Run `make compare-direct-outputs`
@@ -1596,3 +1598,45 @@ The first Linux ARM64 run with MicroHs 0.18.8.0 gave these results.
 | deep | 690,824 | 1,649,692 | 1,383.2 | 23,135 |
 | long | 2,128,392 | 2,722,204 | 4,226.9 | 30,282 |
 | batch | 1,149,576 | 1,669,660 | 2,398.7 | 53,362 |
+
+
+### M15.3 Training workspace compaction
+
+The planner keeps the first-fit slot order for rank-2 training so the
+Metal MLP schedule can reuse its expected offsets. For Adam and AdamW
+update plans with batched matrix products, it takes the smallest available
+slot that fits each result. This leaves larger slots available for attention
+tensors. Execution order, inclusive lifetimes and arithmetic stay unchanged.
+
+For direct bindings, each slot shrinks to the largest temporary that still
+uses it. A slot used exclusively by direct outputs needs no workspace.
+Slice offsets remain relative to their root through compaction and 256-byte
+alignment. Multi-output sessions write into caller buffers and no longer
+reserve a separate single-output readback buffer for each direction.
+
+The table compares unpadded FP32 bytes with M15.2 using `make bench-lm`.
+Each 100-step checkpoint matched its M15.2 SHA-256.
+
+| Preset | Arena bytes | Arena reduction | Peak live bytes | Session bytes | Session reduction |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| tiny | 262,932 | 29.1% | 219,544 | 751,656 | 14.2% |
+| wide | 665,876 | 48.4% | 437,528 | 2,518,824 | 21.5% |
+| deep | 468,508 | 32.2% | 409,520 | 1,410,992 | 14.5% |
+| long | 1,674,260 | 21.3% | 1,262,108 | 2,251,688 | 17.3% |
+| batch | 1,018,900 | 11.4% | 868,892 | 1,522,600 | 8.8% |
+
+For `long`, the forward, backward and optimizer peaks are 1,261,596,
+1,262,108 and 79,240 bytes. The first two peaks differ by only 512 bytes.
+To investigate the remaining footprint, measure which forward activations
+survive into backward before choosing what to recompute.
+
+Run `make test-training`, `make test`, `make test-lm test-lm-export`,
+`make check-m14`, `make bench-lm` and `make compare-direct-outputs` serially.
+Repeat the M15.1 Mac check after a fresh `make metal-export` in Docker.
+
+A separate serial comparison alternated M15.2 and M15.3 in four pairs
+per preset. Every 200-step checkpoint matched within its pair. Median
+tokens/s over steps 51–200 changed from 39,236 to 42,247 for tiny,
+25,022 to 24,708 for wide, 23,187 to 22,794 for deep, 31,238 to 31,270
+for long and 53,785 to 53,804 for batch. These short runs show mixed
+timing changes. The consistent improvement is lower workspace use.

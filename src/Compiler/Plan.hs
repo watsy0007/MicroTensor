@@ -7,7 +7,7 @@ import NodeIndex (index, findIndex)
 import Runtime.Plan
 import Runtime.Dependency (useCounts, reachable)
 import Runtime.Memory (allocateSlot)
-import Data.List (foldl', group, groupBy, sort)
+import Data.List (foldl', group, groupBy, insertBy, sort)
 
 -- Only generated kernels can consume Reduced and RowFused tasks.
 data CompileMode = Native | Generated | Updates [NodeId]
@@ -114,6 +114,17 @@ compileNodes mode mutable out ns = do
         root a = let View r _ _ _ = at a logical in r
         lasts = index [(fst (head xs),maximum (map snd xs)) | xs <- groupByKey (sort ([(root (nodeId o),length tasks+1) | o <- out] ++ [(root a,j) | (j,t) <- zip [1..] tasks,a <- deps t]))]
         lastUse a = case findIndex a lasts of Just j -> j; Nothing -> 0
+        -- In batched attention, a tiny reduction can occupy a large score
+        -- slot. Prefer the smallest fit. Rank-2 Metal training schedules
+        -- rely on the original first-fit reuse pattern.
+        bestFit = case mode of
+            Updates _ -> any batched tasks
+            _ -> False
+        batched (Plain (Node _ s (MatMul _ _))) = length s > 2
+        batched _ = False
+        -- allocateSlot promotes the chosen slot, leaving the tail sorted.
+        reorder (x:xs) | bestFit = insertBy (\(_,a,_) (_,b,_) -> compare a b) x xs
+        reorder xs = xs
         alloc (total,slots,placed,env) (j,t) =
             let View r delta s st = at (tid t) logical in
             if r /= tid t then let View _ o _ _ = get r env in (total,slots,placed,(tid t,View r (o+delta) s st):env)
@@ -121,7 +132,7 @@ compileNodes mode mutable out ns = do
               Plain (Node _ _ (External _)) -> (total,slots,(t,0):placed,(r,View r 0 s st):env)
               Plain (Node _ _ (Input _)) -> (total,slots,(t,0):placed,(r,View r 0 s st):env)
               _ -> let (o,newTotal,slots') = allocateSlot total slots j (lastUse r) (numel s)
-                   in (newTotal,slots',(t,o):placed,(r,View r o s st):env)
+                   in (newTotal,reorder slots',(t,o):placed,(r,View r o s st):env)
         bound=sum [toInteger (numel (tshape t)) | t <- tasks]
     if bound > toInteger (maxBound :: Int) `div` 4 then Left "arena overflow" else
         let (n,_,ts,env)=foldl' alloc (0,[],[],[]) (zip [1..] tasks)

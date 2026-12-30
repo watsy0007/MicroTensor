@@ -10,7 +10,7 @@ import Runtime.Storage (validFloatCapacity)
 import Data.Int (Int64)
 import Foreign.Marshal.Utils (with)
 import Foreign.Storable (peek)
-import Foreign.Ptr (Ptr)
+import Foreign.Ptr (Ptr, nullPtr)
 import Control.Concurrent.MVar (MVar, newMVar, withMVar, modifyMVar_)
 import Data.List (sort, sortBy, group)
 import Foreign.Marshal.Array (mallocArray, withArray, pokeArray, peekArray, advancePtr, copyArray)
@@ -210,7 +210,7 @@ prepareStorage workspace bound gen mode plan bindings action =
         prepareCommands owned workspace bound gen mode plan bindings action
 
 prepareCommands owned workspace bound gen mode plan@(Plan n ts env out _) bindings action = withWorkspace workspace (max 1 n) $ \arena ->
-    bracket (mallocArray (maximum (map (numel . shape) out))) free $ \result ->
+    withResult out $ \result ->
     inputs ts [] $ \roots ->
     let buffers = index (reverse roots)
         resolve (View r o _ _) = case findIndex r buffers of
@@ -231,6 +231,10 @@ prepareCommands owned workspace bound gen mode plan@(Plan n ts env out _) bindin
        prepare ptr table ts [] $ \commands ->
            bracket (newMVar (Just (roots,commands,result,cs))) (\v -> modifyMVar_ v (\_ -> return Nothing)) (action . Session plan)
   where
+    -- Only single-output readback uses a result buffer. Multi-output
+    -- commands copy directly into caller-owned destinations.
+    withResult [o] f = bracket (mallocArray (numel (shape o))) free f
+    withResult _ f = f nullPtr
     allocate size = mask_ $ do
         p <- mallocArray size
         modifyIORef' owned (free p:)

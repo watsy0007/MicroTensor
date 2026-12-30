@@ -9,7 +9,7 @@ module MicroTensor.Training
 import Data.Int (Int64)
 import Foreign.Marshal.Array (advancePtr, copyArray, withArray)
 import Control.Exception (bracket)
-import Runtime.Plan (alignWorkspace)
+import Runtime.Plan (alignWorkspace, compactWorkspace)
 import Runtime.Storage (validFloatCapacity)
 import Foreign.C.String (CString, withCString)
 import Foreign.Ptr (Ptr, nullPtr)
@@ -57,6 +57,8 @@ data Program = Program Schema Schema Schema String S.Plan [(Int,Int,Int)] (Maybe
 
 data Mode = Reference | Copied | Separate | Direct deriving (Eq)
 
+directOutputs mode = mode == Direct || mode == Separate
+
 build :: Mode -> Maybe Optimizer -> Schema -> Schema -> Loss -> Either String Program
 build mode opt ps inputs loss = do
     aux <- case opt of
@@ -68,7 +70,7 @@ build mode opt ps inputs loss = do
             Just (Adam _ _ _ _) -> True
             Just (AdamW _ _ _ _ _) -> True
             _ -> False
-    (plan,phases) <- P.compileUpdates (if fast then length ps else 0) $ do
+    (original,phases) <- P.compileUpdates (if fast then length ps else 0) $ do
         -- Match the persistent bank layout. Only user fields are visible.
         ts <- zipWithM T.external (map snd (ps ++ aux ++ inputs)) [0..]
         let (weights,rest) = splitAt (length ps) ts
@@ -81,6 +83,9 @@ build mode opt ps inputs loss = do
             Nothing -> return ds
             Just rule -> update rule weights ds state
         return (y:outputs,[f,b])
+    let plan = if directOutputs mode
+            then compactWorkspace (S.directRoots original) original
+            else original
     unless (S.outputShapes plan == ([]:map snd (ps ++ aux))) (Left "training: output shapes")
     -- Force counts here so the canonical ID table can be collected.
     sum [a+b+c | (a,b,c) <- phases] `seq` S.forcePlan plan `seq`
@@ -88,10 +93,11 @@ build mode opt ps inputs loss = do
 
 inspect :: Program -> [(String,Integer)]
 inspect (Program ps inputs aux _ plan phases adaptive mode) =
-    ("direct_output_bytes",if mode == Direct || mode == Separate then S.directOutputBytes plan else 0) :
+    ("direct_output_bytes",if directOutputs mode then S.directOutputBytes plan else 0) :
     ("optimizer.multi_output",if adaptive /= Nothing && mode == Direct then Fast.multiCount plan phases else 0) :
     ("optimizer.specialized",if adaptive /= Nothing then Fast.matches plan phases else 0) :
-    Stats.inspect (map snd ps) (map snd inputs) (map snd aux) plan phases
+    Stats.inspectBound bound (map snd ps) (map snd inputs) (map snd aux) plan phases
+  where bound = if directOutputs mode then S.directRoots plan else []
 
 compile :: Optimizer -> Schema -> Schema -> Loss -> Either String Program
 compile rule = build Direct (Just rule)
@@ -221,7 +227,7 @@ withSession (Program ps inputs aux spec original phases adaptive mode) initial a
             -- Both allocators zero all slots, including bias corrections.
             zipWithM_ S.writeBuffer (take (length ps) a) ws
             let fast = adaptive /= Nothing
-                direct = mode == Direct || mode == Separate
+                direct = directOutputs mode
                 gen | fast && mode == Direct = Fast.prepareMulti plan phases
                     | fast = Fast.prepare plan phases
                     | otherwise = \_ _ _ _ -> return Nothing
