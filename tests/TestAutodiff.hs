@@ -63,6 +63,28 @@ finite = do
         (\x -> input [3,2] pos >>= matmul x) [2,2] (take 4 seed)
     checkVJP "matmul right" [3,2] pos
         (\x -> input [2,3] xs >>= (\a -> matmul a x)) [2,2] (take 4 seed)
+    let left = [1,2,2,3]
+        right = [1,2,3,2]
+        out = [1,2,2,2]
+        a = xs ++ pos
+        b = pos ++ xs
+        dy = take 8 (seed ++ xs)
+    checkVJP "batchMatmul left" left a
+        (\x -> input right b >>= batchMatmul x) out dy
+    checkVJP "batchMatmul right" right b
+        (\x -> input left a >>= (\y -> batchMatmul y x)) out dy
+    checkVJP "embedding repeated IDs" [3,2] xs
+        (\x -> input [2,2] [2,0,2,2] >>= embedding x) [2,2,2] dy
+    reject "batchMatmul different batches" $ do
+        x <- input left a
+        y <- input [2,1,3,2] b
+        batchMatmul x y
+    reject "embedding ID gradient" $ do
+        x <- input [3,2] xs
+        ids <- input [1] [1]
+        y <- embedding x ids
+        d <- fill [1,2] 1
+        fmap head (vjp y d [ids])
     point "shared square" (\x -> mul x x)
     point "repeated divisor" (\x -> divide x x)
 

@@ -7,9 +7,10 @@ import qualified StorageCPU as S
 import qualified Runtime.Plan as R
 
 import Control.Monad (unless, replicateM)
-import MicroTensor (matmul, meanAll, sqrt)
+import qualified MicroTensor as M
+import MicroTensor (batchMatmul, matmul, meanAll, permute, sqrt, sumAll)
 import Prelude hiding (sqrt)
-import MicroTensor.NN (crossEntropy, linear)
+import MicroTensor.NN (crossEntropy, embedding, linear)
 import MicroTensor.Training
 
 ok (Right x) = x
@@ -89,7 +90,38 @@ snapshotForward = do
             _ -> error "snapshot loss did not improve"
     ok result `seq` putStrLn "Tied model forward PASS"
 
+-- Interleave two heads in the input and reuse both sides of Q Q^T.
+indexedProducts = do
+    let ps = [("table",[3,2])]
+        xs = [("ids",[1,2,2])]
+        ws = [("table",[1,0,0,2,1,1])]
+        tokens x = [("ids",[0,1,x,1])]
+        scores get =
+            let q = permute [0,2,1,3] (embedding (get "table") (get "ids"))
+            in batchMatmul q (permute [0,1,3,2] q)
+        loss get = sumAll (scores get)
+        program = ok (compileSGD 0.01 ps xs loss)
+    let left = M.tensor [2,1,3,2] [1..12]
+        right = M.tensor [2,2,2,1] [1..8]
+        product = batchMatmul (M.expand [2,2,3,2] left) right
+    ref <- M.eval product
+    native <- forward [] [] (const product) [] []
+    unless (ok native == ([2,2,3,1],ok ref)) (error "rectangular batch strides")
+    out <- forward ps xs scores ws (tokens 2)
+    unless (ok out == ([1,2,2,2],[1,1,1,2,4,4,4,4])) (error (show out))
+    grads <- valueAndGrad ps xs loss ws (tokens 2)
+    unless (ok grads == (21,[("table",[4,2,0,16,4,2])])) (error (show grads))
+    let invalid = [-1,3,0.5,0/0,1/0]
+    mapM_ (\x -> forward ps xs scores ws (tokens x) >>= reject) invalid
+    result <- withSession program ws $ \session -> do
+        mapM_ (\x -> step session (tokens x) >>= reject) invalid
+        unchanged <- parameters session
+        first <- step session (tokens 2)
+        unless (unchanged == ws && first == Right 21) (error "invalid ID changed state")
+    ok result `seq` putStrLn "Indexed batched products PASS"
+
 main = do
+    indexedProducts
     snapshotForward
     fixedOutputs
     alignedSlots

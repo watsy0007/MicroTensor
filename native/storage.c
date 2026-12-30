@@ -223,6 +223,37 @@ void mt_matmul13(float *out,const float *a,const float *b,int64_t m,int64_t k,in
     } else mt_matmul_strided(out,a,b,m,k,n,ar,ac,br,bc);
 }
 
+// Leading batch axes may have independent strides after a head permutation.
+void mt_batch_matmul(float *out, const float *a, const float *b, int64_t batches,
+                     int64_t rank, int64_t k, const int64_t *dims,
+                     const int64_t *sa, const int64_t *sb) {
+    const int64_t r = rank-2, m = dims[r], n = dims[r+1];
+    for (int64_t i = 0; i < batches; ++i)
+        mt_matmul13(out+i*m*n, a+offset(i,r,dims,sa), b+offset(i,r,dims,sb),
+                    m,k,n,sa[r],sa[r+1],sb[r],sb[r+1]);
+}
+
+// Gather table rows or accumulate their adjoints in logical token order.
+int64_t mt_embedding(float *out, const float *src, const float *ids,
+                     int64_t rows, int64_t width, int64_t count, int64_t rs,
+                     int64_t cs, int64_t is, int64_t scatter) {
+    if (scatter)
+        for (int64_t j = 0; j < rows*width; ++j) out[j] = 0;
+    for (int64_t i = 0; i < count; ++i) {
+        float x = ids[i*is];
+        if (!(x >= 0 && x < rows) || x != truncf(x)) return 0;
+        int64_t row = (int64_t)x;
+        if (scatter) {
+            for (int64_t j = 0; j < width; ++j)
+                out[row*width+j] += src[i*rs+j*cs];
+        } else {
+            for (int64_t j = 0; j < width; ++j)
+                out[i*width+j] = src[row*rs+j*cs];
+        }
+    }
+    return 1;
+}
+
 int64_t mt_all_finite(const float *xs, int64_t n) {
     int64_t i = 0;
 #if defined(__aarch64__) && defined(__ARM_NEON) && !defined(MT_DISABLE_FINITE_NEON)

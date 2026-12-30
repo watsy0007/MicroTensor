@@ -2,7 +2,7 @@
 module MicroTensor
     ( Expr, Shape, scalar, vector, matrix, tensor
     , exp, log, sqrt, sum, mean, maximum, sumAll, meanAll
-    , reshape, transpose, permute, expand, matmul, (|@|), share, eval
+    , reshape, transpose, permute, expand, matmul, batchMatmul, (|@|), share, eval
     ) where
 
 import Prelude hiding (exp, log, sqrt, sum, maximum)
@@ -52,6 +52,10 @@ transpose = E.transposeE
 -- A vector on the right drops the contracted axis. Two vectors yield [].
 matmul :: Expr -> Expr -> Expr
 matmul = (|@|)
+
+-- | [...,m,k] times [...,k,n] with identical leading dimensions.
+batchMatmul :: Expr -> Expr -> Expr
+batchMatmul = BatchMatMulE
 
 -- | Lower the first expression once. Its handle is local to the continuation.
 -- This is a strict binding at graph construction time, even if unused.

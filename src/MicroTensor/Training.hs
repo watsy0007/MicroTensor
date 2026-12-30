@@ -139,7 +139,7 @@ execute session out dst = do
 -- | Evaluate a snapshot on native CPU without building a backward graph.
 -- Returns the output shape and flat row-major values.
 forward :: Schema -> Schema -> Model -> Values -> Values -> IO (Either String (T.Shape,[Float]))
-forward ps inputs model weights batch = case prepare of
+forward ps inputs model weights batch = S.checkIndices $ case prepare of
     Left e -> return (Left e)
     Right (plan,dims,xs) -> buffers fields $ \src -> do
         zipWithM_ S.writeBuffer src xs
@@ -162,7 +162,7 @@ forward ps inputs model weights batch = case prepare of
 
 -- | One-shot diagnostic. Returns gradients in parameter declaration order.
 valueAndGrad :: Schema -> Schema -> Loss -> Values -> Values -> IO (Either String (Float,Values))
-valueAndGrad ps inputs loss initial batch = case prepare of
+valueAndGrad ps inputs loss initial batch = S.checkIndices $ case prepare of
     Left e -> return (Left e)
     Right (Program _ _ _ _ plan _ _ _, xs) ->
         buffers (ps ++ inputs) $ \src -> buffers ps $ \dst -> S.withBuffer 1 $ \out -> do
@@ -265,7 +265,7 @@ bufferStep clock s@(Session _ inputs _ batch _ _) values =
         _ -> return (Left "training: invalid buffer bindings")
 
 advance :: Maybe (IO Int64) -> Session -> IO () -> IO (Either String (Float,[(String,Int64)]))
-advance clock (Session _ _ _ _ out state) fill =
+advance clock (Session _ _ _ _ out state) fill = S.checkIndices $
     modifyMVar state $ \old@(State spec n current@(Bank _ session counts check) next) -> do
         (y,finish) <- case clock of
             Nothing -> do

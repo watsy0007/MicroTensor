@@ -1213,3 +1213,35 @@ step, improvement after SGD and invalid bindings.
 - **M14.7**. Measure compilation, workspace, step time and tokens per second
   separately. Backend.TrainingMetal currently recognizes the MNIST MLP.
   Verify actual dispatch before reporting any GPU training throughput.
+
+## M14.2 · Differentiable tensor operations
+
+```haskell
+import MicroTensor (batchMatmul, permute)
+import MicroTensor.NN (embedding, linear)
+
+-- ids [batch,time], table [vocabulary,width]
+tiedLogits get =
+    let table = get "table"
+    in linear table (embedding table (get "ids"))
+
+-- q and k [batch,heads,time,width]
+scores q k = batchMatmul q (permute [0,1,3,2] k)
+```
+
+`batchMatmul` contracts [...,m,k] and [...,k,n] into [...,m,n].
+Leading dimensions must match exactly. Use explicit `expand` for
+broadcasting. The two adjoints transpose only the last two axes.
+The original `matmul` and `|@|` still accept a shared matrix or vector
+on the right. Native CPU dispatches each batch to the existing strided
+matrix kernel, including when heads are interleaved in storage.
+
+`embedding table ids` appends the table width to the ID shape.
+Supply zero-based, integer-valued FP32 IDs. Tables support up to
+2^24 rows. The native kernel checks each ID before accessing its row.
+A training step rejects invalid IDs without committing the update.
+The table adjoint starts at zero and adds contributions in row-major
+token order, including repeats. Differentiating IDs is an error.
+
+Run `make test-ad test-training` for finite differences, native gradients,
+strided products and invalid IDs. These operations run on CPU.

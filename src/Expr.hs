@@ -7,6 +7,7 @@ import qualified Autodiff as AD
 data Expr = Ref Tensor | Lit Float | U Unary Expr | B Binary Expr Expr
           | BothE Binary Expr
           | SumE Int Expr | MaxE Int Expr | ShiftMaxE Int Expr | ExactMulE Expr Expr | MeanE Int Expr
+          | BatchMatMulE Expr Expr | EmbeddingE Expr Expr
           | MatMulE Expr Expr | LinearE Expr Expr
           | ReshapeE Shape Expr | PermuteE [Int] Expr | ExpandE Shape Expr
           | ArrayE Shape [Float] | InvalidE String | SumAllE Expr | MeanAllE Expr
@@ -104,6 +105,8 @@ sameWith level = same
     same (ShiftMaxE i a) (ShiftMaxE j b) = i == j && same a b
     same (ExactMulE a b) (ExactMulE c d) = same a c && same b d
     same (MeanE i a) (MeanE j b) = i == j && same a b
+    same (BatchMatMulE a b) (BatchMatMulE c d) = same a c && same b d
+    same (EmbeddingE a b) (EmbeddingE c d) = same a c && same b d
     same (MatMulE a b) (MatMulE c d) = same a c && same b d
     same (LinearE a b) (LinearE c d) = same a c && same b d
     same (ReshapeE s x) (ReshapeE t y) = s == t && same x y
@@ -166,6 +169,8 @@ lowerIn depth scope e = fmap fst (go [] e)
     -- Keep both graph edges, including both contributions to the VJP.
     build env (BothE op x) = one env x (\a -> binary op a a)
     build env (B op x y) = two env x y (binary op)
+    build env (BatchMatMulE x y) = two env x y batchMatmul
+    build env (EmbeddingE x y) = two env x y embedding
     build env (MatMulE x y) = two env x y matmulShared
     build env (LinearE w x) = two env w x linearProjection
     build env (ReshapeE s x) = one env x (reshape s)

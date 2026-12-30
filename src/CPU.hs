@@ -225,10 +225,38 @@ walk alloc (Node i s op:rest) env out = case op of
         MatMul a b -> do
             va@(View _ sa _ _) <- get a
             vb <- get b
-            let k = sa !! 1
-            materialize $ \j -> let row = j `div` (s !! 1); col = j `mod` (s !! 1) in
-                foldIO k (\acc t -> do x <- readAt va [row, t]; y <- readAt vb [t, col]; return (acc + x*y)) 0
+            let k = last sa
+                n = last s
+                m = last (init s)
+            materialize $ \j -> do
+                let row = j `div` n
+                    batch = indices (init (init s)) (row `div` m)
+                    r = row `mod` m
+                    c = j `mod` n
+                foldIO k (\acc t -> do
+                    x <- readAt va (batch ++ [r,t])
+                    y <- readAt vb (batch ++ [t,c])
+                    return (acc + x*y)) 0
+        GatherRows a ids -> do
+            table@(View _ [rows,w] _ _) <- get a
+            withRows rows ids $ \ix -> allocate $ \p ->
+                mapM_ (\(i,r) -> loop w $ \j ->
+                    readAt table [r,j] >>= pokeElemOff p (i*w+j)) (zip [0..] ix)
+        ScatterRows rows a ids -> do
+            values <- get a
+            let w = last s
+            withRows rows ids $ \ix -> allocate $ \p -> do
+                loop (numel s) (\j -> pokeElemOff p j 0)
+                mapM_ (\(i,r) -> loop w $ \j -> do
+                    x <- readAt values [i,j]
+                    old <- peekElemOff p (r*w+j)
+                    pokeElemOff p (r*w+j) (old+x)) (zip [0..] ix)
     where
+        withRows rows ids f = do
+            v@(View _ dims _ _) <- get ids
+            xs <- mapM (readFlat v) [0..numel dims-1]
+            let valid x = x >= 0 && x < fromIntegral rows && fromIntegral (truncate x :: Int) == x
+            if all valid xs then f (map truncate xs) else return (Left "invalid embedding ID")
         get = unsafeReadMutIOArr env
         view a = do
             v <- get a

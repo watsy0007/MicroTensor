@@ -2,7 +2,7 @@
 module Tensor (Shape, NodeId, StorageId, Unary(..), Binary(..), Op(..), Node(..), Tensor, graphTape, graphSize, runMarkedGraph, cseGraph, cseGraphIds, opRefs, Graph,
     prefixScores, prefixSoftmax, prefixValues, shape, nodeId, runGraph, runGraphMany, runStorageGraph, runStorageGraphMany, validateGraph, numel, validShape, input, external, slice,
     fill, scalar, broadcastShape, unary, binary, add, sub, mul, divide, expT, logT, sqrtT, neg,
-    reshape, permute, transpose, expand, sumAlong, maxAlong, shiftMaximum, meanAlong, matmul, linearProjection, failGraph, check) where
+    reshape, permute, transpose, expand, sumAlong, maxAlong, shiftMaximum, meanAlong, matmul, batchMatmul, embedding, scatterRows, linearProjection, failGraph, check) where
 
 import qualified NodeIndex as I
 import Data.List (foldl')
@@ -18,6 +18,7 @@ data Op = External StorageId | Slice Int Int NodeId | Input [Float] | Fill Float
         | Permute [Int] NodeId | Expand NodeId
         | PrefixScores NodeId NodeId NodeId | PrefixSoftmax NodeId NodeId | PrefixValues NodeId NodeId NodeId
         | Sum Int NodeId | Maximum Int NodeId | ShiftMaximum Int NodeId | MatMul NodeId NodeId
+        | GatherRows NodeId NodeId | ScatterRows Int NodeId NodeId
         deriving (Eq, Show)
 data Node = Node NodeId Shape Op deriving (Show)
 -- Only Live handles are operands. Runners and CSE expose frozen descriptors.
@@ -186,6 +187,32 @@ matmul a b = case (shape a,shape b) of
     ([m,k],[l,n]) | k == l -> emitFrom [a,b] [m,n] (MatMul (nodeId a) (nodeId b))
     _ -> failGraph "matmul requires compatible rank-2 tensors"
 
+productShape :: Shape -> Shape -> Either String Shape
+productShape x y = case (reverse x,reverse y) of
+    (k:m:bs,n:l:cs) | k == l && bs == cs -> Right (reverse bs ++ [m,n])
+    _ -> Left "batchMatmul: expected matching batches and inner dimensions"
+
+batchMatmul :: Tensor -> Tensor -> Graph Tensor
+batchMatmul a b = case productShape (shape a) (shape b) of
+    Left e -> failGraph e
+    Right s -> emitFrom [a,b] s (MatMul (nodeId a) (nodeId b))
+
+-- Keep the kernel operands rank two and one, even for scalar token IDs.
+embedding :: Tensor -> Tensor -> Graph Tensor
+embedding table ids = case shape table of
+    [rows,w] | rows <= 16777216 -> do
+        let n = numel (shape ids)
+        flat <- reshape [n] ids
+        values <- emitFrom [table,flat] [n,w] (GatherRows (nodeId table) (nodeId flat))
+        reshape (shape ids ++ [w]) values
+    _ -> failGraph "embedding: expected [vocabulary,width] with FP32-addressable rows"
+
+scatterRows :: Int -> Tensor -> Tensor -> Graph Tensor
+scatterRows rows values ids = case (shape values,shape ids) of
+    ([n,w],[m]) | n == m && rows <= 16777216 ->
+        emitFrom [values,ids] [rows,w] (ScatterRows rows (nodeId values) (nodeId ids))
+    _ -> failGraph "invalid scatterRows"
+
 -- Llama checkpoint convention: weights [out, in], activations [..., in].
 linearProjection :: Tensor -> Tensor -> Graph Tensor
 linearProjection weight x = case (shape weight, reverse (shape x)) of
@@ -301,9 +328,17 @@ validateMany outs ns = go 0 (Nothing,Nothing) ns
             ShiftMaximum axis a -> reduction env axis a
             MatMul a b -> do
                 x <- get env a; y <- get env b
+                productShape x y
+            GatherRows a b -> do
+                x <- get env a; y <- get env b
                 case (x,y) of
-                    ([m,k],[l,n]) | k == l -> return [m,n]
-                    _ -> Left "invalid matmul"
+                    ([rows,w],[n]) | rows <= 16777216 -> return [n,w]
+                    _ -> Left "invalid gatherRows"
+            ScatterRows rows a b -> do
+                x <- get env a; y <- get env b
+                case (x,y) of
+                    ([n,w],[m]) | n == m && rows <= 16777216 -> return [rows,w]
+                    _ -> Left "invalid scatterRows"
         ensure (s == expected) "inconsistent node shape"
         go (i+1) (Just node,lastNode) rest
     reduction env axis a = do
@@ -316,6 +351,7 @@ opRefs op = case op of
     External _ -> []; Slice _ _ a -> [a]; Input _ -> []; Fill _ -> []; Unary _ a -> [a]; Binary _ a b -> [a,b]
     Reshape a -> [a]; Permute _ a -> [a]; Expand a -> [a]
     PrefixScores a b n -> [a,b,n]; PrefixSoftmax a n -> [a,n]; PrefixValues a b n -> [a,b,n]
+    GatherRows a b -> [a,b]; ScatterRows _ a b -> [a,b]
     Sum _ a -> [a]; Maximum _ a -> [a]; ShiftMaximum _ a -> [a]; MatMul a b -> [a,b]
 
 -- CSE only for immutable pure operations; Input and Fill retain identity.
@@ -347,6 +383,8 @@ cseGraphIds os ns = (map (\t -> at (nodeId t) mapping) os, reverse nodes,
                 Sum ax a -> Sum ax (r a)
                 Maximum ax a -> Maximum ax (r a)
                 ShiftMaximum ax a -> ShiftMaximum ax (r a)
+                GatherRows a b -> GatherRows (r a) (r b)
+                ScatterRows n a b -> ScatterRows n (r a) (r b)
                 MatMul a b -> MatMul (r a) (r b)
                 PrefixScores a b n -> PrefixScores (r a) (r b) (r n)
                 PrefixSoftmax a n -> PrefixSoftmax (r a) (r n)

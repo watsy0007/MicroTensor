@@ -65,6 +65,10 @@ sumTo target d
         check (broadcastShape target (shape d) == Right (shape d)) "invalid adjoint shape"
         foldM (flip sumAlong) d axes >>= reshape target
 
+transposeLast :: Tensor -> Graph Tensor
+transposeLast t = permute ([0..i-1] ++ [i+1,i]) t
+  where i = length (shape t) - 2
+
 pull :: (NodeId -> Tensor) -> Tensor -> Op -> Tensor -> [(NodeId, Graph Tensor)]
 pull get y op d = case op of
     Unary Neg a -> [(a,neg d)]
@@ -84,6 +88,10 @@ pull get y op d = case op of
     -- including at ties. Ordinary maximum remains unsupported.
     ShiftMaximum _ _ -> []
     Sum _ a -> [(a,expand (shape (get a)) d)]
-    MatMul a b -> [(a,transpose (get b) >>= matmul d),
-                   (b,transpose (get a) >>= (\t -> matmul t d))]
+    MatMul a b -> [(a,transposeLast (get b) >>= batchMatmul d),
+                   (b,transposeLast (get a) >>= (\t -> batchMatmul t d))]
+    GatherRows a ids -> [(a,scatterRows (head (shape (get a))) d (get ids)),
+                         (ids,failGraph "embedding IDs are discrete")]
+    ScatterRows _ a ids -> [(a,embedding d (get ids)),
+                            (ids,failGraph "embedding IDs are discrete")]
     _ -> [(i,failGraph ("unsupported derivative: " ++ show op)) | i <- opRefs op]

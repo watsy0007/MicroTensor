@@ -1,6 +1,6 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
 -- | Manage CPU storage, bindings, persistent sessions and generated execution.
-module StorageCPU (FixedSession, withFixedOutputsIn, withBufferAt, withFixedOutputs, runFixed, profileFixed, directRoots, directOutputBytes, withGeneratedBindings, compileGenerated, withGeneratedSession, Generated, runPersistentResult, nativeArgmax, nativeSample, compileMany, profilePersistentManyInto, runPersistentManyInto, runManyInto, outputShapes, withPersistentBindings, PersistentSession, runPersistentInto, runPersistent, forcePlan, Plan, Session, Buffer, capacity, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
+module StorageCPU (checkIndices, FixedSession, withFixedOutputsIn, withBufferAt, withFixedOutputs, runFixed, profileFixed, directRoots, directOutputBytes, withGeneratedBindings, compileGenerated, withGeneratedSession, Generated, runPersistentResult, nativeArgmax, nativeSample, compileMany, profilePersistentManyInto, runPersistentManyInto, runManyInto, outputShapes, withPersistentBindings, PersistentSession, runPersistentInto, runPersistent, forcePlan, Plan, Session, Buffer, capacity, withBuffer, withPtr, gatherRows, writeBuffer, readBuffer, compile, compileWith, withSession, runSession, runInto, updateSlot, arenaElements, kernelCount, inputSlots, withSessionBindings, withBorrowedBindings, InputUpdate(..), execute, MemoryStats(..), memoryStats) where
 import Tensor
 import NodeIndex (index, findIndex)
 import Runtime.Plan
@@ -15,7 +15,7 @@ import Control.Concurrent.MVar (MVar, newMVar, withMVar, modifyMVar_)
 import Data.List (sort, sortBy, group)
 import Foreign.Marshal.Array (mallocArray, withArray, pokeArray, peekArray, advancePtr, copyArray)
 import Foreign.Marshal.Alloc (free)
-import Control.Exception (bracket)
+import Control.Exception (bracket, Exception, catch, throwIO)
 import Control.Monad (unless)
 
 foreign import ccall "mt_fill" cFill :: Ptr Float -> Int64 -> Float -> IO ()
@@ -23,6 +23,15 @@ foreign import ccall "mt_copy" cCopy :: Ptr Float -> Ptr Float -> Int64 -> Int64
 foreign import ccall "mt_fuse_slots" cFuse :: Ptr Float -> Ptr (Ptr Float) -> Int64 -> Int64 -> Ptr Int64 -> Ptr Int64 -> Int64 -> Ptr Float -> IO ()
 foreign import ccall "mt_reduce" cReduce :: Ptr Float -> Ptr Float -> Int64 -> Int64 -> Ptr Int64 -> Ptr Int64 -> Int64 -> Int64 -> Int64 -> IO ()
 foreign import ccall "mt_matmul13" cMatmul :: Ptr Float -> Ptr Float -> Ptr Float -> Int64 -> Int64 -> Int64 -> Int64 -> Int64 -> Int64 -> Int64 -> IO ()
+
+foreign import ccall "mt_batch_matmul" cBatchMatmul :: Ptr Float -> Ptr Float -> Ptr Float -> Int64 -> Int64 -> Int64 -> Ptr Int64 -> Ptr Int64 -> Ptr Int64 -> IO ()
+foreign import ccall "mt_embedding" cEmbedding :: Ptr Float -> Ptr Float -> Ptr Float -> Int64 -> Int64 -> Int64 -> Int64 -> Int64 -> Int64 -> Int64 -> IO Int64
+
+data InvalidIndex = InvalidIndex deriving (Show)
+instance Exception InvalidIndex
+
+checkIndices :: IO (Either String a) -> IO (Either String a)
+checkIndices action = catch action (\InvalidIndex -> return (Left "invalid embedding ID"))
 
 foreign import ccall "mt_prefix_scores" cScores :: Ptr Float -> Ptr Float -> Ptr Float -> Ptr Float -> Int64 -> Int64 -> Int64 -> Int64 -> Ptr Int64 -> Ptr Int64 -> IO Int64
 foreign import ccall "mt_prefix_softmax" cSoftmax :: Ptr Float -> Ptr Float -> Ptr Float -> Int64 -> Int64 -> Ptr Int64 -> IO Int64
@@ -251,6 +260,13 @@ prepareStorage workspace bound gen mode plan@(Plan n ts env out _) bindings acti
               case cmd of
                   Just c -> next c
                   Nothing -> error "generated reduction requires AOT kernel"
+          rows scatter n a ids =
+              let [rs,cs] = steps a
+                  w = last s
+              in next $ do
+                  ok <- cEmbedding p (ptr a) (ptr ids) (i64 n) (i64 w) (i64 (head (sh ids)))
+                            (i64 rs) (i64 cs) (i64 (head (steps ids))) scatter
+                  unless (ok == 1) (throwIO InvalidIndex)
           copy a=withInts (sh a) $ \ds -> withInts (steps a) $ \ss -> optional (cCopy p (ptr a) count (i64 (length (sh a))) ds ss)
           reduce a axis mx=withInts s $ \ds -> withInts (steps a) $ \ss -> optional (cReduce p (ptr a) count rank ds ss (i64 axis) (i64 (sh a !! axis)) mx)
       in case t of
@@ -275,6 +291,12 @@ prepareStorage workspace bound gen mode plan@(Plan n ts env out _) bindings acti
                 withInts (steps a) $ \sa -> next (checkedPrefix (cSoftmax p (ptr a) (ptr n) (i64 h) (i64 cap) sa))
             PrefixValues a b n -> let [h,cap]=sh a; [_,j,d]=sh b in
                 withInts (steps a) $ \sa -> withInts (steps b) $ \sb -> next (checkedPrefix (cValues p (ptr a) (ptr b) (ptr n) (i64 h) (i64 j) (i64 d) (i64 cap) sa sb))
+            GatherRows a ids -> rows 0 (head (sh a)) a ids
+            ScatterRows n a ids -> rows 1 n a ids
+            MatMul a b | rank > 2 ->
+                withInts s $ \ds -> withInts (steps a) $ \sa -> withInts (steps b) $ \sb ->
+                    next (cBatchMatmul p (ptr a) (ptr b) (i64 (product (init (init s))))
+                          rank (i64 (last (sh a))) ds sa sb)
             MatMul a b -> let [ar,ac]=steps a; [br,bc]=steps b in optional (cMatmul p (ptr a) (ptr b) (i64 (head s)) (i64 (sh a !! 1)) (i64 (s !! 1)) (i64 ar) (i64 ac) (i64 br) (i64 bc))
             _ -> error "unexpected task"
 withLive (Session _ v) f = withMVar v $ \p -> case p of Nothing -> error "closed session"; Just x -> f x

@@ -1,9 +1,13 @@
 -- | Pure neural network expressions. Keep the formulas shared with the Graph API.
-module MicroTensor.NN (linear, silu, swiglu, softmax, logSoftmax, crossEntropy, rmsnorm, sequential) where
+module MicroTensor.NN (embedding, linear, silu, swiglu, softmax, logSoftmax, crossEntropy, rmsnorm, sequential) where
 
 import MicroTensor (Expr, share, meanAll)
 import qualified Expr as E
 import qualified NN as N
+
+-- | Table [vocabulary,width] and integer-valued FP32 IDs of any shape.
+embedding :: Expr -> Expr -> Expr
+embedding = E.EmbeddingE
 
 -- | Weights [out,in] followed by activations [...,in].
 linear :: Expr -> Expr -> Expr

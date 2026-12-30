@@ -3,6 +3,8 @@
 #include <stdint.h>
 void mt_fuse_slots(float *,const float *const *,int64_t,int64_t,const int64_t *,const int64_t *,int64_t,float *);
 void mt_matmul13(float *,const float *,const float *,int64_t,int64_t,int64_t,int64_t,int64_t,int64_t,int64_t);
+void mt_batch_matmul(float *,const float *,const float *,int64_t,int64_t,int64_t,const int64_t *,const int64_t *,const int64_t *);
+int64_t mt_embedding(float *,const float *,const float *,int64_t,int64_t,int64_t,int64_t,int64_t,int64_t,int64_t);
 int mt_storage_gemm4_available(int64_t m,int64_t k);
 int64_t mt_all_finite(const float *, int64_t);
 void mt_moment(float *,int64_t,const float *,const float *,const float *,const float *,int64_t,int64_t,int64_t,int64_t);

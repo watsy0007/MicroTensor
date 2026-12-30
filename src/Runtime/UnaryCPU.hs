@@ -18,7 +18,7 @@ withSession prepare dims plan action = S.withBuffer (numel dims) $ \input ->
 
 -- | Serialize rebinding and execution together, including result readback.
 run :: Session -> [Float] -> IO (Either String [Float])
-run (Session n lock session) xs = runChecked n xs $
+run (Session n lock session) xs = runChecked n xs $ S.checkIndices $
     withMVar lock $ \input -> do
         S.writeBuffer input xs
         fmap Right (S.runPersistent session)

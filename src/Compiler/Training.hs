@@ -40,7 +40,7 @@ inspect ps inputs aux (Plan arena tasks env outputs _) phases =
     live = [sum [b | (LiveRange _ lo hi,b) <- allocated, lo <= j, j <= hi]
            | j <- [0..length tasks+1]]
     macs (Plain (Node _ s (MatMul a _))) =
-        let View _ _ dims _ = view a in toInteger (numel s)*toInteger (dims !! 1)
+        let View _ _ dims _ = view a in toInteger (numel s)*toInteger (last dims)
     macs _ = 0
     perPhase [] [] [] = []
     perPhase (label:ls) ((raw,unique,n):ns) ts =
