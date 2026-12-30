@@ -1481,3 +1481,41 @@ Transformer training path runs on native CPU.
 make metal
 python3 tools/accept-m14.py --metal
 ```
+
+### M14 acceptance results
+
+The run at `ecd1193` passed on Linux ARM64 Docker for CPU training and
+inference and on macOS for Metal inference. Both reports matched the
+GGUF file with SHA-256
+`737cba334690dacc04da817b65951921754ff1b43a777208630f1e8cd242a7cc`.
+
+The 19,808-parameter model started from random weights. Held-out perplexity
+fell from 55.5890 to 3.5429 after 3,000 updates. All three profiling pairs
+produced byte-identical checkpoints. Resuming at step 500 also reproduced
+the uninterrupted step-3,000 checkpoint byte for byte.
+
+| CPU training measurement | Result |
+| --- | ---: |
+| Plan compilation | 41.29 ms |
+| Workspace arena | 370,824 bytes |
+| Estimated session payload | 1,246,756 bytes |
+| Ordinary update | 748.81 µs |
+| Ordinary training throughput | 42,734 tokens/s |
+| Profiled forward / backward / optimizer | 246.24 / 339.37 / 23.58 µs per update |
+
+Across 608 logits, the maximum absolute difference was `4.798174e-6`
+between the training model and CPU decoder and `6.198883e-6` between
+CPU and Metal inference. Both inference backends agreed on all 16 top-1
+IDs and returned the same continuation. Including the prompt, the text was
+
+```text
+The bell rang once. When the tide came in
+```
+
+| Inference backend | Prefill (tokens/s) | Cached decode (tokens/s) |
+| --- | ---: | ---: |
+| CPU FP32 | 16,310 | 15,739 |
+| Metal | 6,759 | 3,142 |
+
+CPU was faster in this eight-token prefill and eight-token decode test.
+Use these rates as a baseline for this model and workload only.
