@@ -1957,3 +1957,34 @@ through three serial trials on tiny, long and scale. It checks checkpoint
 bytes after 100 steps and after resuming from step 37 in both directions
 with CPU. Ratios above one for `tiled_over_adaptive` and
 `cpu_over_adaptive` indicate a lower median step time for adaptive dispatch.
+
+### M15 acceptance results
+
+The Mac run at `d651bb0` passed all six three-step comparisons on
+The Bell. For tiny, long and scale, three serial trials per mode produced
+byte-identical 100-step checkpoints. Resuming at step 37 in both
+directions between CPU and each hybrid mode reproduced the uninterrupted
+checkpoint. The three Mac checkpoint hashes match the M15.9 run.
+Linux CPU acceptance also retained the M14 checkpoint and GGUF hashes.
+
+| Preset | CPU µs/step | Tiled µs/step | Adaptive µs/step | Adaptive tokens/s | CPU time / adaptive time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| tiny | 794.74 | 4,756.88 | 788.06 | 40,606 | 1.008× |
+| long | 4,067.86 | 7,700.18 | 4,101.78 | 31,206 | 0.992× |
+| scale | 13,252.38 | 9,390.56 | 9,008.00 | 14,210 | 1.471× |
+
+These medians cover steps 51–100. They exclude runtime startup, validation
+and checkpoint writes. Keep CPU as the default. On tiny and long the
+adaptive schedule submitted no GPU work and measured within 1% of CPU.
+On scale (300,416 parameters), adaptive dispatch sent 60 products to
+Metal in 14 command buffers and kept five products on CPU. Throughput
+improved by 4.2% over tiled dispatch. Use adaptive mode for this workload
+on the tested Mac. Repeat the comparison for a different device or shape.
+
+This closes the M15 tuning pass. Revisit the dispatch threshold when
+a new workload exposes a regression or profiling identifies a bottleneck.
+The current corpus loader still produces dense one-hot FP32 targets.
+At 128 tokens per step and a vocabulary of 32,000, a single target buffer
+would occupy 16,384,000 bytes. One 32-bit class ID per token would take
+512 bytes. This estimate covers targets only. Logits and their gradients
+still scale with vocabulary size.

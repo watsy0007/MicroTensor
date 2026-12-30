@@ -64,6 +64,7 @@ Run `python3 tools/final-c3.py core` for the model-free suite.
 | `make test-lm` | [Character LM training](docs/training.md#m145--character-language-model-training), UTF-8 batches and bitwise resume |
 | `make test-lm-export` | [FP32 GGUF export and generation](docs/training.md#m146--gguf-export-and-generation), Unicode and rolling context |
 | `make check-m14` | [Tiny Transformer acceptance](docs/training.md#m147--profiling-and-acceptance), serial profiling, resume, export and CPU inference |
+| `make bench-lm` | Benchmark six CPU presets and check checkpoint parity. See [M15 results](docs/training.md#m15-acceptance-results) for the Mac comparison. |
 | `make test-mnist` | Offline training and IDX contracts |
 | `make check-mnist` | Download or verify MNIST and train both CPU classifiers |
 | `make check-resume` | Compare uninterrupted and resumed MNIST checkpoints byte for byte |
