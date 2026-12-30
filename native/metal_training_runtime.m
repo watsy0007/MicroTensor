@@ -125,17 +125,21 @@ static NSUInteger checkedOffset(id<MTLBuffer> buffer, const float *p, NSUInteger
 }
 
 - (void)encodeTrainingOp:(id<MTLCommandBuffer>)command arena:(id<MTLBuffer>)arena
-                    code:(const int64_t *)code left:(NSUInteger)a right:(NSUInteger)b
-                  output:(NSUInteger)out {
-    MTTrainingOp d;
-    if (!mt_training_op_plan(&d,code,arena.length/sizeof(float),out,a,b))
+                    code:(const int64_t *)code offsets:(const NSUInteger *)offsets {
+    MTTrainingOp d[2];
+    NSUInteger capacity = arena.length/sizeof(float);
+    if (!mt_training_op_plan(d,code,capacity,offsets[0],offsets[1],offsets[2]))
         fail(@"invalid training operation layout", nil);
+    int fused = mt_training_fused(code[0]);
+    if (fused && (!mt_training_right_product(code) ||
+        !mt_training_op_plan(d+1,code+6+3*d->rank,capacity,offsets[0],offsets[3],offsets[4])))
+        fail(@"invalid fused product layout", nil);
     id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
     if (!encoder) fail(@"training operation encoder", nil);
     [encoder setComputePipelineState:_trainingOp];
     [encoder setBuffer:arena offset:0 atIndex:0];
-    [encoder setBytes:&d length:sizeof(d) atIndex:1];
-    [encoder dispatchThreads:MTLSizeMake(d.count,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
+    [encoder setBytes:d length:(fused ? sizeof(d) : sizeof(*d)) atIndex:1];
+    [encoder dispatchThreads:MTLSizeMake(d->count,1,1) threadsPerThreadgroup:MTLSizeMake(128,1,1)];
     [encoder endEncoding];
 }
 

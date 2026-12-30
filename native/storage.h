@@ -4,6 +4,7 @@
 void mt_fuse_slots(float *,const float *const *,int64_t,int64_t,const int64_t *,const int64_t *,int64_t,float *);
 void mt_matmul13(float *,const float *,const float *,int64_t,int64_t,int64_t,int64_t,int64_t,int64_t,int64_t);
 // Repeated [op, out, left, right, rank, K or axis, dims..., left strides..., right strides...].
+// Ops 3 and 4 consume a second multiply record with the same shape and output.
 void mt_training_matmul_group(float *const *, const int64_t *, int64_t);
 void mt_batch_matmul(float *,const float *,const float *,int64_t,int64_t,int64_t,const int64_t *,const int64_t *,const int64_t *);
 int64_t mt_embedding(float *,const float *,const float *,int64_t,int64_t,int64_t,int64_t,int64_t,int64_t,int64_t);

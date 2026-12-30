@@ -62,12 +62,10 @@ def batches(root):
     print("UTF-8, shifted targets and deterministic windows PASS")
 
 
-def run(path, target, output, *args, fail=False, arena="0", groups=0, profile=False, mixed=False):
-    env = dict(os.environ, MT_TRAIN_ARENA=arena, MT_TRAIN_GROUP="1" if groups else "0")
+def run(path, target, output, *args, fail=False, arena="0", groups=0, profile=False, schedule="1"):
+    env = dict(os.environ, MT_TRAIN_ARENA=arena, MT_TRAIN_GROUP=schedule if groups else "0")
     if groups:
         env.update(MT_TRAIN_MATMUL="1", MT_TRAIN_TRACE="1")
-    if mixed:
-        env["MT_TRAIN_GROUP"] = "mixed"
     flags = ["--profile"] if profile else []
     result = subprocess.run(["build/train-lm", *flags, str(path), str(target), "--save", str(output), *args],
                             text=True, capture_output=True, env=env)
@@ -78,14 +76,17 @@ def run(path, target, output, *args, fail=False, arena="0", groups=0, profile=Fa
     if groups:
         trace, = [line for line in result.stdout.splitlines() if line.startswith("training.matmul_groups=")]
         lengths = json.loads(trace.split("=")[1])
-        if mixed:
+        if schedule in ("mixed", "fused"):
             trace, = [line for line in result.stdout.splitlines() if line.startswith("training.group_ops=")]
             ops = json.loads(trace.split("=")[1])
             layers = (groups-1)//10
-            assert len(ops) == 9*layers+1 and list(map(len, ops)) == lengths
+            fused = schedule == "fused"
+            assert len(ops) == (7 if fused else 9)*layers+1
+            assert list(map(len, ops)) == lengths
             assert all(g[0] == g[-1] == 0 and len(g) >= 2 for g in ops)
-            assert [sum(g.count(k) for g in ops) for k in (0,1,2,7)] == [
-                24*layers+2, 3*layers, layers, 3*layers]
+            expected = ([30*layers+2, 7*layers, layers, 2*layers, 2*layers, 5*layers]
+                        if fused else [24*layers+2, 3*layers, layers, 0, 0, 3*layers])
+            assert [sum(g.count(k) for g in ops) for k in (0,1,2,3,4,7)] == expected
         else:
             assert lengths == [2]*groups, trace
     return [dict(item.split("=", 1) for item in line.split())
@@ -112,9 +113,10 @@ def training(root):
     assert split.read_bytes() == before
     grouped = root / "grouped"
     timed = run(corpus, 120, grouped, "--resume", split, arena="1", groups=21, profile=True)
-    mixed = root / "mixed"
-    replay = run(corpus, 120, mixed, "--resume", split, arena="1", groups=21, profile=True, mixed=True)
-    assert replay == timed and mixed.read_bytes() == direct.read_bytes()
+    for mode in ("mixed", "fused"):
+        output = root / mode
+        replay = run(corpus, 120, output, "--resume", split, arena="1", groups=21, profile=True, schedule=mode)
+        assert replay == timed and output.read_bytes() == direct.read_bytes()
     resumed = run(corpus, 120, split, "--resume", split, arena="1")
     assert timed == resumed and grouped.read_bytes() == direct.read_bytes()
     assert [int(x["step"]) for x in resumed] == [37, 100, 120]
@@ -136,9 +138,10 @@ def presets(root):
         run(corpus, 3, split, "--resume", split, "--preset", "wide" if name == "tiny" else "tiny", fail=True)
         assert split.read_bytes() == before
         groups = 41 if name == "deep" else 21
-        mixed = root / "mixed"
-        run(corpus, 3, mixed, *args, "--resume", split, arena="1", groups=groups, mixed=True)
-        assert direct.read_bytes() == mixed.read_bytes(), name
+        for mode in ("mixed", "fused"):
+            output = root / mode
+            run(corpus, 3, output, *args, "--resume", split, arena="1", groups=groups, schedule=mode)
+            assert direct.read_bytes() == output.read_bytes(), name
         run(corpus, 3, split, *args, "--resume", split, arena="1", groups=groups)
         assert direct.read_bytes() == split.read_bytes(), name
     run(corpus, 1, split, "--preset", "unknown", fail=True)

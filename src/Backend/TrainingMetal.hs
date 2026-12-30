@@ -1,6 +1,6 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
 -- | Prepare training kernels over the shared session arena.
-module Backend.TrainingMetal (prepare, withGroups) where
+module Backend.TrainingMetal (prepare, shareLiterals, withGroups) where
 
 import qualified StorageCPU as S
 import qualified Backend.OptimizerCPU as Fast
@@ -25,6 +25,20 @@ foreign import ccall "mt_training_mlp" forward ::
 foreign import ccall "mt_training_matmul_group" matmulGroup ::
     Ptr P -> Ptr Int64 -> Int64 -> IO ()
 
+-- Training schema keys start at zero. Give immutable literals distinct
+-- negative keys so the two bindings can borrow the same arena slices.
+shareLiterals :: Plan -> IO (Plan,[(StorageId,[Float])])
+shareLiterals plan@(Plan n tasks env outputs mutable) = do
+    mode <- lookupEnv "MT_TRAIN_MATMUL"
+    grouped <- lookupEnv "MT_TRAIN_GROUP"
+    let key i = -1-i
+        bind (Plain (Node i s (Input _)),off) = (Plain (Node i s (External (key i))),off)
+        bind t = t
+        constants = [(key i,xs) | (Plain (Node i _ (Input xs)),_) <- tasks]
+    if mode == Just "1" && grouped == Just "fused" && null mutable
+        then return (Plan n (map bind tasks) env outputs mutable,constants)
+        else return (plan,[])
+
 -- One descriptor array per session. Table indices resolve against the
 -- active bank. Keep a no-op for each covered task so phase timing still
 -- uses the original command counts. Never cross a host task or phase.
@@ -32,11 +46,11 @@ withGroups :: Plan -> [(Int,Int,Int)] -> S.Generated -> (S.Generated -> IO a) ->
 withGroups plan phases fallback action = do
     mode <- lookupEnv "MT_TRAIN_MATMUL"
     grouped <- lookupEnv "MT_TRAIN_GROUP"
-    if mode == Just "1" && grouped `elem` [Just "1",Just "mixed"]
-        then schedule (grouped == Just "mixed") plan phases fallback action
+    if mode == Just "1" && grouped `elem` [Just "1",Just "mixed",Just "fused"]
+        then schedule (grouped /= Just "1") (grouped == Just "fused") plan phases fallback action
         else action fallback
 
-schedule mixed (Plan _ tasks env _ _) phases fallback action =
+schedule mixed fused (Plan _ tasks env _ _) phases fallback action =
     if null groups then action fallback
     else withArray (map fromIntegral (concat codes)) $ \base -> do
         let select views t dst table = case lookup (tid t) calls of
@@ -67,6 +81,9 @@ schedule mixed (Plan _ tasks env _ _) phases fallback action =
         Sub -> 6
         Mul -> 7
         Div -> -1
+    -- The left term is either A*B or A. The right term is C*D.
+    opcode (Fused _ _ (B Add (B Mul (Load _) (Load _)) (B Mul (Load _) (Load _)))) | fused = 3
+    opcode (Fused _ _ (B Add (Load _) (B Mul (Load _) (Load _)))) | fused = 4
     opcode _ = -1
     productTask t = opcode t == 0
     eligible t = (productTask t || (mixed && opcode t > 0))
@@ -80,23 +97,32 @@ schedule mixed (Plan _ tasks env _ _) phases fallback action =
                   trim = dropWhile (not . productTask)
                   middle = reverse (trim (reverse (trim xs)))
               in if length middle >= 2 then middle:more else more
+    -- External commands are no-ops. Filter only within a phase, after
+    -- splitting at the original boundaries used by the profiler.
+    active (Plain (Node _ _ (External _))) = False
+    active _ = True
     split [] _ = []
-    split ((_,_,n):ps) ts = runs (take n ts) ++ split ps (drop n ts)
+    split ((_,_,n):ps) ts = runs (filter active (take n ts)) ++ split ps (drop n ts)
     groups = split phases (map fst tasks)
     encode t = case t of
         Plain (Node _ s (MatMul a b)) ->
             let View _ _ dims sa = view a
                 View _ _ _ sb = view b
-            in record a b (last dims) s sa sb
+            in record 0 a b (last dims) s sa sb
         Plain (Node _ _ (Reshape a)) -> unaryOp a 0
         Plain (Node _ _ (Sum axis a)) -> unaryOp a axis
-        Fused _ s (B _ (Load a) (Load b)) ->
-            let steps i = let View _ _ dims st = view i in broadcastSteps s dims st
-            in record a b 0 s (steps a) (steps b)
+        Fused _ s (B _ (Load a) (Load b)) -> pair (opcode t) s a b
+        Fused _ s (B Add (B Mul (Load a) (Load b)) (B Mul (Load c) (Load d))) ->
+            pair 3 s a b ++ pair 7 s c d
+        Fused _ s (B Add (Load a) (B Mul (Load c) (Load d))) ->
+            pair 4 s a a ++ pair 7 s c d
         _ -> error "invalid training group"
       where
-        record a b k dims sa sb = [opcode t,tid t,a,b,length dims,k] ++ dims ++ sa ++ sb
-        unaryOp a k = let View _ _ dims st = view a in record a a k dims st st
+        record op a b k dims sa sb = [op,tid t,a,b,length dims,k] ++ dims ++ sa ++ sb
+        pair op s a b =
+            let steps i = let View _ _ dims st = view i in broadcastSteps s dims st
+            in record op a b 0 s (steps a) (steps b)
+        unaryOp a k = let View _ _ dims st = view a in record (opcode t) a a k dims st st
     codes = map (concatMap encode) groups
     offsets = scanl (+) 0 (map length codes)
     calls = concat [ (tid (head ts),(off,length ts)) : [(tid t,(0,0)) | t <- tail ts]

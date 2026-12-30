@@ -259,7 +259,17 @@ void mt_training_matmul_group(float *const *table, const int64_t *code, int64_t 
         } else {
             MTTrainingOp d;
             if (!mt_training_op_shape(&d,code)) abort();
-            for (uint32_t j = 0; j < d.count; ++j) mt_training_op_element(out,a,b,&d,j);
+            if (mt_training_fused(code[0])) {
+                MTTrainingOp right;
+                if (!mt_training_right_product(code)) abort();
+                code += 6+3*rank;
+                if (!mt_training_op_shape(&right,code)) abort();
+                const float *x = table[code[2]], *y = table[code[3]];
+                for (uint32_t j = 0; j < d.count; ++j)
+                    out[j] = mt_training_op_value(a,b,&d,j) + mt_training_op_value(x,y,&right,j);
+            } else {
+                for (uint32_t j = 0; j < d.count; ++j) out[j] = mt_training_op_value(a,b,&d,j);
+            }
         }
         code += 6+3*rank;
     }

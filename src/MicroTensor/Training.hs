@@ -196,21 +196,23 @@ foreign import ccall "mt_training_arena_free" arenaFree :: Ptr Float -> IO ()
 
 -- Slice a single allocation in schema order. Use Integer until the padded
 -- total fits the native address space. Each slice begins on a 256-byte boundary.
-sessionBuffers enabled inputs layout plan action =
+sessionBuffers enabled inputs layout plan constants action =
     if enabled == 0
         then buffers inputs $ \batch -> buffers layout $ \a -> buffers layout $ \b ->
-             S.withBuffer 1 $ \out -> S.withBuffer space $ \work -> action batch a b out work
+             S.withBuffer 1 $ \out -> S.withBuffer space $ \work -> action batch a b out work []
         else if not (validFloatCapacity total) then error "training arena overflow"
         else bracket (arenaAlloc (fromInteger total)) arenaFree $ \base -> do
             unless (base /= nullPtr) (error "training arena allocation failed")
             slices base sizes $ \bs ->
                 let (batch,rest) = splitAt (length inputs) bs
                     (a,more) = splitAt (length layout) rest
-                    (b,[out,work]) = splitAt (length layout) more
-                in action batch a b out work
+                    (b,out:work:fixed) = splitAt (length layout) more
+                in do
+                    zipWithM_ S.writeBuffer fixed (map snd constants)
+                    action batch a b out work (zip (map fst constants) fixed)
   where
     space = max 1 (S.arenaElements plan)
-    sizes = map (T.numel . snd) (inputs ++ layout ++ layout) ++ [1,space]
+    sizes = map (T.numel . snd) (inputs ++ layout ++ layout) ++ [1,space] ++ map (length . snd) constants
     padded n = ((toInteger n + 63) `div` 64) * 64
     total = sum (map padded sizes)
     slices _ [] f = f []
@@ -222,8 +224,9 @@ withSession (Program ps inputs aux spec original phases adaptive mode) initial a
     Left e -> return (Left e)
     Right ws -> do
         enabled <- arenaEnabled
-        let plan = if enabled == 0 then original else alignWorkspace original
-        sessionBuffers enabled inputs layout plan $ \batch a b out work -> do
+        (plan,constants) <- if enabled == 0 then return (original,[])
+            else Metal.shareLiterals (alignWorkspace original)
+        sessionBuffers enabled inputs layout plan constants $ \batch a b out work fixed -> do
             -- Both allocators zero all slots, including bias corrections.
             zipWithM_ S.writeBuffer (take (length ps) a) ws
             let fast = adaptive /= Nothing
@@ -234,7 +237,7 @@ withSession (Program ps inputs aux spec original phases adaptive mode) initial a
             (kernels,checked) <- if enabled == 0 then return (gen,Nothing)
                 else Metal.prepare plan phases (if mode == Direct then adaptive else Nothing) gen
             let group = if enabled == 0 then (\f -> f kernels) else Metal.withGroups plan phases kernels
-                prepare dispatch workspace src dst = S.withFixedOutputsIn workspace dispatch direct plan (zip [0..] (src ++ batch)) (out:dst)
+                prepare dispatch workspace src dst = S.withFixedOutputsIn workspace dispatch direct plan (zip [0..] (src ++ batch) ++ fixed) (out:dst)
             -- advance holds the state lock through execution and finite checks.
             -- Both bindings pin scratch for their entire nested lifetimes, so
             -- give the second binding its own lock over the same private range.

@@ -13,7 +13,8 @@ typedef uint32_t MTOpIndex;
 #define MT_CONSTANT const
 #endif
 
-enum { MTTrainCopy = 1, MTTrainSum = 2, MTTrainAdd = 5, MTTrainSub = 6, MTTrainMul = 7 };
+enum { MTTrainCopy = 1, MTTrainSum = 2, MTTrainSumProducts = 3,
+       MTTrainAddProduct = 4, MTTrainAdd = 5, MTTrainSub = 6, MTTrainMul = 7 };
 typedef struct {
     MTOpIndex op, rank, count, width, step, out, a, b;
     MTOpIndex spanA, spanB;
@@ -21,13 +22,27 @@ typedef struct {
 } MTTrainingOp;
 
 #ifndef __METAL_VERSION__
+// A fused expression uses two adjacent records with the same output
+// and iteration shape. The second record supplies the right product.
+static inline int mt_training_fused(int64_t op) {
+    return op == MTTrainSumProducts || op == MTTrainAddProduct;
+}
+
+static inline int mt_training_right_product(const int64_t *code) {
+    const int64_t *right = code + 6 + 3*code[4];
+    if (right[0] != MTTrainMul || right[1] != code[1] || right[4] != code[4]) return 0;
+    for (int i = 0; i < code[4]; ++i)
+        if (code[6+i] != right[6+i]) return 0;
+    return 1;
+}
+
 // For a reduction the descriptor carries the input shape and axis.
 // All offsets and strides are in FP32 elements. The CPU replay supplies
 // three independent pointers, whereas Metal uses a single shared arena.
 static inline int mt_training_op_shape(MTTrainingOp *plan, const int64_t *code) {
     int64_t op = code[0], rank = code[4], axis = code[5];
     if (rank < 0 || rank > 8 ||
-        (op != MTTrainCopy && op != MTTrainSum && (op < MTTrainAdd || op > MTTrainMul)) ||
+        op < MTTrainCopy || op > MTTrainMul ||
         (op == MTTrainSum && (axis < 0 || axis >= rank))) return 0;
     const int64_t *dims = code+6, *sa = dims+rank, *sb = sa+rank;
     MTTrainingOp d = {0};
@@ -62,7 +77,7 @@ static inline int mt_training_op_plan(MTTrainingOp *d, const int64_t *code,
 }
 #endif
 
-static inline void mt_training_op_element(MT_DEVICE float *out, MT_DEVICE const float *a,
+static inline float mt_training_op_value(MT_DEVICE const float *a,
         MT_DEVICE const float *b, MT_CONSTANT MTTrainingOp *d, MTOpIndex i) {
     MTOpIndex pos = i, x = 0, y = 0;
     for (MTOpIndex j = d->rank; j > 0; --j) {
@@ -75,18 +90,22 @@ static inline void mt_training_op_element(MT_DEVICE float *out, MT_DEVICE const 
         // Preserve the scalar accumulation order of mt_reduce.
         float sum = 0.0f;
         for (MTOpIndex t = 0; t < d->width; ++t) sum += a[x+t*d->step];
-        out[i] = sum;
-    } else if (d->op == MTTrainCopy) out[i] = a[x];
-    else if (d->op == MTTrainAdd) out[i] = a[x]+b[y];
-    else if (d->op == MTTrainSub) out[i] = a[x]-b[y];
-    else out[i] = a[x]*b[y];
+        return sum;
+    }
+    if (d->op == MTTrainCopy || d->op == MTTrainAddProduct) return a[x];
+    if (d->op == MTTrainAdd) return a[x]+b[y];
+    if (d->op == MTTrainSub) return a[x]-b[y];
+    return a[x]*b[y];
 }
 
 #ifdef __METAL_VERSION__
 kernel void training_op(device float *arena [[buffer(0)]],
                         constant MTTrainingOp *d [[buffer(1)]],
                         uint i [[thread_position_in_grid]]) {
-    mt_training_op_element(arena+d->out,arena+d->a,arena+d->b,d,i);
+    float value = mt_training_op_value(arena+d->a,arena+d->b,d,i);
+    if (d->op == MTTrainSumProducts || d->op == MTTrainAddProduct)
+        value += mt_training_op_value(arena+d[1].a,arena+d[1].b,d+1,i);
+    arena[d->out+i] = value;
 }
 #endif
 #undef MT_DEVICE

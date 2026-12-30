@@ -188,11 +188,13 @@ static void checkTrainingOps(MTTrainingRuntime *rt) {
     id<MTLCommandBuffer> command = [rt commandBuffer];
     for (size_t i = 0; i < sizeof(opCases)/sizeof(opCases[0]); ++i) {
         const int64_t *c = opCases[i];
-        [rt encodeTrainingOp:command arena:arena code:c left:c[2] right:c[3] output:c[1]];
+        const int64_t *right = c+6+3*c[4];
+        NSUInteger offsets[] = {c[1],c[2],c[3],right[2],right[3]};
+        [rt encodeTrainingOp:command arena:arena code:c offsets:offsets];
     }
     [rt finish:command];
     check("training.ops",arena.contents,ref,OpCapacity);
-    printf("Metal copy, broadcast add/sub/mul and ordered sum BITWISE PASS\n");
+    printf("Metal copy, broadcast arithmetic, ordered sum and fused products BITWISE PASS\n");
 }
 
 static void checkMatmul(MTTrainingRuntime *rt) {

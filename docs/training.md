@@ -1809,3 +1809,39 @@ and checkpoint bytes. For tiny and long it rotates four modes through four
 serial trials and verifies resume at step 37 in both directions between
 CPU and each Metal mode. `grouped_over_mixed` divides the M15.6 median
 step time by the mixed median, measured on steps 51–100 of each run.
+
+### M15.8 Shared constants and fused RoPE expressions
+
+The M15.7 Mac run passed bitwise checks on all five presets. Mixed
+dispatch reduced the median step time from 9224 to 6740 µs on tiny and
+from 10999 to 8682 µs on long. CPU remained faster at 774 and 4070 µs
+respectively and remains the default.
+
+With `MT_TRAIN_ARENA=1 MT_TRAIN_MATMUL=1 MT_TRAIN_GROUP=fused`, both
+training state banks share one aligned copy of each immutable input.
+This brings the RoPE rotation matrices into the session buffer. The
+scheduler can now group their matrix products with adjacent operations
+and evaluate `a*b + c*d` and `a + c*d` in one dispatch each. The kernels
+preserve separate FP32 multiply and add rounding. Validation stays on CPU.
+
+| Layers | Dense | Batched | Host matmuls | Fused expressions | Groups | Planned submissions (mixed → fused) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 53 | 12 | 0 | 8 | 15 | 26 → 18 |
+| 4 | 103 | 24 | 0 | 16 | 29 | 50 → 34 |
+
+Run `make test-training`, `make test-lm` and `make metal-export` in Docker.
+Then run on the Mac in the same workspace.
+
+```sh
+(set -o pipefail; (
+  make metal-training-check &&
+  make metal-training-lm &&
+  python3 -u tools/compare-metal-lm.py
+) 2>&1 | tee build/metal-training-m158.log)
+```
+
+The standalone test checks seven chained operations. The LM comparison
+checks dispatch counts and checkpoint bytes for all presets. On tiny and
+long it rotates five modes through five serial trials and tests CPU
+resume in both directions with each Metal mode. A `mixed_over_fused`
+ratio above one indicates a lower median step time in fused mode.

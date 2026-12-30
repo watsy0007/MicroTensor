@@ -173,8 +173,23 @@ static void check_training_ops(void) {
     for (size_t i = 0; i < sizeof(opCases)/sizeof(opCases[0]); ++i) {
         const int64_t *c = opCases[i];
         assert(mt_training_op_plan(&d,c,OpCapacity,c[1],c[2],c[3]));
-        for (uint32_t j = 0; j < d.count; ++j)
-            mt_training_op_element(actual+d.out,actual+d.a,actual+d.b,&d,j);
+        MTTrainingOp right;
+        int fused = mt_training_fused(c[0]);
+        if (fused) {
+            assert(mt_training_right_product(c));
+            int64_t mismatch[sizeof(opCases[0])/sizeof(*c)];
+            memcpy(mismatch,c,sizeof(mismatch));
+            mismatch[6] += 1;
+            assert(!mt_training_right_product(mismatch));
+            const int64_t *r = c+6+3*c[4];
+            assert(!mt_training_op_plan(&right,r,OpCapacity,c[1],c[1],r[3]));
+            assert(mt_training_op_plan(&right,r,OpCapacity,c[1],r[2],r[3]));
+        }
+        for (uint32_t j = 0; j < d.count; ++j) {
+            float v = mt_training_op_value(actual+d.a,actual+d.b,&d,j);
+            if (fused) v += mt_training_op_value(actual+right.a,actual+right.b,&right,j);
+            actual[d.out+j] = v;
+        }
     }
     assert(memcmp(actual,ref,sizeof(ref)) == 0);
     assert(!mt_training_op_plan(&d,opCases[0],OpCapacity,OpX+1,OpX,OpX));

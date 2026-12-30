@@ -39,7 +39,7 @@ static void reportTimes(void) {
 // A session owns its buffer until MicroHs closes all borrowed handles.
 @interface MTSessionArena : NSObject
 @property(nonatomic, strong) id<MTLBuffer> buffer, invalid;
-@property(nonatomic) uint64_t copies, reductions, elementwise;
+@property(nonatomic) uint64_t copies, reductions, elementwise, fused;
 @property(nonatomic) uint64_t products, batchedProducts, hostProducts, productCommands, productGroups;
 @property(nonatomic) uint64_t forwards, gradients, fullForwards, backwards, updates, steps, commands;
 @end
@@ -108,6 +108,8 @@ void mt_training_arena_free(float *p) {
                     fprintf(stderr, "metal.ops copies=%llu sums=%llu elementwise=%llu\n",
                             (unsigned long long)session.copies, (unsigned long long)session.reductions,
                             (unsigned long long)session.elementwise);
+                if (session.fused)
+                    fprintf(stderr, "metal.fused expressions=%llu\n", (unsigned long long)session.fused);
                 if (session.productCommands)
                     fprintf(stderr, "metal.submissions commands=%llu groups=%llu\n",
                             (unsigned long long)session.productCommands,
@@ -149,7 +151,7 @@ static void encodeProduct(MTSessionArena *session, id<MTLCommandBuffer> command,
     else ++session.batchedProducts;
 }
 
-// The planner excludes host literals and splits at CPU operations.
+// The planner splits at CPU operations and any literals outside the arena.
 // Separate encoders on the tracked arena preserve dependencies and slot reuse.
 void mt_training_matmul_group(float *const *table, const int64_t *code, int64_t count) {
     @autoreleasepool {
@@ -168,9 +170,23 @@ void mt_training_matmul_group(float *const *table, const int64_t *code, int64_t 
                     encodeProduct(session,command,out,a,b,rank,code[5],dims,dims+rank,dims+2*rank);
                 } else {
                     const float *base = session.buffer.contents;
-                    [runtime encodeTrainingOp:command arena:session.buffer code:code
-                                         left:(a-base) right:(b-base) output:(out-base)];
-                    if (code[0] == MTTrainCopy) ++session.copies;
+                    NSUInteger offsets[] = {out-base,a-base,b-base,0,0};
+                    int fused = mt_training_fused(code[0]);
+                    if (fused) {
+                        const int64_t *right = code+6+3*rank;
+                        const float *x = table[right[2]], *y = table[right[3]];
+                        if (owner(x) != session || owner(y) != session) {
+                            fprintf(stderr, "Metal fused operands outside session arena\n");
+                            abort();
+                        }
+                        offsets[3] = x-base;
+                        offsets[4] = y-base;
+                    }
+                    [runtime encodeTrainingOp:command arena:session.buffer code:code offsets:offsets];
+                    if (fused) {
+                        ++session.fused;
+                        code += 6+3*rank;
+                    } else if (code[0] == MTTrainCopy) ++session.copies;
                     else if (code[0] == MTTrainSum) ++session.reductions;
                     else ++session.elementwise;
                 }
@@ -184,8 +200,8 @@ void mt_training_matmul_group(float *const *table, const int64_t *code, int64_t 
     }
 }
 
-// Validation has its own CPU workspace. RoPE rotation matrices are
-// immutable host literals, so products reading them also stay on CPU.
+// Validation has its own CPU workspace. Only fused training packs
+// the RoPE constants into the shared arena.
 int mt_lm_try_matmul(float *out, const float *a, const float *b, int64_t rank, int64_t k,
                      const int64_t *dims, const int64_t *sa, const int64_t *sb) {
     const char *mode = getenv("MT_TRAIN_MATMUL");

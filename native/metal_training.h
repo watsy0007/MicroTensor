@@ -69,8 +69,7 @@ typedef struct {
                 rank:(int64_t)rank inner:(int64_t)k dimensions:(const int64_t *)dims
          leftStrides:(const int64_t *)sa rightStrides:(const int64_t *)sb;
 - (void)encodeTrainingOp:(id<MTLCommandBuffer>)command arena:(id<MTLBuffer>)arena
-                    code:(const int64_t *)code left:(NSUInteger)a right:(NSUInteger)b
-                  output:(NSUInteger)out;
+                    code:(const int64_t *)code offsets:(const NSUInteger *)offsets;
 - (void)encodePass:(id<MTLCommandBuffer>)command forward:(BOOL)forward
              arena:(id<MTLBuffer>)arena input:(const float *)x
              right:(const float *)rhs result:(float *)out;
