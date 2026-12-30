@@ -203,6 +203,7 @@ static void checkMatmul(MTTrainingRuntime *rt) {
     id<MTLBuffer> arena = [rt newArenaWithLength:sizeof(ref)];
     for (size_t i = 0; i < sizeof(matCases)/sizeof(matCases[0]); ++i) {
         const MatCase *c = &matCases[i];
+        BOOL expected = rt.useMatmulTiles && matExpectsTile2(c);
         double cpu[Trials], gpu[Trials], wall[Trials];
         for (int j = -1; j < Trials; ++j) {
             @autoreleasepool {
@@ -212,11 +213,15 @@ static void checkMatmul(MTTrainingRuntime *rt) {
                 matReference(ref,c);
                 uint64_t end = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
                 id<MTLCommandBuffer> cmd = [rt commandBuffer];
-                [rt encodeMatmul:cmd arena:arena left:MatA right:MatB output:MatOut
+                BOOL tiled = [rt encodeMatmul:cmd arena:arena left:MatA right:MatB output:MatOut
                             rank:c->rank inner:c->k dimensions:c->dims
                      leftStrides:c->sa rightStrides:c->sb];
                 [rt finish:cmd];
                 uint64_t done = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+                if (tiled != expected) {
+                    fprintf(stderr, "Unexpected tile selection for %s\n", c->name);
+                    abort();
+                }
                 check(c->name, arena.contents, ref, MatCapacity);
                 if (j >= 0) {
                     cpu[j] = (end-start)/1e3;
@@ -228,7 +233,8 @@ static void checkMatmul(MTTrainingRuntime *rt) {
         qsort(cpu, Trials, sizeof(double), compareTimes);
         qsort(wall, Trials, sizeof(double), compareTimes);
         qsort(gpu, Trials, sizeof(double), compareTimes);
-        printf("matmul.%s cpu_us=%.3f gpu_us=%.3f wall_us=%.3f BITWISE PASS\n",
+        printf("matmul.%s%s cpu_us=%.3f gpu_us=%.3f wall_us=%.3f BITWISE PASS\n",
+               expected ? "tile2." : (rt.useMatmulTiles ? "fallback." : ""),
                c->name, cpu[Trials/2], gpu[Trials/2], wall[Trials/2]);
     }
 }
@@ -256,6 +262,9 @@ static void run(int ft, int bt) {
     if (ft == 1) {
         checkOptimizer(rt);
         checkMatmul(rt);
+        rt.useMatmulTiles = YES;
+        checkMatmul(rt);
+        rt.useMatmulTiles = NO;
         checkMatmulChain(rt);
         checkTrainingOps(rt);
     }

@@ -20,7 +20,7 @@ static id<MTLComputePipelineState> pipeline(id<MTLLibrary> library, NSString *na
 
 @implementation MTTrainingRuntime {
     id<MTLCommandQueue> _queue;
-    id<MTLComputePipelineState> _matmul, _trainingOp, _forward, _dw, _silu, _logits, _calibrated;
+    id<MTLComputePipelineState> _matmul, _matmul2, _trainingOp, _forward, _dw, _silu, _logits, _calibrated;
     id<MTLComputePipelineState> _ce, _outputGrad, _hiddenGrad, _hiddenBias, _logScan, _adam;
     id<MTLBuffer> _arena, _table, _logTable;
     NSUInteger _offset[MTTrainCount], _elements[MTTrainCount], _batch, _width;
@@ -51,6 +51,7 @@ static id<MTLComputePipelineState> pipeline(id<MTLLibrary> library, NSString *na
     if (!library) fail(@"shader compilation", error);
     _trainingOp = pipeline(library, @"training_op");
     _matmul = pipeline(library, @"training_matmul");
+    _matmul2 = pipeline(library, @"training_matmul2");
     _forward = pipeline(library, forwardTile == 4 ? @"mnist_forward4" :
                                  forwardTile == 2 ? @"mnist_forward2" : @"mnist_forward");
     _dw = pipeline(library, backwardTile == 4 ? @"mnist_dw4" : @"mnist_dw");
@@ -107,7 +108,7 @@ static NSUInteger checkedOffset(id<MTLBuffer> buffer, const float *p, NSUInteger
     return offset;
 }
 
-- (void)encodeMatmul:(id<MTLCommandBuffer>)command arena:(id<MTLBuffer>)arena
+- (BOOL)encodeMatmul:(id<MTLCommandBuffer>)command arena:(id<MTLBuffer>)arena
                 left:(NSUInteger)a right:(NSUInteger)b output:(NSUInteger)out
                 rank:(int64_t)rank inner:(int64_t)k dimensions:(const int64_t *)dims
          leftStrides:(const int64_t *)sa rightStrides:(const int64_t *)sb {
@@ -116,12 +117,15 @@ static NSUInteger checkedOffset(id<MTLBuffer> buffer, const float *p, NSUInteger
         fail(@"invalid training matmul layout", nil);
     id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
     if (!encoder) fail(@"matmul encoder", nil);
-    [encoder setComputePipelineState:_matmul];
+    BOOL tiled = self.useMatmulTiles && mt_training_can_tile2(&d);
+    NSUInteger tile = tiled ? 2 : 1;
+    [encoder setComputePipelineState:(tiled ? _matmul2 : _matmul)];
     [encoder setBuffer:arena offset:0 atIndex:0];
     [encoder setBytes:&d length:sizeof(d) atIndex:1];
-    [encoder dispatchThreads:MTLSizeMake(d.dims[rank-1],d.dims[rank-2],d.batches)
+    [encoder dispatchThreads:MTLSizeMake(d.dims[rank-1]/tile,d.dims[rank-2]/tile,d.batches)
       threadsPerThreadgroup:MTLSizeMake(16,8,1)];
     [encoder endEncoding];
+    return tiled;
 }
 
 - (void)encodeTrainingOp:(id<MTLCommandBuffer>)command arena:(id<MTLBuffer>)arena

@@ -161,6 +161,14 @@ static void check_training_matmul(void) {
                 for (uint32_t x = 0; x < d.dims[d.rank-1]; ++x)
                     mt_training_matmul_element(arena,&d,x,y,z);
         assert(memcmp(ref,arena,sizeof(ref)) == 0);
+        assert(mt_training_can_tile2(&d) == matExpectsTile2(c));
+        if (mt_training_can_tile2(&d)) {
+            memset(arena+MatOut,0,d.dims[0]*d.dims[1]*sizeof(float));
+            for (uint32_t y = 0; y < d.dims[0]/2; ++y)
+                for (uint32_t x = 0; x < d.dims[1]/2; ++x)
+                    mt_training_matmul_tile2(arena,&d,x,y);
+            assert(memcmp(ref,arena,sizeof(ref)) == 0);
+        }
     }
 }
 

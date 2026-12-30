@@ -1,4 +1,5 @@
 """Compare CPU, single-product, grouped, mixed and fused Metal LM training serially."""
+import argparse
 import hashlib
 import os
 from pathlib import Path
@@ -13,6 +14,10 @@ PRESETS = ("tiny", "wide", "deep", "long", "batch", "scale")
 
 def train(name, dest, mode, steps, resume=None, start=0):
     env = {k: v for k, v in os.environ.items() if not k.startswith("MT_")}
+    tiled = mode == "tiled"
+    if tiled:
+        mode = "fused"
+        env["MT_TRAIN_MATMUL_TILE"] = "2"
     metal = mode in ("metal", "grouped", "mixed", "fused")
     env.update(MT_TRAIN_ARENA="0" if mode == "cpu" else "1",
                MT_TRAIN_MATMUL="1" if metal else "0",
@@ -35,6 +40,11 @@ def train(name, dest, mode, steps, resume=None, start=0):
     expected = [tuple(str(n*(steps-start)) for n in counts)] if metal else []
     if actual != expected:
         raise RuntimeError(f"{name} {mode} dispatch {actual} != {expected}\n{proc.stderr}")
+    # Only scale has M, N and K >= 64 for the seven projections per layer.
+    tiles = re.findall(r"^metal\.tile2 products=(\d+)$", proc.stderr, re.M)
+    expected = [str(21*layers*(steps-start))] if tiled and name == "scale" else []
+    if tiles != expected:
+        raise RuntimeError(f"{name} tile2 products {tiles} != {expected}")
     groups = 10*layers+1 if mode == "grouped" else 0
     commands = counts[0]+counts[1]-groups
     op_counts = ()
@@ -61,7 +71,10 @@ def train(name, dest, mode, steps, resume=None, start=0):
     losses = re.findall(r"^step=\d+ (?:train|val)_loss=\S+", proc.stdout, re.M)
     if not losses or not losses[-1].startswith(f"step={steps} val_loss="):
         raise RuntimeError(f"{name} {mode} missing validation")
-    if mode == "fused" and steps == 3:
+    if tiled and steps == 3:
+        products = int(tiles[0]) // steps if tiles else 0
+        print(f"{name} per step tile2_products={products}")
+    elif mode == "fused" and steps == 3:
         arena, = re.findall(r"^metal\.arena bytes=(\d+) ", proc.stderr, re.M)
         if not int(arena) or int(arena) % 256:
             raise RuntimeError(f"{name} invalid shared arena size {arena}")
@@ -70,17 +83,19 @@ def train(name, dest, mode, steps, resume=None, start=0):
     return dest.read_bytes(), losses, proc.stdout
 
 
-def compare(name, root):
+def compare(name, root, tiles=False):
     cpu, hybrid, partial = (root / f"{name}-{k}" for k in ("cpu", "metal", "partial"))
     reference, losses, _ = train(name, cpu, "cpu", 3)
-    for mode in ("packed", "metal", "grouped", "mixed", "fused"):
+    modes = ("cpu", "fused", "tiled") if tiles else ("cpu", "metal", "grouped", "mixed", "fused")
+    label = "/".join(modes)
+    for mode in ("packed", *modes[1:]):
         data, values, _ = train(name, hybrid, mode, 3)
         if data != reference or values != losses:
             raise RuntimeError(f"{name} {mode} loss or checkpoint mismatch")
-    print(f"{name} step 3 CPU/packed/Metal/grouped/mixed/fused BITWISE PASS", flush=True)
-    if name not in ("tiny", "long", "scale"):
+    print(f"{name} step 3 packed/{label} BITWISE PASS", flush=True)
+    timed = ("scale",) if tiles else ("tiny", "long", "scale")
+    if name not in timed:
         return
-    modes = ("cpu", "metal", "grouped", "mixed", "fused")
     times = {mode: [] for mode in modes}
     rates = {mode: [] for mode in modes}
     reference = None
@@ -100,18 +115,26 @@ def compare(name, root):
         data, _, _ = train(name, hybrid, last, 100, partial, 37)
         if data != reference[0]:
             raise RuntimeError(f"{name} {first} -> {last} checkpoint mismatch")
-    cpu_us, fused_us = median(times["cpu"]), median(times["fused"])
-    print(f"{name} step 100 x {len(modes)} trials + CPU/Metal/grouped/mixed/fused resume 37 -> 100 BITWISE PASS "
-          f"cpu_us={cpu_us:.2f} hybrid_us={median(times['metal']):.2f} "
-          f"grouped_us={median(times['grouped']):.2f} mixed_us={median(times['mixed']):.2f} "
-          f"fused_us={fused_us:.2f} cpu_over_fused={cpu_us/fused_us:.3f}x "
-          f"cpu_tokens_s={median(rates['cpu']):.0f} fused_tokens_s={median(rates['fused']):.0f} "
-          f"mixed_over_fused={median(times['mixed'])/fused_us:.3f}x "
-          f"grouped_over_mixed={median(times['grouped'])/median(times['mixed']):.3f}x "
+    us = {mode: median(times[mode]) for mode in modes}
+    if tiles:
+        extra = (f"tiled_us={us['tiled']:.2f} "
+                 f"tiled_tokens_s={median(rates['tiled']):.0f} "
+                 f"fused_over_tiled={us['fused']/us['tiled']:.3f}x "
+                 f"cpu_over_tiled={us['cpu']/us['tiled']:.3f}x")
+    else:
+        extra = (f"hybrid_us={us['metal']:.2f} grouped_us={us['grouped']:.2f} mixed_us={us['mixed']:.2f} "
+                 f"mixed_over_fused={us['mixed']/us['fused']:.3f}x "
+                 f"grouped_over_mixed={us['grouped']/us['mixed']:.3f}x")
+    print(f"{name} step 100 x {len(modes)} trials + {label} resume 37 -> 100 BITWISE PASS "
+          f"cpu_us={us['cpu']:.2f} fused_us={us['fused']:.2f} cpu_over_fused={us['cpu']/us['fused']:.3f}x "
+          f"cpu_tokens_s={median(rates['cpu']):.0f} fused_tokens_s={median(rates['fused']):.0f} {extra} "
           f"sha256={hashlib.sha256(reference[0]).hexdigest()}", flush=True)
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--tiles", action="store_true", help="compare fused 1x1 and 2x2 kernels against CPU")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
         for preset in PRESETS:
-            compare(preset, Path(directory))
+            compare(preset, Path(directory), args.tiles)

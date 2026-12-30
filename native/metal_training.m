@@ -40,7 +40,7 @@ static void reportTimes(void) {
 @interface MTSessionArena : NSObject
 @property(nonatomic, strong) id<MTLBuffer> buffer, invalid;
 @property(nonatomic) uint64_t copies, reductions, elementwise, fused;
-@property(nonatomic) uint64_t products, batchedProducts, hostProducts, productCommands, productGroups;
+@property(nonatomic) uint64_t products, tiledProducts, batchedProducts, hostProducts, productCommands, productGroups;
 @property(nonatomic) uint64_t forwards, gradients, fullForwards, backwards, updates, steps, commands;
 @end
 @implementation MTSessionArena
@@ -64,6 +64,8 @@ static void prepareRuntime(void) {
     int ft = mt_mnist_forward_tile(mt_training_batch(), mt_training_width(), size);
     int bt = mode && !strcmp(mode, "1") ? 1 : 4;
     runtime = [[MTTrainingRuntime alloc] initWithForwardTile:ft backwardTile:bt];
+    const char *tile = getenv("MT_TRAIN_MATMUL_TILE");
+    runtime.useMatmulTiles = tile && !strcmp(tile,"2");
     fprintf(stderr, "metal.forward_tile=%d\n", runtime.forwardTile);
     const char *table = getenv("MT_TRAIN_SILU_TABLE");
     if (table && *table && mlp && !strcmp(mlp, "1")) {
@@ -104,6 +106,8 @@ void mt_training_arena_free(float *p) {
                             (unsigned long long)session.products,
                             (unsigned long long)session.batchedProducts,
                             (unsigned long long)session.hostProducts);
+                if (session.tiledProducts)
+                    fprintf(stderr, "metal.tile2 products=%llu\n", (unsigned long long)session.tiledProducts);
                 if (session.copies || session.reductions || session.elementwise)
                     fprintf(stderr, "metal.ops copies=%llu sums=%llu elementwise=%llu\n",
                             (unsigned long long)session.copies, (unsigned long long)session.reductions,
@@ -144,9 +148,10 @@ static void encodeProduct(MTSessionArena *session, id<MTLCommandBuffer> command,
                           float *out, const float *a, const float *b, int64_t rank, int64_t k,
                           const int64_t *dims, const int64_t *sa, const int64_t *sb) {
     const float *base = session.buffer.contents;
-    [runtime encodeMatmul:command arena:session.buffer left:(a-base) right:(b-base)
+    BOOL tiled = [runtime encodeMatmul:command arena:session.buffer left:(a-base) right:(b-base)
                    output:(out-base) rank:rank inner:k dimensions:dims
               leftStrides:sa rightStrides:sb];
+    if (tiled) ++session.tiledProducts;
     if (rank == 2) ++session.products;
     else ++session.batchedProducts;
 }

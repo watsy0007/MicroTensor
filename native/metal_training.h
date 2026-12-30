@@ -63,8 +63,9 @@ typedef struct {
 - (void)encodeForward:(id<MTLCommandBuffer>)command;
 - (void)encodeDW:(id<MTLCommandBuffer>)command;
 - (id<MTLBuffer>)newArenaWithLength:(NSUInteger)bytes;
-// Dispatch a dense result from two strided views in one shared arena.
-- (void)encodeMatmul:(id<MTLCommandBuffer>)command arena:(id<MTLBuffer>)arena
+@property(nonatomic) BOOL useMatmulTiles;
+// Return YES when the dispatch used the 2x2 kernel.
+- (BOOL)encodeMatmul:(id<MTLCommandBuffer>)command arena:(id<MTLBuffer>)arena
                 left:(NSUInteger)a right:(NSUInteger)b output:(NSUInteger)out
                 rank:(int64_t)rank inner:(int64_t)k dimensions:(const int64_t *)dims
          leftStrides:(const int64_t *)sa rightStrides:(const int64_t *)sb;

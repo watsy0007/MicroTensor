@@ -45,6 +45,11 @@ static inline int mt_training_matmul_plan(MTTrainingMatmul *plan, uint64_t capac
     *plan = d;
     return 1;
 }
+
+static inline int mt_training_can_tile2(const MTTrainingMatmul *d) {
+    return d->rank == 2 && d->k >= 64 && d->dims[0] >= 64 && d->dims[1] >= 64 &&
+           !(d->dims[0] % 2) && !(d->dims[1] % 2);
+}
 #endif
 
 static inline void mt_training_matmul_element(MT_DEVICE float *arena,
@@ -78,7 +83,60 @@ static inline void mt_training_matmul_element(MT_DEVICE float *arena,
     arena[d->out + (batch*d->dims[r]+y)*d->dims[r+1]+x] = sum;
 }
 
+// One thread owns four outputs. Reuse each input twice while retaining
+// the scalar kernel's reduction order independently for each result.
+typedef struct { float tl, tr, bl, br; } MTMatQuad;
+
+static inline MTMatQuad mt_training_outer(MTMatQuad s, MT_DEVICE const float *arena,
+        MTMatIndex a, MTMatIndex b, MTMatIndex row, MTMatIndex col) {
+    float top = arena[a], bottom = arena[a+row];
+    float left = arena[b], right = arena[b+col];
+    s.tl += top*left;
+    s.tr += top*right;
+    s.bl += bottom*left;
+    s.br += bottom*right;
+    return s;
+}
+
+static inline MTMatQuad mt_training_quad_add(MTMatQuad a, MTMatQuad b) {
+    MTMatQuad sum = {a.tl+b.tl, a.tr+b.tr, a.bl+b.bl, a.br+b.br};
+    return sum;
+}
+
+static inline void mt_training_matmul_tile2(MT_DEVICE float *arena,
+        MT_CONSTANT MTTrainingMatmul *d, MTMatIndex x, MTMatIndex y) {
+    MTMatIndex row = d->sa[0], col = d->sb[1];
+    MTMatIndex a = d->a + 2*y*row, b = d->b + 2*x*col;
+    MTMatIndex t = 0;
+    MTMatQuad sum = {0,0,0,0};
+#if defined(__METAL_VERSION__) || (defined(__aarch64__) && defined(__ARM_NEON))
+    if (d->sa[1] == 1 && d->sb[0] == 1) {
+        MTMatQuad s0 = sum, s1 = sum, s2 = sum, s3 = sum;
+        for (; d->k-t >= 4; t += 4) {
+            s0 = mt_training_outer(s0,arena,a+t,b+t,row,col);
+            s1 = mt_training_outer(s1,arena,a+t+1,b+t+1,row,col);
+            s2 = mt_training_outer(s2,arena,a+t+2,b+t+2,row,col);
+            s3 = mt_training_outer(s3,arena,a+t+3,b+t+3,row,col);
+        }
+        sum = mt_training_quad_add(mt_training_quad_add(s0,s1),mt_training_quad_add(s2,s3));
+    }
+#endif
+    for (; t < d->k; ++t)
+        sum = mt_training_outer(sum,arena,a+t*d->sa[1],b+t*d->sb[0],row,col);
+    MTMatIndex n = d->dims[1], out = d->out + 2*y*n + 2*x;
+    arena[out] = sum.tl;
+    arena[out+1] = sum.tr;
+    arena[out+n] = sum.bl;
+    arena[out+n+1] = sum.br;
+}
+
 #ifdef __METAL_VERSION__
+kernel void training_matmul2(device float *arena [[buffer(0)]],
+                             constant MTTrainingMatmul *d [[buffer(1)]],
+                             uint2 p [[thread_position_in_grid]]) {
+    mt_training_matmul_tile2(arena, d, p.x, p.y);
+}
+
 kernel void training_matmul(device float *arena [[buffer(0)]],
                             constant MTTrainingMatmul *d [[buffer(1)]],
                             uint3 p [[thread_position_in_grid]]) {

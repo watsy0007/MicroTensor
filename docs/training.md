@@ -1880,3 +1880,37 @@ mode on tiny, long and scale. The fused `arena_bytes` value is the Metal
 buffer length including alignment and shared literals. Compare throughput
 on the same Mac using `cpu_tokens_s` and `fused_tokens_s`. A
 `cpu_over_fused` value above one means fused training was faster.
+
+### M15.10 Optional 2×2 Metal matrix kernel
+
+The M15.9 Mac run on scale measured 13,245 tokens/s with fused Metal
+and 9,566 tokens/s on CPU. The 1×1 Metal kernel remains the default.
+Set `MT_TRAIN_MATMUL_TILE=2` alongside `MT_TRAIN_ARENA=1`,
+`MT_TRAIN_MATMUL=1` and `MT_TRAIN_GROUP=fused` to try the 2×2 kernel.
+
+Each thread computes four outputs and reuses both rows and both columns.
+For contiguous dot products each output keeps four partial sums and the
+ARM64 pairwise reduction order, followed by any remaining terms. Other
+strides accumulate in increasing K order. The runtime selects this kernel
+for rank-two products with M, N and K at least 64 and even M and N.
+The threshold is experimental. Other products keep the 1×1 kernel.
+
+On The Bell, scale has 42 eligible projections per step across the forward
+and backward passes. The other five presets have none. The fused schedule
+and arena layout stay unchanged. Run `make test-training` and
+`make metal-export` in Docker, then run on macOS
+
+```sh
+(set -o pipefail; (
+  make metal-training-check &&
+  make metal-training-lm &&
+  python3 -u tools/compare-metal-lm.py --tiles
+) 2>&1 | tee build/metal-training-m1510.log)
+```
+
+The standalone check compares full buffers and reports GPU and wall
+times for the selected kernels. The LM check verifies dispatch counts,
+losses and checkpoint bytes for all six presets. On scale it rotates CPU,
+fused and tiled modes through three serial 100-step trials, then checks
+resume from step 37 in both directions with CPU. A `fused_over_tiled`
+value above one means the tiled kernel reduced median step time.
