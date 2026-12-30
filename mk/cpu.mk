@@ -43,7 +43,7 @@ $(CP)/rts-main.o: $(MHS_RTS)/main.c $(CP)/config
 CPU_ASM := $(wildcard $(MHS_RTS)/eval_asm.S)
 ifneq ($(CPU_ASM),)
 $(CP)/rts-asm.o: $(CPU_ASM) $(CP)/config
-	$(CC) $(MHS_CFLAGS) $(CPPFLAGS) $(RTS_FLAGS) -c $< -o $@
+	$(CC) $(MHS_CFLAGS) $(CPPFLAGS) $(RTS_FLAGS) -MMD -MP -c $< -o $@
 endif
 CPU_RTS := $(CP)/rts-main.o $(MHS_RTS)/eval.o $(if $(CPU_ASM),$(CP)/rts-asm.o)
 define cpu_app
@@ -76,3 +76,7 @@ build/train-mnist-gemm-reference: $(CP)/TrainMNIST.o $(subst session.o,session-r
 $(CP)/lm.o: EXTRA = $(shell pkg-config --cflags icu-uc)
 $(eval $(call hs_export,$(CP)/TrainLM.c,TrainLM))
 $(eval $(call cpu_app,TrainLM,$(STORAGE_H) native/training_io.h native/lm.h native/clock.h,,build/train-lm,$(STORAGE) $(CP)/training_io.o $(CP)/lm.o $(CP)/clock.o,$$(shell pkg-config --libs icu-uc)))
+
+$(eval $(call hs_export,$(CP)/ExportLM.c,ExportLM))
+$(CP)/ExportLM.c: app/TrainLM.hs
+$(eval $(call cpu_app,ExportLM,$(filter-out native/generated_kernels.h,$(CPU_HEADERS)) $(STORAGE_H) native/training_io.h native/bpe.h,,build/export-lm,$(CPU_OBJS) $(CP)/kernels.o $(CP)/training_io.o $(CP)/bpe.o,$$(CPU_BPE_LIBS)))

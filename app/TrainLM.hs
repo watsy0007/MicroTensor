@@ -61,22 +61,55 @@ validate cfg fields session load batches x y n = do
         unless (loss >= 0 && not (isInfinite loss)) (error "invalid validation loss")
         report ("step=" ++ show n ++ " val_loss=" ++ show loss ++ " val_ppl=" ++ show (exp loss))
 
-train corpus output resume target seed info x y = do
-    let [v,split,batches,hash] = info
-        vocab = fromIntegral v
-        cfg = Config 32 64 2 4 2 vocab width 1e-5 10000
+setup :: Int -> (Config,Schema,Program)
+setup vocab =
+    let cfg = Config 32 64 2 4 2 vocab width 1e-5 10000
         fields = require (schema cfg)
         inputs = [("tokens",[batch,width]),("labels",[batch,width,vocab])]
         rule = AdamW 0.003 0.9 0.999 1e-8 0.01
-        program = require (compile rule fields inputs (objective cfg))
+    in (cfg,fields,require (compile rule fields inputs (objective cfg)))
+
+checkpointTag :: Config -> Int -> [Int64] -> [Int64] -> String
+checkpointTag cfg seed info alphabet = "char-lm-v1:" ++ show (cfg,seed,info,alphabet)
+
+-- Force the plan before reporting startup time. The static metrics walk
+-- the unpadded plan separately and are excluded from all step timings.
+describe program = do
+    begin <- now
+    end <- program `seq` now
+    unless (begin >= 0 && end >= begin) (error "invalid compile clock")
+    report ("profile.compile_ns=" ++ show (end-begin))
+    mapM_ (\(k,v) -> report ("plan." ++ k ++ "=" ++ show v)) (inspect program)
+
+-- Preserve the same batch schedule and checkpoint path as normal training.
+-- Each measured block reports aggregate times, with no per-step logging.
+profileBlock load s buffers indices = do
+    let measure (acc,totals) i = do
+            a <- now
+            load i
+            b <- now
+            unless (a >= 0 && b >= a) (error "invalid gather clock")
+            (loss,times) <- fmap require (profileBuffers now s buffers)
+            let sample = ("gather",b-a):times
+                add (k,u) (_,v) = (k,u+v)
+                sums = if null totals then sample else zipWith add totals sample
+                total = acc + realToFrac loss :: Double
+            total `seq` sum (map snd sums) `seq` return (total,sums)
+    foldM measure (0,[]) indices
+
+train profile corpus output resume target seed info x y = do
+    let [v,split,batches,hash] = info
+        vocab = fromIntegral v
+        (cfg,fields,program) = setup vocab
         load i = S.withPtr x count $ \px -> S.withPtr y (count*vocab) $ \py -> do
             ok <- gather corpus i (fromIntegral seed) px py
             unless (ok == 1) (error "LM batch bounds")
     alphabet <- mapM (codepoint corpus) [0..v-1]
-    let tag = "char-lm-v1:" ++ show (cfg,seed,info,alphabet)
+    let tag = checkpointTag cfg seed info alphabet
     report ("vocab=" ++ show v ++ " train_chars=" ++ show split ++
             " val_tokens=" ++ show (batches*fromIntegral count) ++ " seed=" ++ show seed ++
             " corpus_id=" ++ show hash)
+    when profile (describe program)
     result <- withSession program (require (initialize cfg seed)) $ \s -> do
         start <- case resume of
             Nothing -> return 0
@@ -85,23 +118,32 @@ train corpus output resume target seed info x y = do
                 unless (n < target) (error "target must exceed restored step")
                 report ("restored_step=" ++ show n)
                 return n
-        let evaluate = validate cfg fields s load batches x y
+        when (profile && target-start <= 50) (error "profile requires more than 50 updates")
+        let buffers = [("tokens",x),("labels",y)]
+            evaluate = validate cfg fields s load batches x y
             update acc i = do
                 load i
-                loss <- stepBuffers s [("tokens",x),("labels",y)]
+                loss <- stepBuffers s buffers
                 let total = acc + realToFrac (require loss) :: Double
                 total `seq` return total
             loop n = do
-                let steps = min (50 - n `mod` 50) (target-n)
+                let limit = if profile && n-start < 50 then start+50 else target
+                    steps = min (50 - n `mod` 50) (limit-n)
                     end = n+steps
                 begin <- now
-                total <- foldM update 0 [n..end-1]
+                (total,times) <- if profile && n-start >= 50
+                    then profileBlock load s buffers [n..end-1]
+                    else do
+                        loss <- foldM update 0 [n..end-1]
+                        return (loss,[])
                 finish <- now
                 unless (begin >= 0 && finish > begin) (error "invalid training clock")
                 let seconds = fromIntegral (finish-begin)/1e9 :: Double
                     rate = fromIntegral steps*fromIntegral count/seconds
                 report ("step=" ++ show end ++ " train_loss=" ++ show (total/fromIntegral steps)
-                        ++ " tokens_s=" ++ show rate)
+                        ++ " tokens_s=" ++ show rate ++ " train_ns=" ++ show (finish-begin))
+                unless (null times) $ report ("profile_steps=" ++ show steps ++
+                    concat [" " ++ k ++ "_ns=" ++ show ns | (k,ns) <- times])
                 when (end == target || end `mod` 100 == 0) $ do
                     evaluate end
                     saved <- saveCheckpoint s output tag
@@ -112,7 +154,7 @@ train corpus output resume target seed info x y = do
         loop start
     require result `seq` return ()
 
-usage = "usage: train-lm CORPUS STEPS --save FILE [--resume FILE] [--seed N]"
+usage = "usage: train-lm [--profile] CORPUS STEPS --save FILE [--resume FILE] [--seed N]"
 number s = case reads s :: [(Integer,String)] of
     [(i,"")] | i >= 0 && i <= 2147483646 -> fromInteger i
     _ -> error usage
@@ -127,7 +169,10 @@ options _ _ _ _ = error usage
 
 main :: IO ()
 main = do
-    args <- getArgs
+    argv <- getArgs
+    let (profile,args) = case argv of
+            "--profile":rest -> (True,rest)
+            _ -> (False,argv)
     case args of
         path:steps:rest | number steps > (0::Int64) -> do
             let (output,resume,seed) = options Nothing Nothing Nothing rest
@@ -137,5 +182,5 @@ main = do
                         (error "expected UTF-8 corpus with >=330 characters, >=2 symbols and distinct output")
                     info <- peekArray 4 meta
                     S.withBuffer count $ \x -> S.withBuffer (count*fromIntegral (head info)) $ \y ->
-                        train corpus output resume (number steps) seed info x y
+                        train profile corpus output resume (number steps) seed info x y
         _ -> error usage

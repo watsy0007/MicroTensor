@@ -76,3 +76,11 @@ compare-multi-output: build/train-mnist
 .PHONY: test-lm
 test-lm: build/train-lm
 	$(PYTHON) tests/test-lm.py
+
+.PHONY: test-lm-export
+test-lm-export: build/train-lm build/export-lm build/generate-gguf
+	$(PYTHON) tests/test-lm-export.py
+
+.PHONY: check-m14
+check-m14: build/train-lm build/export-lm build/generate-gguf build/validate-runtime
+	$(PYTHON) tools/accept-m14.py

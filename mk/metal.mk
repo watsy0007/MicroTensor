@@ -44,8 +44,9 @@ $(MP)/rts-%.o: $(MR)/%.c $(MP)/config
 	$(METAL_CC) $(METAL_FLAGS) -MMD -MP -c $< -o $@
 METAL_ASM := $(wildcard $(MR)/eval_asm.S)
 ifneq ($(METAL_ASM),)
+# The dispatcher can stay unchanged while the included ARM64 code and tags change.
 $(MP)/rts-asm.o: $(METAL_ASM) $(MP)/config
-	$(METAL_CC) $(METAL_FLAGS) -c $< -o $@
+	$(METAL_CC) $(METAL_FLAGS) -MMD -MP -c $< -o $@
 endif
 METAL_RTS := $(MP)/rts-main.o $(MP)/rts-eval.o $(if $(METAL_ASM),$(MP)/rts-asm.o)
 define metal_app

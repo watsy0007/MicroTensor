@@ -1,10 +1,14 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
-module GGUF.Tokenizer (Tokenizer, withTokenizer, encode, encodeUTF8, emitToken, finishText) where
+module GGUF.Tokenizer (Tokenizer, withTokenizer, utf8Bytes, encode, encodeUTF8, emitToken, finishText) where
 import GGUF.Mapped
 import GGUF.Model
 import GGUF.Metadata
 import Control.Exception (bracket)
-import Control.Monad (unless)
+import Control.Monad (unless, replicateM)
+import Data.List (sort)
+import GGUF.Reader (withMappedReader, readU64)
+import qualified NodeIndex as I
+import System.IO (stdout, hFlush)
 import Data.Int (Int64)
 import Data.Word (Word8)
 import Data.Char (ord)
@@ -18,7 +22,7 @@ foreign import ccall "mt_bpe_encode" encodeNative :: Ptr () -> Ptr Word8 -> Int6
 foreign import ccall "mt_bpe_id" tokenId :: Ptr () -> Int64 -> IO Int64
 foreign import ccall "mt_bpe_emit" emitNative :: Ptr () -> Int64 -> IO CInt
 foreign import ccall "mt_bpe_finish" finishNative :: Ptr () -> IO CInt
-newtype Tokenizer = Tokenizer (Ptr ())
+data Tokenizer = Tokenizer (Ptr ()) | Characters (I.Index Integer) (I.Index Char)
 bad :: String -> IO a
 bad = ioError . userError
 withTokenizer :: MappedModel -> (Tokenizer -> IO a) -> IO a
@@ -26,7 +30,29 @@ withTokenizer m action = do
     let meta k = case lookupMetadata ("tokenizer.ggml." ++ k) (mappedDescriptor m) of
             Just (MetadataEntry _ _ v) -> Just v
             _ -> Nothing
-    unless (meta "model" == Just (VString "gpt2")) (bad "unsupported tokenizer model")
+    case meta "model" of
+        Just (VString "microtensor-char") -> withCharacters m action
+        Just (VString "gpt2") -> withBPE m meta action
+        _ -> bad "unsupported tokenizer model"
+
+withCharacters m action =
+    withMetadataArray m "tokenizer.ggml.tokens" Str $ \n bytes p ->
+        withMappedReader p bytes $ \r -> do
+            unless (n > 0 && n <= 0x110000) (bad "invalid character vocabulary size")
+            let readToken = do
+                    size <- readU64 r
+                    unless (size >= 1 && size <= 4) (bad "invalid character length")
+                    token <- readStringN r (toInteger size)
+                    case token of
+                        [ch] -> return ch
+                        _ -> bad "expected one Unicode character"
+            chars <- replicateM (fromInteger n) readToken
+            let codes = sort (zip (map ord chars) [0..])
+            unless (and (zipWith (<) (map fst codes) (map fst (tail codes))))
+                (bad "duplicate character")
+            action (Characters (I.index codes) (I.index (zip [0..] chars)))
+
+withBPE m meta action = do
     pre <- case meta "pre" of
         Just (VString "qwen2") -> return 0
         Just (VString "smollm") -> return 1
@@ -53,15 +79,24 @@ encode :: Tokenizer -> String -> IO [Integer]
 encode tokenizer = encodeUTF8 tokenizer . utf8Bytes
 
 encodeUTF8 :: Tokenizer -> [Word8] -> IO [Integer]
+encodeUTF8 (Characters codes _) bs = utf8 bs >>= mapM token
+  where
+    token ch = case I.findIndex (ord ch) codes of
+        Nothing -> bad "character outside model vocabulary"
+        Just i -> return i
 encodeUTF8 (Tokenizer p) bs = do
     n <- withArray bs $ \b -> encodeNative p b (fromIntegral (length bs))
     unless (n >= 0) (bad "BPE encoding failed")
     mapM (\i -> do t <- tokenId p i; unless (t >= 0) (bad "invalid BPE token"); return (toInteger t)) [0..n-1]
 emitToken :: Tokenizer -> Integer -> IO ()
+emitToken (Characters _ chars) t = case I.findIndex (fromInteger t) chars of
+    Just ch | t == toInteger (fromInteger t :: Int) -> putChar ch
+    _ -> bad "invalid character ID"
 emitToken (Tokenizer p) t = do
     r <- emitNative p (fromInteger t)
     unless (r == 0) (bad "BPE output failed")
 finishText :: Tokenizer -> IO ()
+finishText (Characters _ _) = hFlush stdout
 finishText (Tokenizer p) = do
     r <- finishNative p
     unless (r == 0) (bad "BPE flush failed")

@@ -43,7 +43,7 @@ runArgs args open =
                     i <- readIORef count
                     let j = i+1
                     writeIORef count j
-                    if selective == Just "kv" || selective == Just "ffn-long" || selective == Just "1" || j `elem` checkpoints then do
+                    if selective `elem` map Just ["kv","ffn-long","1","lm"] || j `elem` checkpoints then do
                         r <- dump p (fromInteger n)
                         check "write logits" (r == 0)
                     else return ()
@@ -55,7 +55,16 @@ runArgs args open =
                     reject "closed prefill" (prefill s [])
                 silent _ _ = return ()
             check "invalid vocabulary" (vocab > 0)
-            if selective == Just "kv" then do
+            if selective == Just "lm" then do
+                -- Same 16 positions and prefill/decode boundary as ExportLM.
+                let (prompt,rest) = splitAt 8 [i `mod` vocab | i <- [1..16]]
+                open m 16 emit $ \s -> do
+                    prefill s prompt
+                    mapM_ (decodeToken s) rest
+                    pos s 16
+                    readIORef count >>= check "LM logits count" . (==16)
+                putStrLn "LM LOGITS: PASS"
+            else if selective == Just "kv" then do
                 let tokens = take 17 ids
                 open m 17 emit $ \s -> do
                     prefill s tokens

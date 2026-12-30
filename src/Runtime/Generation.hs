@@ -19,18 +19,23 @@ generate prepare m tokens steps output status = do
 
     spec <- readSpec desc
 
+    let chars = case lookupMetadata "tokenizer.ggml.model" desc of
+            Just (MetadataEntry _ _ (VString "microtensor-char")) -> True
+            _ -> False
     eos <- case lookupMetadata "tokenizer.ggml.eos_token_id" desc of
         Just (MetadataEntry _ _ (VUnsigned n)) ->
-            return (toInteger n)
+            return (Just (toInteger n))
+        Nothing | chars -> return Nothing
         _ -> bad "missing unsigned EOS token metadata"
 
     let vocab = vocabulary spec
-        cap = toInteger (length tokens) + max 0 (steps-1)
+        requested = toInteger (length tokens) + max 0 (steps-1)
+        cap = if chars then min requested (context spec) else requested
 
     unless
-        ( eos < vocab
+        ( maybe True (<vocab) eos
         && all (\t -> t >= 0 && t < vocab) tokens
-        && cap <= context spec
+        && cap <= context spec && toInteger (length tokens) <= cap
         && not (null tokens)
         )
         (bad "invalid token or context capacity")
@@ -44,14 +49,25 @@ generate prepare m tokens steps output status = do
             unless (t >= 0) (bad "nonfinite or empty logits")
             writeIORef next (Just (toInteger t))
 
-        loop session remaining =
+        -- Only a character model generating past its context needs history.
+        -- Rebuild each shifted window at position zero, as during training.
+        advance session [] t = decodeToken session t >> return []
+        advance session history t
+            | toInteger (length history) < cap = decodeToken session t >> return (history ++ [t])
+            | otherwise = do
+                let window = tail history ++ [t]
+                resetDecoder session
+                prefillWith LastLogits session window
+                return window
+
+        loop session history remaining =
             if remaining == 0
                 then status "stop=length"
                 else do
                     v <- readIORef next
                     t <- maybe (bad "missing logits") return v
 
-                    if t == eos
+                    if Just t == eos
                         then status "stop=eos"
                         else do
                             output t
@@ -60,9 +76,9 @@ generate prepare m tokens steps output status = do
                                 then status "stop=length"
                                 else do
                                     writeIORef next Nothing
-                                    decodeToken session t
-                                    loop session (remaining-1)
+                                    window <- advance session history t
+                                    loop session window (remaining-1)
 
     prepare m cap emit $ \session -> do
         prefillWith LastLogits session tokens
-        loop session steps
+        loop session (if requested > cap then tokens else []) steps

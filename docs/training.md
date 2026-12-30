@@ -1370,3 +1370,114 @@ characters and 160 validation transitions. Validation loss fell from
 from 55.59 to 5.93. This is a small, repetitive corpus. A second process
 resuming at step 137 with `MT_TRAIN_ARENA=1` reproduced the full step-500
 checkpoint byte for byte.
+
+## M14.6 · GGUF export and generation
+
+Export a character LM checkpoint from M14.5 in Docker. The example below
+continues from the saved step to an absolute target of 3000. Omit the
+training command to export an existing checkpoint directly.
+
+```sh
+make test-lm-export
+./build/train-lm examples/the-bell.txt 3000 --seed 42 \
+    --resume models/checkpoints/bell.ckpt --save models/checkpoints/bell-3000.ckpt
+./build/export-lm models/checkpoints/bell-3000.ckpt models/bell.gguf
+./build/generate-gguf models/bell.gguf --encode 'The bell'
+./build/generate-gguf models/bell.gguf --prompt 'The bell' --steps 33 --mode float
+```
+
+The exporter reads the seed and ordered code points from the char-lm-v1
+tag and reconstructs the original training program. It restores the
+checkpoint through the training runtime, which checks the metadata, tensor
+sizes, finite values and checksum. No corpus is needed for export. Only
+the 20 model tensors go into the GGUF v3 file. FP32 bytes stay in row-major
+order with reversed dimension descriptors. The missing output.weight
+selects the decoder's tied vocabulary projection.
+
+Before replacing the destination, the exporter opens the temporary file
+with the CPU inference runtime. It checks every character ID, compares
+eight prefill and eight cached decode positions against one training
+forward pass, and requires an absolute error below 1e-4 on every logit.
+`make test-lm-export` also checks exact payload bytes, corrupted checkpoints,
+UTF-8 prompts and output, a GPT-2 tokenizer fixture and rolling windows.
+
+The tokenizer model `microtensor-char` is a MicroTensor extension. Every
+token contains one Unicode code point. Prompts must use known characters
+and fit the 16-character training context. Generation emits only the
+continuation to stdout and stops at the requested length. No EOS token
+was trained. After the window fills, the decoder resets and prefills the
+last 16 characters for each additional prediction. This preserves the
+training position convention and costs a full window per prediction.
+Use float mode for this FP32 model.
+
+With seed 42 and the example corpus, the 3000-step model continued
+`The bell` with ` rang once. When the tide came in` on Linux ARM64.
+Longer samples can repeat phrases or produce misspellings.
+
+For the Mac, run `make metal-export` in Docker first. In the shared
+workspace on macOS run the following commands.
+
+```sh
+make metal
+./build/macos/generate-gguf models/bell.gguf --prompt 'The bell' --steps 33 --backend metal
+```
+
+## M14.7 · Profiling and acceptance
+
+Run the CPU checks in Docker. The last command prepares the shared macOS
+build directory. Run performance measurements serially.
+
+```sh
+make check-m14
+make metal-export
+```
+
+The CPU run uses the original story, seed 42 and the M14.5 model. It writes
+`build/m14/the-bell.gguf` and `build/m14/cpu.json`. The JSON contains the
+three training trials, medians, plan statistics, validation curve, checkpoint
+and GGUF hashes, per-position logits, generated text and inference rates.
+Intermediate training checkpoints are temporary. Keep the previous M14.5
+workflow for a persistent checkpoint.
+
+1. Compare three pairs of 500-step runs with profiling off and on. Every
+   serialized checkpoint must be identical. Exclude the first 50 updates
+   from both throughput and phase measurements. Each trial uses 450 measured
+   updates of 32 characters each.
+2. Train from scratch to step 3000. Resume a second run at 500 with the
+   packed allocator. Compare the entire checkpoint byte for byte and require
+   lower held-out perplexity than at initialization.
+3. Export through the verified M14.6 path. Collect logits for eight prefill
+   positions and eight cached decode positions. Generate a 33-character
+   continuation from `The bell` across multiple window resets.
+4. Benchmark the prepared decoder with eight prompt and eight decode tokens,
+   requesting only the last prefill logits. Discard the first of eleven
+   trials and report median rates. This measures cached inference within
+   the context, excluding sampling, text output and rolling-window rebuilds.
+
+For individual profiles use the following command in Docker.
+
+```sh
+./build/train-lm --profile examples/the-bell.txt 500 --save build/profile.ckpt
+```
+
+The profiler times plan compilation separately from initialization and
+reports static, unpadded FP32 storage estimates. The arena size applies
+to one workspace. The session estimate includes both parameter banks and
+workspaces, excluding interpreter heap, descriptors and the corpus.
+Each profiled invocation warms up for 50 updates, including after resume.
+The phase counters include batch gathering, binding, forward, backward,
+optimizer, output copies, finite checks and remaining command scheduling
+overhead. Profiling itself adds overhead. Use ordinary training blocks for
+throughput. Validation, checkpoint writes and startup fall outside them.
+
+Run the following commands on the Mac in the same workspace after the
+Docker commands. The comparison requires the exact same GGUF hash, all
+608 logits within absolute error 1e-4 of the CPU reference, identical
+top-1 IDs at all 16 positions and identical generated text. On success
+it writes `build/m14/metal.json`. This measures Metal inference. The
+Transformer training path runs on native CPU.
+
+```sh
+make metal
+python3 tools/accept-m14.py --metal
+```

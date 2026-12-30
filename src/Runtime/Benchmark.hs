@@ -1,6 +1,7 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
 module Runtime.Benchmark (run, check) where
 import GGUF.Mapped
+import qualified GGUF.Architecture as G
 import Runtime.Session
 import Control.Monad (unless, forM_)
 import Data.Int (Int64)
@@ -52,15 +53,6 @@ run path prepare context count trials = do
     putStrLn ("prefill_logits=" ++ show logitsMode)
     let capacity = context + count
 
-        -- Fixed deterministic tokens.
-        -- Valid for both target model vocabularies.
-        prompt = take (fromInteger context)
-            (cycle [17,42,100,200,1,0,31,71])
-
-        continuation = take (fromInteger count)
-            (cycle [42,17,71,31,200,100,0,1])
-
-
     putStrLn ("context=" ++ show context)
     putStrLn ("decode_count=" ++ show count)
     putStrLn ("capacity=" ++ show capacity)
@@ -75,6 +67,15 @@ run path prepare context count trials = do
         tMapped <- now
         metric "load_ms" (elapsed tLoad tMapped)
 
+        spec <- G.readSpec (mappedDescriptor m)
+        check "context exceeds model capacity" (capacity <= G.context spec)
+        -- Keep the original inputs for large models and fit the same
+        -- deterministic sequence into small character vocabularies.
+        let token i = i `mod` G.vocabulary spec
+            prompt = take (fromInteger context) (cycle (map token [17,42,100,200,1,0,31,71]))
+            continuation = take (fromInteger count) (cycle (map token [42,17,71,31,200,100,0,1]))
+            first = token 17
+        sum prompt `seq` sum continuation `seq` first `seq` return ()
         tInit <- now
 
         prepare m capacity $ \s -> do
@@ -84,7 +85,7 @@ run path prepare context count trials = do
             -- Cold first logits, before warmup.
             coldBefore <- decoderProfile s
             tFirst <- now
-            decodeToken s 17
+            decodeToken s first
             tFirstDone <- now
             coldAfter <- decoderProfile s
 
@@ -100,7 +101,7 @@ run path prepare context count trials = do
                 -- Warm TTFL.
                 warmBefore <- decoderProfile s
                 tWarm <- now
-                decodeToken s 17
+                decodeToken s first
                 tWarmDone <- now
                 warmAfter <- decoderProfile s
 
