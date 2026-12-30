@@ -1723,3 +1723,44 @@ The two-layer presets dispatch 45 dense and 12 batched Metal products per
 step and retain 8 host products. The four-layer preset dispatches 87 dense
 and 24 batched products and retains 16 host products. A silent fallback to
 CPU fails the check even if checkpoint bytes match.
+
+### M15.6 Group adjacent matrix products
+
+The M15.5 Mac run at `e638fd0` passed all five three-step comparisons
+and both directions of resume for tiny and long. The median CPU and
+synchronous hybrid step times were 779.92 and 14,897.42 µs for tiny,
+and 4,085.32 and 15,798.34 µs for long. Each hybrid step waited for
+57 separate command buffers.
+
+Set `MT_TRAIN_GROUP=1` along with `MT_TRAIN_ARENA=1 MT_TRAIN_MATMUL=1`
+to group consecutive shared matrix products. Without the group flag the
+M15.5 schedule remains available. The planner stops at phase boundaries,
+host literals and every non-product. It stores shapes, strides and table
+indices once per session. Each binding supplies its own pointer table
+after a bank swap. Separate compute encoders in one tracked command
+buffer preserve execution order. The CPU waits once at the end of the
+group before consuming results or reusing any workspace slot.
+
+With the current schedules, each group contains two products. A two-layer
+step has 21 pairs and 15 single products, requiring 36 submissions.
+A four-layer step has 41 pairs and 29 singles, requiring 70 submissions.
+The number of products is unchanged. Set `MT_TRAIN_TRACE=1` to inspect
+group lengths. The Linux CPU runner can replay the same descriptors
+without a GPU. Run `make test-lm` to check all five schedules and their
+checkpoint bytes, including a profiled restart at step 37.
+
+After `make metal-export` in Docker, run this on the Mac.
+
+```sh
+(set -o pipefail; (
+  make metal-training-lm &&
+  python3 -u tools/compare-metal-lm.py
+) 2>&1 | tee build/metal-training-m156.log)
+```
+
+The comparison now checks product and submission counts for both Metal
+modes. All five presets must match CPU after three steps. For tiny and
+long, three serial trials rotate the order of CPU, synchronous Metal and
+grouped Metal. The script compares losses and checkpoints after 100 steps,
+checks CPU resume in both directions for each Metal mode, and reports the
+ratio of synchronous to grouped median step time over steps 51–100.

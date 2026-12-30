@@ -244,6 +244,20 @@ void mt_batch_matmul(float *out, const float *a, const float *b, int64_t batches
                     m,k,n,sa[r],sa[r+1],sb[r],sb[r+1]);
 }
 
+#ifndef MT_TRAIN_METAL
+// Exercise the grouped schedule and bank-specific bindings on CPU.
+void mt_training_matmul_group(float *const *table, const int64_t *code, int64_t count) {
+    for (int64_t i = 0; i < count; ++i) {
+        int64_t rank = code[3], batches = 1;
+        const int64_t *dims = code+5;
+        for (int64_t j = 0; j < rank-2; ++j) batches *= dims[j];
+        mt_batch_matmul(table[code[0]],table[code[1]],table[code[2]],batches,
+                        rank,code[4],dims,dims+rank,dims+2*rank);
+        code += 5+3*rank;
+    }
+}
+#endif
+
 // Gather table rows or accumulate their adjoints in logical token order.
 int64_t mt_embedding(float *out, const float *src, const float *ids,
                      int64_t rows, int64_t width, int64_t count, int64_t rs,

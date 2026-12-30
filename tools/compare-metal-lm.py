@@ -1,4 +1,4 @@
-"""Compare CPU and synchronous Metal LM training serially on the same Mac."""
+"""Compare CPU, synchronous Metal and grouped Metal LM training serially on the same Mac."""
 import hashlib
 import os
 from pathlib import Path
@@ -13,8 +13,9 @@ PRESETS = ("tiny", "wide", "deep", "long", "batch")
 
 def train(name, dest, mode, steps, resume=None, start=0):
     env = {k: v for k, v in os.environ.items() if not k.startswith("MT_")}
+    metal = mode in ("metal", "grouped")
     env.update(MT_TRAIN_ARENA="0" if mode == "cpu" else "1",
-               MT_TRAIN_MATMUL="1" if mode == "metal" else "0")
+               MT_TRAIN_MATMUL="1" if metal else "0", MT_TRAIN_GROUP="1" if mode == "grouped" else "0")
     args = [EXE, "examples/the-bell.txt", str(steps), "--preset", name, "--save", dest]
     if resume:
         args += ["--resume", resume]
@@ -28,31 +29,39 @@ def train(name, dest, mode, steps, resume=None, start=0):
     layers = 4 if name == "deep" else 2
     counts = (21*layers+3, 6*layers, 4*layers)
     actual = re.findall(r"^metal\.matmul dense=(\d+) batched=(\d+) host=(\d+)$", proc.stderr, re.M)
-    expected = [tuple(str(n*(steps-start)) for n in counts)] if mode == "metal" else []
+    expected = [tuple(str(n*(steps-start)) for n in counts)] if metal else []
     if actual != expected:
         raise RuntimeError(f"{name} {mode} dispatch {actual} != {expected}\n{proc.stderr}")
+    groups = 10*layers+1 if mode == "grouped" else 0
+    commands = counts[0]+counts[1]-groups
+    submissions = re.findall(r"^metal\.submissions commands=(\d+) groups=(\d+)$", proc.stderr, re.M)
+    expected = [(str(commands*(steps-start)), str(groups*(steps-start)))] if metal else []
+    if submissions != expected:
+        raise RuntimeError(f"{name} {mode} submission counts {submissions} != {expected}")
     losses = re.findall(r"^step=\d+ (?:train|val)_loss=\S+", proc.stdout, re.M)
     if not losses or not losses[-1].startswith(f"step={steps} val_loss="):
         raise RuntimeError(f"{name} {mode} missing validation")
-    if mode == "metal" and steps == 3:
-        print(f"{name} per step dense={counts[0]} batched={counts[1]} host={counts[2]}")
+    if mode == "grouped" and steps == 3:
+        print(f"{name} per step dense={counts[0]} batched={counts[1]} host={counts[2]} "
+              f"commands={counts[0]+counts[1]}->{commands} groups={groups}")
     return dest.read_bytes(), losses, proc.stdout
 
 
 def compare(name, root):
     cpu, hybrid, partial = (root / f"{name}-{k}" for k in ("cpu", "metal", "partial"))
     reference, losses, _ = train(name, cpu, "cpu", 3)
-    for mode in ("packed", "metal"):
+    for mode in ("packed", "metal", "grouped"):
         data, values, _ = train(name, hybrid, mode, 3)
         if data != reference or values != losses:
             raise RuntimeError(f"{name} {mode} loss or checkpoint mismatch")
-    print(f"{name} step 3 CPU/packed/Metal BITWISE PASS", flush=True)
+    print(f"{name} step 3 CPU/packed/Metal/grouped BITWISE PASS", flush=True)
     if name not in ("tiny", "long"):
         return
-    times = {"cpu": [], "metal": []}
+    modes = ("cpu", "metal", "grouped")
+    times = {mode: [] for mode in modes}
     reference = None
     for trial in range(3):
-        for mode in (("metal", "cpu") if trial == 1 else ("cpu", "metal")):
+        for mode in modes[trial:] + modes[:trial]:
             data, values, log = train(name, cpu if mode == "cpu" else hybrid, mode, 100)
             if reference is None:
                 reference = data, values
@@ -61,13 +70,14 @@ def compare(name, root):
             # Normal training reports 50-step blocks. Exclude warmup and validation.
             ns, = re.findall(r"^step=100 .* train_ns=(\d+)$", log, re.M)
             times[mode].append(int(ns)/50000)
-    for first, last in (("cpu", "metal"), ("metal", "cpu")):
+    for first, last in (("cpu", "metal"), ("metal", "cpu"), ("cpu", "grouped"), ("grouped", "cpu")):
         train(name, partial, first, 37)
         data, _, _ = train(name, hybrid, last, 100, partial, 37)
         if data != reference[0]:
             raise RuntimeError(f"{name} {first} -> {last} checkpoint mismatch")
-    print(f"{name} step 100 x 3 pairs + CPU/Metal resume 37 -> 100 BITWISE PASS "
+    print(f"{name} step 100 x 3 trials + CPU/Metal/grouped resume 37 -> 100 BITWISE PASS "
           f"cpu_us={median(times['cpu']):.2f} hybrid_us={median(times['metal']):.2f} "
+          f"grouped_us={median(times['grouped']):.2f} speedup={median(times['metal'])/median(times['grouped']):.3f}x "
           f"sha256={hashlib.sha256(reference[0]).hexdigest()}", flush=True)
 
 

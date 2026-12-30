@@ -1,5 +1,6 @@
 """Offline character batches, held-out loss and cross-process LM resume."""
 import ctypes as c
+import json
 import math
 import os
 from pathlib import Path
@@ -61,13 +62,20 @@ def batches(root):
     print("UTF-8, shifted targets and deterministic windows PASS")
 
 
-def run(path, target, output, *args, fail=False, arena="0"):
-    result = subprocess.run(["build/train-lm", str(path), str(target), "--save", str(output), *args],
-                            text=True, capture_output=True, env=dict(os.environ, MT_TRAIN_ARENA=arena))
+def run(path, target, output, *args, fail=False, arena="0", groups=0, profile=False):
+    env = dict(os.environ, MT_TRAIN_ARENA=arena, MT_TRAIN_GROUP="1" if groups else "0")
+    if groups:
+        env.update(MT_TRAIN_MATMUL="1", MT_TRAIN_TRACE="1")
+    flags = ["--profile"] if profile else []
+    result = subprocess.run(["build/train-lm", *flags, str(path), str(target), "--save", str(output), *args],
+                            text=True, capture_output=True, env=env)
     if fail:
         assert result.returncode > 0 and "saved_step=" not in result.stdout, result
         return
     assert result.returncode == 0 and f"saved_step={target}\n" in result.stdout, result
+    if groups:
+        trace, = [line for line in result.stdout.splitlines() if line.startswith("training.matmul_groups=")]
+        assert json.loads(trace.split("=")[1]) == [2]*groups, trace
     return [dict(item.split("=", 1) for item in line.split())
             for line in result.stdout.splitlines() if "val_loss=" in line]
 
@@ -90,7 +98,10 @@ def training(root):
         other.write_bytes(payload)
         run(other, 1, split, fail=True)
     assert split.read_bytes() == before
+    grouped = root / "grouped"
+    timed = run(corpus, 120, grouped, "--resume", split, arena="1", groups=21, profile=True)
     resumed = run(corpus, 120, split, "--resume", split, arena="1")
+    assert timed == resumed and grouped.read_bytes() == direct.read_bytes()
     assert [int(x["step"]) for x in resumed] == [37, 100, 120]
     assert resumed[1:] == metrics[1:] and direct.read_bytes() == split.read_bytes()
     print("Character LM loss, validation and 37 -> 120 checkpoint BITWISE PASS")
@@ -102,18 +113,18 @@ def presets(root):
     run(corpus, 3, direct)
     run(corpus, 3, split, "--preset", "tiny")
     assert direct.read_bytes() == split.read_bytes()
-    for name in ("wide", "deep", "long", "batch"):
+    for name in ("tiny", "wide", "deep", "long", "batch"):
         args = ("--preset", name)
         run(corpus, 3, direct, *args)
         run(corpus, 1, split, *args)
         before = split.read_bytes()
-        run(corpus, 3, split, "--resume", split, fail=True)
+        run(corpus, 3, split, "--resume", split, "--preset", "wide" if name == "tiny" else "tiny", fail=True)
         assert split.read_bytes() == before
-        run(corpus, 3, split, *args, "--resume", split, arena="1")
+        run(corpus, 3, split, *args, "--resume", split, arena="1", groups=41 if name == "deep" else 21)
         assert direct.read_bytes() == split.read_bytes(), name
     run(corpus, 1, split, "--preset", "unknown", fail=True)
     run(corpus, 1, split, "--preset", "tiny", "--preset", "wide", fail=True)
-    print("LM presets, incompatible resume and packed restart BITWISE PASS")
+    print("LM presets, incompatible resume and grouped restart BITWISE PASS")
 
 
 if __name__ == "__main__":

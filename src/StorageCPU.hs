@@ -315,7 +315,7 @@ prepareCommands owned workspace bound gen mode plan@(Plan n ts env out _) bindin
             ScatterRows n a ids -> rows 1 n a ids
             MatMul a b | rank > 2 ->
                 withInts s $ \ds -> withInts (steps a) $ \sa -> withInts (steps b) $ \sb ->
-                    next (cBatchMatmul p (ptr a) (ptr b) (i64 (product (init (init s))))
+                    optional (cBatchMatmul p (ptr a) (ptr b) (i64 (product (init (init s))))
                           rank (i64 (last (sh a))) ds sa sb)
             MatMul a b -> let [ar,ac]=steps a; [br,bc]=steps b in optional (cMatmul p (ptr a) (ptr b) (i64 (head s)) (i64 (sh a !! 1)) (i64 (s !! 1)) (i64 ar) (i64 ac) (i64 br) (i64 bc))
             _ -> error "unexpected task"

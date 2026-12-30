@@ -39,7 +39,7 @@ static void reportTimes(void) {
 // A session owns its buffer until MicroHs closes all borrowed handles.
 @interface MTSessionArena : NSObject
 @property(nonatomic, strong) id<MTLBuffer> buffer, invalid;
-@property(nonatomic) uint64_t products, batchedProducts, hostProducts;
+@property(nonatomic) uint64_t products, batchedProducts, hostProducts, productCommands, productGroups;
 @property(nonatomic) uint64_t forwards, gradients, fullForwards, backwards, updates, steps, commands;
 @end
 @implementation MTSessionArena
@@ -103,6 +103,10 @@ void mt_training_arena_free(float *p) {
                             (unsigned long long)session.products,
                             (unsigned long long)session.batchedProducts,
                             (unsigned long long)session.hostProducts);
+                if (session.productCommands)
+                    fprintf(stderr, "metal.submissions commands=%llu groups=%llu\n",
+                            (unsigned long long)session.productCommands,
+                            (unsigned long long)session.productGroups);
                 if (session.fullForwards)
                     fprintf(stderr, "metal.mlp steps=%llu silu=%s\n",
                             (unsigned long long)session.fullForwards, hostSiLU ? "cpu" : activation);
@@ -129,6 +133,43 @@ static MTSessionArena *owner(const float *x) {
     return nil;
 }
 
+static void encodeProduct(MTSessionArena *session, id<MTLCommandBuffer> command,
+                          float *out, const float *a, const float *b, int64_t rank, int64_t k,
+                          const int64_t *dims, const int64_t *sa, const int64_t *sb) {
+    const float *base = session.buffer.contents;
+    [runtime encodeMatmul:command arena:session.buffer left:(a-base) right:(b-base)
+                   output:(out-base) rank:rank inner:k dimensions:dims
+              leftStrides:sa rightStrides:sb];
+    if (rank == 2) ++session.products;
+    else ++session.batchedProducts;
+}
+
+// The planner excludes host literals and splits at every non-product.
+// Separate encoders on the tracked arena preserve dependencies and slot reuse.
+void mt_training_matmul_group(float *const *table, const int64_t *code, int64_t count) {
+    @autoreleasepool {
+        @synchronized ([MTTrainingRuntime class]) {
+            MTSessionArena *session = owner(table[code[0]]);
+            id<MTLCommandBuffer> command = [runtime commandBuffer];
+            for (int64_t i = 0; i < count; ++i) {
+                float *out = table[code[0]], *a = table[code[1]], *b = table[code[2]];
+                if (!session || owner(out) != session || owner(a) != session || owner(b) != session) {
+                    fprintf(stderr, "Metal matmul group requires one live shared arena\n");
+                    abort();
+                }
+                int64_t rank = code[3];
+                const int64_t *dims = code+5;
+                encodeProduct(session,command,out,a,b,rank,code[4],dims,dims+rank,dims+2*rank);
+                code += 5+3*rank;
+            }
+            // No outstanding reads or writes may escape this synchronous call.
+            [runtime finish:command];
+            ++session.productCommands;
+            ++session.productGroups;
+        }
+    }
+}
+
 // Validation has its own CPU workspace. RoPE rotation matrices are
 // immutable host literals, so products reading them also stay on CPU.
 int mt_lm_try_matmul(float *out, const float *a, const float *b, int64_t rank, int64_t k,
@@ -143,15 +184,10 @@ int mt_lm_try_matmul(float *out, const float *a, const float *b, int64_t rank, i
                 ++session.hostProducts;
                 return 0;
             }
-            const float *base = session.buffer.contents;
             id<MTLCommandBuffer> command = [runtime commandBuffer];
-            [runtime encodeMatmul:command arena:session.buffer left:(a-base) right:(b-base)
-                           output:(out-base) rank:rank inner:k dimensions:dims
-                      leftStrides:sa rightStrides:sb];
-            // The next CPU task may consume or reuse this exact slot.
+            encodeProduct(session,command,out,a,b,rank,k,dims,sa,sb);
             [runtime finish:command];
-            if (rank == 2) ++session.products;
-            else ++session.batchedProducts;
+            ++session.productCommands;
             return 1;
         }
     }

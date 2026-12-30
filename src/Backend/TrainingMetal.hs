@@ -1,13 +1,13 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
--- | Recognize the scheduled MNIST MLP, including its saved SiLU tensors.
-module Backend.TrainingMetal (prepare) where
+-- | Prepare training kernels over the shared session arena.
+module Backend.TrainingMetal (prepare, withGroups) where
 
 import qualified StorageCPU as S
 import qualified Backend.OptimizerCPU as Fast
 import Optimizer (Optimizer(..))
 import Data.IORef
 import System.Environment (lookupEnv)
-import Foreign.Marshal.Array (withArray)
+import Foreign.Marshal.Array (advancePtr, withArray)
 import Runtime.Plan
 import Compiler.Plan (deps)
 import Tensor
@@ -21,6 +21,52 @@ foreign import ccall "mt_training_width" trainingWidth :: IO Int64
 foreign import ccall "mt_training_mlp_enabled" enabled :: IO Int64
 foreign import ccall "mt_training_mlp" forward ::
     P -> P -> P -> P -> P -> P -> P -> P -> P -> P -> IO ()
+
+foreign import ccall "mt_training_matmul_group" matmulGroup ::
+    Ptr P -> Ptr Int64 -> Int64 -> IO ()
+
+-- One descriptor array per session. Table indices resolve against the
+-- active bank. Keep a no-op for each covered task so phase timing still
+-- uses the original command counts. Never cross a host task or phase.
+withGroups :: Plan -> [(Int,Int,Int)] -> S.Generated -> (S.Generated -> IO a) -> IO a
+withGroups (Plan _ tasks env _ _) phases fallback action = do
+    mode <- lookupEnv "MT_TRAIN_MATMUL"
+    grouped <- lookupEnv "MT_TRAIN_GROUP"
+    if mode /= Just "1" || grouped /= Just "1" || null groups then action fallback
+    else withArray (map fromIntegral (concat codes)) $ \base -> do
+        let select views t dst table = case lookup (tid t) calls of
+                Nothing -> fallback views t dst table
+                Just (_,0) -> return (Just (return ()))
+                Just (off,n) -> return (Just (matmulGroup table (advancePtr base off) (fromIntegral n)))
+        trace <- lookupEnv "MT_TRAIN_TRACE"
+        case trace of
+            Just "1" -> putStrLn ("training.matmul_groups=" ++ show (map length groups))
+            _ -> return ()
+        action select
+  where
+    literals = [i | (Plain (Node i _ (Input _)),_) <- tasks]
+    view i = case lookup i env of
+        Just v -> v
+        Nothing -> error "missing matmul view"
+    shared i = let View root _ _ _ = view i in root `notElem` literals
+    eligible (Plain (Node _ s (MatMul a b))) = length s <= 8 && shared a && shared b
+    eligible _ = False
+    runs [] = []
+    runs ts = case span eligible ts of
+        (xs,rest) -> let more = runs (drop 1 rest)
+                     in if length xs >= 2 then xs:more else more
+    split [] _ = []
+    split ((_,_,n):ps) ts = runs (take n ts) ++ split ps (drop n ts)
+    groups = split phases (map fst tasks)
+    encode (Plain (Node i s (MatMul a b))) =
+        let View _ _ dims sa = view a
+            View _ _ _ sb = view b
+        in [i,a,b,length s,last dims] ++ s ++ sa ++ sb
+    encode _ = error "invalid matmul group"
+    codes = map (concatMap encode) groups
+    offsets = scanl (+) 0 (map length codes)
+    calls = concat [ (tid (head ts),(off,length ts)) : [(tid t,(0,0)) | t <- tail ts]
+                   | (ts,off) <- zip groups offsets ]
 
 -- The first projection, scalar one and hidden activation reuse one slot.
 -- The biased projection is dead when the second matmul reuses its slot.

@@ -231,16 +231,17 @@ withSession (Program ps inputs aux spec original phases adaptive mode) initial a
                 gen | fast && mode == Direct = Fast.prepareMulti plan phases
                     | fast = Fast.prepare plan phases
                     | otherwise = \_ _ _ _ -> return Nothing
-            (dispatch,checked) <- if enabled == 0 then return (gen,Nothing)
+            (kernels,checked) <- if enabled == 0 then return (gen,Nothing)
                 else Metal.prepare plan phases (if mode == Direct then adaptive else Nothing) gen
-            let prepare workspace src dst = S.withFixedOutputsIn workspace dispatch direct plan (zip [0..] (src ++ batch)) (out:dst)
+            let group = if enabled == 0 then (\f -> f kernels) else Metal.withGroups plan phases kernels
+                prepare dispatch workspace src dst = S.withFixedOutputsIn workspace dispatch direct plan (zip [0..] (src ++ batch)) (out:dst)
             -- advance holds the state lock through execution and finite checks.
             -- Both bindings pin scratch for their entire nested lifetimes, so
             -- give the second binding its own lock over the same private range.
             let size = S.capacity work
             ptr <- S.withPtr work size return
-            S.withBufferAt ptr size $ \alias ->
-              prepare (Just work) a b $ \sa -> prepare (Just alias) b a $ \sb -> do
+            group $ \dispatch -> S.withBufferAt ptr size $ \alias ->
+              prepare dispatch (Just work) a b $ \sa -> prepare dispatch (Just alias) b a $ \sb -> do
                 let counts = [n | (_,_,n) <- phases]
                     valid dst = case checked of
                         Just result -> result
