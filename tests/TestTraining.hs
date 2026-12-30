@@ -7,9 +7,9 @@ import qualified StorageCPU as S
 import qualified Runtime.Plan as R
 
 import Control.Monad (unless, replicateM)
-import MicroTensor (meanAll, sqrt)
+import MicroTensor (matmul, meanAll, sqrt)
 import Prelude hiding (sqrt)
-import MicroTensor.NN (linear)
+import MicroTensor.NN (crossEntropy, linear)
 import MicroTensor.Training
 
 ok (Right x) = x
@@ -60,7 +60,37 @@ alignedSlots = do
             putStrLn "Aligned workspace PASS"
         _ -> error "invalid aligned workspace"
 
+-- The token table is also the output projection. Labels only enter the loss.
+snapshotForward = do
+    let ps = [("table",[3,2])]
+        xs = [("tokens",[1,2,3])]
+        labels = [("labels",[1,2,3])]
+        ws = [("table",[1,0,0,2,1,1])]
+        tokens = [("tokens",[1,0,0,0,0,1])]
+        batch = ("labels",[0,0,1,1,0,0]):tokens
+        logits get = linear (get "table") (matmul (get "tokens") (get "table"))
+        objective get = crossEntropy (logits get) (get "labels")
+        program = ok (compileSGD 0.1 ps (xs ++ labels) objective)
+    before <- forward ps xs logits ws tokens
+    unless (ok before == ([1,2,3],[1,0,1,1,2,2])) (error "tied logits")
+    forward ps xs (\get -> get "missing") ws tokens >>= reject
+    forward ps ps logits ws ws >>= reject
+    forward ps xs logits ws [("tokens",[1])] >>= reject
+    reject (compileSGD 0.1 ps xs logits)
+    baseline <- forward ps (xs ++ labels) objective ws batch
+    result <- withSession program ws $ \session -> do
+        first <- step session batch
+        unless (ok baseline == ([],[ok first])) (error "forward and step loss differ")
+        updated <- parameters session
+        after <- forward ps xs logits updated tokens
+        next <- forward ps (xs ++ labels) objective updated batch
+        case ok next of
+            ([],[v]) | v < ok first && ok after /= ok before -> return ()
+            _ -> error "snapshot loss did not improve"
+    ok result `seq` putStrLn "Tied model forward PASS"
+
 main = do
+    snapshotForward
     fixedOutputs
     alignedSlots
     let compile = compileSGD 0.25 weights inputs

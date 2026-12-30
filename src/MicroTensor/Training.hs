@@ -1,8 +1,8 @@
 {-# LANGUAGE ForeignFunctionInterface #-}
 -- | Fixed-shape FP32 training on the native CPU backend.
 module MicroTensor.Training
-    ( Schema, Values, Loss, Program, Session, Optimizer(..), compile, compileSeparate, compileCopied, compileReference, compileSGD, withSession
-    , step, stepBuffers, profileBuffers, inspect, parameters, optimizerState, valueAndGrad
+    ( Schema, Values, Model, Loss, Program, Session, Optimizer(..), compile, compileSeparate, compileCopied, compileReference, compileSGD, withSession
+    , step, stepBuffers, profileBuffers, inspect, parameters, optimizerState, forward, valueAndGrad
     , saveCheckpoint, restoreCheckpoint
     ) where
 
@@ -33,7 +33,23 @@ finite (_,dims) b = S.withPtr b n $ \p -> fmap (==1) (allFinite p (fromIntegral 
 
 type Schema = [(String,T.Shape)]
 type Values = [(String,[Float])]
-type Loss = (String -> Expr) -> Expr
+type Model = (String -> Expr) -> Expr
+type Loss = Model
+
+fieldNames :: Schema -> Schema -> Either String [String]
+fieldNames ps inputs = do
+    let names = map fst (ps ++ inputs)
+    unless (all (\k -> not (null k) && length (filter (==k) names) == 1) names)
+        (Left "training: empty or duplicate name")
+    return names
+
+lowerModel :: [String] -> [T.Tensor] -> Model -> T.Graph T.Tensor
+lowerModel names ts model = lower (model get)
+  where
+    env = zip names ts
+    get k = case lookup k env of
+        Just t -> Ref t
+        Nothing -> InvalidE ("training: unknown name " ++ k)
 
 -- IDs are assigned by declaration order, independent of binding order or value.
 -- The first schema holds trainable parameters, the second holds batch inputs.
@@ -46,11 +62,8 @@ build mode opt ps inputs loss = do
     aux <- case opt of
         Nothing -> return []
         Just rule -> slots rule ps
-    let fields = ps ++ inputs
-        names = map fst fields
     unless (not (null ps)) (Left "training: no parameters")
-    unless (all (\k -> not (null k) && length (filter (==k) names) == 1) names)
-        (Left "training: empty or duplicate name")
+    names <- fieldNames ps inputs
     let fast = mode /= Reference && case opt of
             Just (Adam _ _ _ _) -> True
             Just (AdamW _ _ _ _ _) -> True
@@ -60,11 +73,7 @@ build mode opt ps inputs loss = do
         ts <- zipWithM T.external (map snd (ps ++ aux ++ inputs)) [0..]
         let (weights,rest) = splitAt (length ps) ts
             (state,batch) = splitAt (length aux) rest
-            env = zip names (weights ++ batch)
-            get k = case lookup k env of
-                Just t -> Ref t
-                Nothing -> InvalidE ("training: unknown name " ++ k)
-        y <- lower (loss get)
+        y <- lowerModel names (weights ++ batch) loss
         f <- T.graphSize
         ds <- AD.gradients y weights
         b <- T.graphSize
@@ -126,6 +135,30 @@ execute session out dst = do
     S.runPersistentManyInto session (out:dst)
     xs <- S.readBuffer out 1
     return (head xs)
+
+-- | Evaluate a snapshot on native CPU without building a backward graph.
+-- Returns the output shape and flat row-major values.
+forward :: Schema -> Schema -> Model -> Values -> Values -> IO (Either String (T.Shape,[Float]))
+forward ps inputs model weights batch = case prepare of
+    Left e -> return (Left e)
+    Right (plan,dims,xs) -> buffers fields $ \src -> do
+        zipWithM_ S.writeBuffer src xs
+        S.withPersistentBindings plan (zip [0..] src) $ \session -> do
+            ys <- S.runPersistent session
+            return (Right (dims,ys))
+  where
+    fields = ps ++ inputs
+    prepare = do
+        names <- fieldNames ps inputs
+        ws <- bind ps weights
+        bs <- bind inputs batch
+        plan <- P.compileMany $ do
+            ts <- zipWithM T.external (map snd fields) [0..]
+            y <- lowerModel names ts model
+            return [y]
+        case S.outputShapes plan of
+            [dims] -> return (plan,dims,ws ++ bs)
+            _ -> Left "training: expected one model output"
 
 -- | One-shot diagnostic. Returns gradients in parameter declaration order.
 valueAndGrad :: Schema -> Schema -> Loss -> Values -> Values -> IO (Either String (Float,Values))

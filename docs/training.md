@@ -1154,3 +1154,62 @@ At batch 100 the ten-epoch runs measured 239,705 images/s at width 128
 and all three resume combinations. The four saved checkpoint hashes
 matched their summaries. Across the entire run, 102 single-command
 processes reported 217,800 steps and exactly as many completed commands.
+
+## M14.1 · Training API and Transformer architecture review
+
+A `Model` maps a named expression lookup to one expression of any shape.
+A `Loss` uses the same type. Training checks that its result is scalar.
+Define logits once and add labels only in the objective.
+
+```haskell
+import MicroTensor (matmul)
+import MicroTensor.NN (linear, crossEntropy)
+import MicroTensor.Training
+
+logits :: Model
+logits get = linear (get "table") (matmul (get "tokens") (get "table"))
+
+objective :: Loss
+objective get = crossEntropy (logits get) (get "labels")
+
+ps = [("table",[3,2])]
+xs = [("tokens",[1,2,3])]
+program = compileSGD 0.1 ps (xs ++ [("labels",[1,2,3])]) objective
+predict weights tokens = forward ps xs logits weights tokens
+```
+
+This example uses dense one-hot tokens and ties the output projection to
+the embedding table. Pass a snapshot from `parameters` and a named token
+batch to `predict`. The result is `IO (Either String (Shape,[Float]))`.
+Each call compiles a native CPU forward graph and copies the snapshot.
+Use it for diagnostics outside the training and decoding loops.
+`make test-training` checks exact logits, loss agreement with the first
+step, improvement after SGD and invalid bindings.
+
+### Existing boundaries and next steps
+
+- **M14.2**. Keep reshape, permute, broadcast, reduction and their existing
+  adjoints. Expr matmul accepts a shared vector or matrix on the right.
+  Attention needs independent products per batch and head. Test both
+  operands against finite differences. Indexed embeddings need gradients
+  summed over repeated token IDs. StorageCPU.gatherRows alone has no graph
+  adjoint. Dense one-hot multiplication provides a small reference.
+- **M14.3**. Use full-sequence causal attention over [batch,heads,time,width]
+  with RoPE and stable last-axis softmax. Check that changes to future
+  tokens leave earlier logits unchanged. Keep mutable prefix caches inside
+  the inference runtime.
+- **M14.4**. Target the Llama geometry accepted by GGUF.Architecture.
+  Use pre-RMSNorm, residual attention, SwiGLU and a final RMSNorm.
+  Match Model.Transformer.transformerPlan names. For tied weights omit
+  output.weight. A row-major [out,in] matrix has GGUF dimensions [in,out].
+- **M14.5**. Train from seeded random weights on shifted token sequences.
+  Reuse compile, step and saveCheckpoint. Include model configuration,
+  vocabulary and data schedule in the application tag. Compare resumed and
+  uninterrupted checkpoint bytes.
+- **M14.6**. Export FP32 parameters with model and tokenizer metadata in
+  GGUF. Training checkpoints also carry optimizer state and step count.
+  Compare snapshot logits at each position with cached decoding through
+  the existing inference runtime before testing text generation.
+- **M14.7**. Measure compilation, workspace, step time and tokens per second
+  separately. Backend.TrainingMetal currently recognizes the MNIST MLP.
+  Verify actual dispatch before reporting any GPU training throughput.
